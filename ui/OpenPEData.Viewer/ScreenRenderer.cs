@@ -44,30 +44,6 @@ public static partial class ScreenRenderer
 
     private static readonly Dictionary<string, JsonObject> Screens = new();
 
-    /// <summary>Screen window with a static Screen: the referenced screen at 1:1 (Adaption None, scroll position 0)
-    /// in the window area, clipped; nested screen windows up to 4 levels.</summary>
-    private static FrameworkElement? ScreenWindowContent(JsonObject p, double w, double h)
-    {
-        if (TreeBuilder.Str(p["Screen"]) is not { } sn || !Screens.TryGetValue(sn, out var screen) || _faceplateDepth > 3) return null;
-        var saved = (_screenName, _style);
-        _faceplateDepth++;
-        _screenName = sn;
-        try
-        {
-            // a screen shown in a screen window has no background of its own (WebRH DOM: the screen's rect fill="none",
-            // also for a screen with BackColor white; TIA screen editor: no style grey)
-            var shown = screen.DeepClone().AsObject();
-            shown["backColor"] = "0x00000000";
-            var c = Render(shown, TreeBuilder.Arr(screen["items"]));
-            return new Canvas { Width = w, Height = h, ClipToBounds = true, Children = { c } };
-        }
-        finally
-        {
-            _faceplateDepth--;
-            (_screenName, _style) = saved;
-        }
-    }
-
     public static void SetGraphics(JsonNode? graphics, JsonNode? library = null)
     {
         _graphics = TreeBuilder.Arr(graphics).Where(g => TreeBuilder.Str(g["name"]) != null)
@@ -453,7 +429,7 @@ public static partial class ScreenRenderer
         {
             BorderBrush = Brushes.Gray,
             BorderThickness = new Thickness(1),
-            Child = Render(screen, list),
+            Child = RenderInWindows(screen, list),
             Margin = new Thickness(12),
         };
         // display mode of this view: like the TIA screen editor (hidden objects drawn) or like the runtime
@@ -480,6 +456,24 @@ public static partial class ScreenRenderer
         export.Click += (_, _) => ExportPng(screen, list);
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 8, 12, 0) };
         tools.Children.Add(runtime);
+        // a screen that a script loads into a screen window: drawn inside the screen that holds the window
+        if (WindowOf(screen) is { } win)
+        {
+            var inWindow = new CheckBox
+            {
+                Content = $"In screen window ({win.Host} / {win.Window})",
+                IsChecked = InScreenWindows,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 16, 0),
+                ToolTip = "On: the screen is drawn inside the screen window it is loaded into (static Screen of the window or ChangeScreen in a script).",
+            };
+            inWindow.Click += (_, _) =>
+            {
+                SetInScreenWindows(inWindow.IsChecked == true);
+                RuntimeVisibilityChanged?.Invoke();
+            };
+            tools.Children.Add(inWindow);
+        }
         tools.Children.Add(export);
         var panel = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(tools, Dock.Top);
@@ -503,7 +497,7 @@ public static partial class ScreenRenderer
         if (dlg.ShowDialog() != true) return;
         try
         {
-            SavePng(ToBitmap(Render(screen, items)), dlg.FileName);
+            SavePng(ToBitmap(RenderInWindows(screen, items)), dlg.FileName);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -644,6 +638,8 @@ public static partial class ScreenRenderer
             var ry = Num(p["RadiusY"]) ?? Num(p["Radius"]) ?? 0;
             (left, top, w, h) = (ccx - rx, ccy - ry, 2 * rx, 2 * ry);
         }
+        // a screen window finds the screen it shows by its name (ScreenRenderer.Windows)
+        if (type == "HmiScreenWindow") p["Name"] ??= TreeBuilder.Str(it["name"]);
         // operating objects with a rendering template of the selected style are drawn from it (prototype)
         var tel = TemplateRenderer.Types.Contains(type) ? TemplateRenderer.Render(p, _style, w, h) : null;
         FrameworkElement el = tel ?? type switch

@@ -16,6 +16,9 @@ public sealed class ViewerSettings
     /// <summary>Start value of "Like runtime (respect Visible)".</summary>
     public bool RuntimeVisibility { get; set; }
 
+    /// <summary>Draw a screen that is loaded into a screen window inside that window (preview and screen export).</summary>
+    public bool ScreensInWindows { get; set; } = true;
+
     /// <summary>Software rendering instead of the GPU (Remote Desktop, virtual machines); applies after a restart.</summary>
     public bool SoftwareRendering { get; set; }
 
