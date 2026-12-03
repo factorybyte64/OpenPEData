@@ -139,7 +139,7 @@ public partial class MainWindow : Window
         };
     }
 
-    /// <summary>Option --screen-png: the selected screen at 1:1 as PNG; with --compare a reference screenshot, the
+    /// <summary>Option --screen-png: the selected screen at 1:1 as PNG (inside its screen window like the preview); with --compare a reference screenshot, the
     /// comparison image (file_cmp.png) and the share of differing pixels (file.txt).</summary>
     private void SaveScreen(string file, string? reference)
     {
@@ -148,7 +148,7 @@ public partial class MainWindow : Window
             File.WriteAllText(file + ".txt", "no screen selected\n");
             return;
         }
-        var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.Render(screen, TreeBuilder.Arr(screen["items"])));
+        var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.RenderInWindows(screen, TreeBuilder.Arr(screen["items"])));
         ScreenRenderer.SavePng(bmp, file);
         if (reference == null) return;
         var cmp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, Path.GetFileNameWithoutExtension(file) + "_cmp.png");
