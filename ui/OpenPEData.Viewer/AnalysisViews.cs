@@ -559,6 +559,14 @@ public static class AnalysisViews
         var sub = new CheckBox { Content = "Create subfolders (one per HMI and screen folder)", IsChecked = true,
             Margin = new Thickness(80, 2, 0, 0) };
         panel.Children.Add(sub);
+        // screens loaded into a screen window (static Screen or ChangeScreen in a script): drawn inside that window
+        if (screens.Any(s => s.Screen.Data is JsonObject so && ScreenRenderer.WindowOf(so) != null))
+        {
+            var win = new CheckBox { Content = "Draw screens inside the screen window they are loaded into",
+                IsChecked = ScreenRenderer.InScreenWindows, Margin = new Thickness(80, 2, 0, 0) };
+            win.Click += (_, _) => ScreenRenderer.InScreenWindows = win.IsChecked == true;
+            panel.Children.Add(win);
+        }
         get = () =>
         {
             var chosen = langBoxes.Where(b => b.Box.IsChecked == true).Select(b => b.Lang).ToList();
@@ -607,7 +615,7 @@ public static class AnalysisViews
                             var dir = subfolders ? Path.Combine([folder, SafeName(hmi.Name), .. folders.Select(SafeName)]) : folder;
                             var name = (!subfolders && severalHmis ? hmi.Name + "_" : "") + node.Name + (lang != null ? "_" + lang : "");
                             Directory.CreateDirectory(dir);
-                            var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.Render(screen, TreeBuilder.Arr(screen["items"])));
+                            var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.RenderInWindows(screen, TreeBuilder.Arr(screen["items"])));
                             ScreenRenderer.SavePng(bmp, Path.Combine(dir, SafeName(name) + ".png"));
                             written++;
                         }

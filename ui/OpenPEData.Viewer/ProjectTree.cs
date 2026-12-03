@@ -432,6 +432,7 @@ public static class TreeBuilder
             sf.Get(Str(s["group"])).Add(new TreeNode(Str(s["name"]) ?? "?", NodeKind.Screen, s));
         }
         sf.Finish();
+        ScreenRenderer.SetScreenWindows(hmi);
 
         var tags = n.Add(new TreeNode("HMI tags", NodeKind.TagsFolder, hmi));
         tags.Add(new TreeNode("Show all tags", NodeKind.AllTags, AllTags(Arr(hmi["tagTables"]))));
