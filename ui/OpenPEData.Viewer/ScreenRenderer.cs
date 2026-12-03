@@ -469,7 +469,7 @@ public static partial class ScreenRenderer
             };
             inWindow.Click += (_, _) =>
             {
-                InScreenWindows = inWindow.IsChecked == true;
+                SetInScreenWindows(inWindow.IsChecked == true);
                 RuntimeVisibilityChanged?.Invoke();
             };
             tools.Children.Add(inWindow);

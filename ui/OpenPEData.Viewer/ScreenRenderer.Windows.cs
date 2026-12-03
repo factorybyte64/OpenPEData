@@ -23,8 +23,18 @@ public static partial class ScreenRenderer
     [ThreadStatic] private static Dictionary<(string, string), JsonObject>? _windowOverrides;
 
     /// <summary>Draw a screen that is loaded into a screen window inside the screen that holds the window (screen
-    /// export option and preview check box).</summary>
-    public static bool InScreenWindows { get; set; } = true;
+    /// export option and preview check box; start value from the viewer settings).</summary>
+    public static bool InScreenWindows { get; set; } = ViewerSettings.Current.ScreensInWindows;
+
+    /// <summary>Sets <see cref="InScreenWindows"/> and keeps the choice in the viewer settings.</summary>
+    public static void SetInScreenWindows(bool on)
+    {
+        InScreenWindows = on;
+        if (ViewerSettings.Current.ScreensInWindows == on) return;
+        var s = ViewerSettings.Current.Clone();
+        s.ScreensInWindows = on;
+        s.Save();
+    }
 
     private static readonly Regex ChangeScreenCall = new(
         @"\bChangeScreen\(\s*([""'])([^""']+)\1\s*,\s*([""'])([^""']*)\3\s*\)", RegexOptions.CultureInvariant);

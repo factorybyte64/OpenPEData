@@ -560,13 +560,12 @@ public static class AnalysisViews
             Margin = new Thickness(80, 2, 0, 0) };
         panel.Children.Add(sub);
         // screens loaded into a screen window (static Screen or ChangeScreen in a script): drawn inside that window
-        if (screens.Any(s => s.Screen.Data is JsonObject so && ScreenRenderer.WindowOf(so) != null))
-        {
-            var win = new CheckBox { Content = "Draw screens inside the screen window they are loaded into",
-                IsChecked = ScreenRenderer.InScreenWindows, Margin = new Thickness(80, 2, 0, 0) };
-            win.Click += (_, _) => ScreenRenderer.InScreenWindows = win.IsChecked == true;
-            panel.Children.Add(win);
-        }
+        var found = screens.Count(s => s.Screen.Data is JsonObject so && ScreenRenderer.WindowOf(so) != null);
+        var win = new CheckBox { Content = $"Draw screens inside the screen window they are loaded into ({found})",
+            IsChecked = ScreenRenderer.InScreenWindows, Margin = new Thickness(80, 2, 0, 0),
+            ToolTip = "Static Screen of a screen window or ChangeScreen in an event script (WinCC Unified)." };
+        win.Click += (_, _) => ScreenRenderer.SetInScreenWindows(win.IsChecked == true);
+        panel.Children.Add(win);
         get = () =>
         {
             var chosen = langBoxes.Where(b => b.Box.IsChecked == true).Select(b => b.Lang).ToList();
