@@ -130,6 +130,7 @@ public static partial class ScreenRenderer
     {
         _faceplates = new();
         _faceplateTypes = new(StringComparer.Ordinal);
+        _faceplateScripts = [];
         foreach (var t in TreeBuilder.Arr(faceplates))
         {
             foreach (var v in TreeBuilder.Arr(t["versions"]).Where(v => v["content"] is JsonObject))
@@ -138,6 +139,11 @@ public static partial class ScreenRenderer
                 .GroupBy(v => TreeBuilder.Str(v["versionGuid"]) ?? "").ToDictionary(g => g.Key, g => (JsonObject)g.First()["content"]!);
             foreach (var i in TreeBuilder.Arr(t["instances"]))
             {
+                // scripts of the instance (interface property triggers included) for the screen windows
+                if (TreeBuilder.Str(i["screen"]) is { } isn)
+                    foreach (var e in TreeBuilder.Arr(i["events"]))
+                        if (TreeBuilder.Str(e["code"]) is { Length: > 0 } code)
+                            _faceplateScripts.Add((isn, TreeBuilder.Str(i["name"]) ?? "?", code));
                 var guid = TreeBuilder.Str(TreeBuilder.Arr(i["instanceOf"]).FirstOrDefault()?["versionGuid"]);
                 if (TreeBuilder.Str(i["screen"]) is { } sn && TreeBuilder.Str(i["name"]) is { } cn && guid != null
                     && byGuid.TryGetValue(guid, out var content))
@@ -501,7 +507,8 @@ public static partial class ScreenRenderer
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show($"The PNG could not be saved: {e.Message}", "Export PNG", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (App.Batch) App.BatchFail($"The PNG could not be saved: {e.Message}");
+            else MessageBox.Show($"The PNG could not be saved: {e.Message}", "Export PNG", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -584,6 +591,7 @@ public static partial class ScreenRenderer
             if (!sv) return null;
         }
         else if (RuntimeVisibility && p["Visible"] is JsonValue vis && vis.TryGetValue<bool>(out var visible) && !visible) return null;
+        else if (StaticallyHidden(it, p)) return null;
         if (type is "HmiTouchArea" or "HmiAlarmIndicator") return null;
         // a Text from a text list selected by a tag: the TIA screen editor shows the first entry (a default entry first),
         // as for symbolic I/O fields
@@ -640,6 +648,8 @@ public static partial class ScreenRenderer
         }
         // a screen window finds the screen it shows by its name (ScreenRenderer.Windows)
         if (type == "HmiScreenWindow") p["Name"] ??= TreeBuilder.Str(it["name"]);
+        // Adaption WindowToScreen: the window takes the size of the screen it shows
+        if (type == "HmiScreenWindow" && WindowToScreenSize(p) is { } fit) (w, h) = fit;
         // operating objects with a rendering template of the selected style are drawn from it (prototype)
         var tel = TemplateRenderer.Types.Contains(type) ? TemplateRenderer.Render(p, _style, w, h) : null;
         FrameworkElement el = tel ?? type switch
@@ -1450,6 +1460,7 @@ public static partial class ScreenRenderer
     {
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(bmp));
+        if (Path.GetDirectoryName(Path.GetFullPath(file)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         using var fs = File.Create(file);
         enc.Save(fs);
     }

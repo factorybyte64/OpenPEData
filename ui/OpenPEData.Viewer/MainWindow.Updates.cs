@@ -16,7 +16,7 @@ public partial class MainWindow
         // no network checks for command line runs (--dump, --snapshot, --screen-png), development builds or when
         // turned off for the machine
         var args = Environment.GetCommandLineArgs();
-        if (args.Any(a => a is "--dump" or "--snapshot" or "--screen-png")) return;
+        if (args.Any(a => a is "--dump" or "--snapshot" or "--screen-png" or "--screen-windows")) return;
         if (AppUpdater.AutoCheckDisabledByEnvironment || !AppUpdater.IsInstalled) return;
         Loaded += async (_, _) =>
         {

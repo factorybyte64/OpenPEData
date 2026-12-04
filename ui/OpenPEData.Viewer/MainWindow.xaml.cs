@@ -42,6 +42,18 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Title = AppVersion.Title();
+        // command line run without a window picture (--screen-png, --screen-windows, --dump): the window is laid
+        // out off-screen, without activation and taskbar button, so nothing appears on the desktop
+        var cl = Environment.GetCommandLineArgs();
+        if (App.Batch && !cl.Contains("--snapshot") && !cl.Contains("--settings-snapshot"))
+        {
+            ShowActivated = false;
+            ShowInTaskbar = false;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            WindowState = WindowState.Normal;
+            Left = -32000;
+            Top = -32000;
+        }
         Tree.ItemsSource = _top;
         InitUpdates();
         InitSourceExport();
@@ -71,6 +83,7 @@ public partial class MainWindow : Window
             var snapshot = Opt("--snapshot");
             var dump = Opt("--dump");
             var screenPng = Opt("--screen-png");
+            var screenWindows = Opt("--screen-windows");  // file.txt: which screen is shown in which screen window
             var compare = Opt("--compare");
             var settingsPng = Opt("--settings-snapshot");  // file.png or file.png:Page (documentation of the settings dialog)
             ScreenRenderer.Language = Opt("--lang");
@@ -106,6 +119,19 @@ public partial class MainWindow : Window
                 foreach (var t in DetailTabs.Items.OfType<TabItem>())
                     if ((t.Header as string ?? "").StartsWith(tab, StringComparison.OrdinalIgnoreCase)) { t.IsSelected = true; break; }
             if (tab != null) await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            // a command line run whose project could not be read has ended already (exit code 1): no output file
+            if ((screenWindows ?? screenPng) != null && _root == null)
+            {
+                App.BatchFail("no project loaded");
+                return;
+            }
+            if (screenWindows != null)
+            {
+                IEnumerable<TreeNode> Walk(TreeNode n) => (n.Kind == NodeKind.Hmi ? [n] : Enumerable.Empty<TreeNode>()).Concat(n.Children.SelectMany(Walk));
+                File.WriteAllLines(screenWindows, (_root == null ? [] : Walk(_root)).Where(n => n.Data != null)
+                    .SelectMany(n => ScreenRenderer.ScreenWindowReport(n.Data!).Select(l => $"{n.Name}: {l}")), new System.Text.UTF8Encoding(false));
+                if (screenPng == null && snapshot == null && dump == null) { Close(); return; }
+            }
             if (screenPng != null)
             {
                 SaveScreen(screenPng, compare);
@@ -146,6 +172,7 @@ public partial class MainWindow : Window
         if (Tree.SelectedItem is not TreeNode { Kind: NodeKind.Screen, Data: JsonObject screen })
         {
             File.WriteAllText(file + ".txt", "no screen selected\n");
+            App.BatchFail("no screen selected (--select <HMI>/Screens/<screen>)");
             return;
         }
         var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.RenderInWindows(screen, TreeBuilder.Arr(screen["items"])));
@@ -548,9 +575,16 @@ public partial class MainWindow : Window
         Cursor = busy ? Cursors.AppStarting : null;
     }
 
-    private void ShowError(string message, string details) =>
-        MessageBox.Show(this, message + (string.IsNullOrWhiteSpace(details) ? "" : "\n\n" + Tail(details, 3000)),
-            "OpenPEData Viewer", MessageBoxButton.OK, MessageBoxImage.Error);
+    private void ShowError(string message, string details)
+    {
+        var text = message + (string.IsNullOrWhiteSpace(details) ? "" : "\n\n" + Tail(details, 3000));
+        if (App.Batch)
+        {
+            App.BatchFail(text);
+            return;
+        }
+        MessageBox.Show(this, text, "OpenPEData Viewer", MessageBoxButton.OK, MessageBoxImage.Error);
+    }
 
     private static string Tail(string s, int n) => s.Length <= n ? s : "…" + s[^n..];
 
