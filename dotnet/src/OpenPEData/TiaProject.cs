@@ -25,6 +25,7 @@ public sealed class TiaProject : IDisposable
     TiaProjectContent? content;
     TiaCommunicationInfo? communication;
     IntegrityReport? integrity;
+    ReadState? readState;
     bool disposed;
 
     TiaProject(TiaProjectInfo info, TiaVersion version, ProjectModel model, string corePath, IReadOnlyList<string> warnings, ReadLimits limits)
@@ -110,6 +111,10 @@ public sealed class TiaProject : IDisposable
         {
             throw Locked(e, path);
         }
+        if (model.P.UncommittedRecords > 0)
+            warnings.Add($"{model.P.UncommittedRecords} records behind the last commit left out (a save was in progress).");
+        if (model.P.TrailingBytes > 0)
+            warnings.Add($"{model.P.TrailingBytes} bytes of an incomplete record at the end of PEData.plf left out.");
         cancellationToken.ThrowIfCancellationRequested();
         return new TiaProject(info, profile.Version, model, corePath, warnings, limits);
     }
@@ -186,6 +191,36 @@ public sealed class TiaProject : IDisposable
             if (integrity is null)
                 integrity = new IntegrityReport(Verify(cancellationToken));
             return integrity;
+        }
+    }
+
+    /// <summary>Which saved state was read: time of the last commit, save id, whether XRef.db belongs to it and what was left
+    /// out of a save in progress. Computed once per instance.</summary>
+    public ReadState GetReadState()
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (readState is not null)
+                return readState;
+            var p = model!.P;
+            var (xrefExpected, saveId) = Pidx.Savepoints(p.Records);
+            object? xrefFile;
+            try
+            {
+                using var scope = limits.Use();
+                xrefFile = Pidx.XrefSavepoint(corePath);
+            }
+            catch (IOException e) when (IsLocked(e))
+            {
+                throw Locked(e, Path);
+            }
+            catch (Exception e) when (IsReaderError(e))
+            {
+                throw new CorruptProjectException($"XRef.db cannot be read: {Message(e)}", Path, e);
+            }
+            return readState = new ReadState(p.LastCommitTicks, saveId, xrefExpected, xrefFile?.ToString(), xrefFile is not null,
+                p.UncommittedRecords, p.TrailingBytes);
         }
     }
 
