@@ -556,9 +556,22 @@ public partial class MainWindow : Window
         Cursor = busy ? Cursors.AppStarting : null;
     }
 
-    private void ShowError(string message, string details) =>
-        MessageBox.Show(this, message + (string.IsNullOrWhiteSpace(details) ? "" : "\n\n" + Tail(details, 3000)),
-            "OpenPEData Viewer", MessageBoxButton.OK, MessageBoxImage.Error);
+    /// <summary>Started with an output option (--screen-png, --screen-windows, --dump, --snapshot): errors go to
+    /// stderr and end the viewer with exit code 1 instead of a message box.</summary>
+    private static readonly bool Batch = Environment.GetCommandLineArgs()
+        .Any(a => a is "--screen-png" or "--screen-windows" or "--dump" or "--snapshot" or "--settings-snapshot");
+
+    private void ShowError(string message, string details)
+    {
+        var text = message + (string.IsNullOrWhiteSpace(details) ? "" : "\n\n" + Tail(details, 3000));
+        if (Batch)
+        {
+            Console.Error.WriteLine(text);
+            Application.Current.Shutdown(1);
+            return;
+        }
+        MessageBox.Show(this, text, "OpenPEData Viewer", MessageBoxButton.OK, MessageBoxImage.Error);
+    }
 
     private static string Tail(string s, int n) => s.Length <= n ? s : "…" + s[^n..];
 
