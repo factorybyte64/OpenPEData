@@ -23,6 +23,10 @@ public static partial class ScreenRenderer
     /// <summary>Per HMI (by reference): the report of the resolution.</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonNode, List<string>> Reports = new();
 
+    /// <summary>Scripts of the faceplate instances of the project (screen, container name, code): event scripts and
+    /// the triggers of interface property script dynamizations, which the screen items do not carry.</summary>
+    private static List<(string Screen, string Container, string Code)> _faceplateScripts = [];
+
     /// <summary>While a screen is drawn in its screen windows: the screen to show per (screen name, window name),
     /// before the static Screen of the window.</summary>
     [ThreadStatic] private static Dictionary<(string, string), JsonObject>? _windowOverrides;
@@ -193,71 +197,101 @@ public static partial class ScreenRenderer
 
         // 3. calls in the scripts of the items: (screen of the script, target screen, window path, where)
         var calls = new List<(string Source, string Target, string Path, string Via)>();
-        foreach (var (sn, s) in screens.OrderBy(kv => kv.Key, StringComparer.Ordinal))
-            foreach (var it in TreeBuilder.Arr(s["items"]))
+        var sources = screens.OrderBy(kv => kv.Key, StringComparer.Ordinal).SelectMany(kv => TreeBuilder.Arr(kv.Value["items"]).Select(it =>
+                (Screen: kv.Key, Item: TreeBuilder.Str(it["name"]), Codes: TreeBuilder.Arr(it["events"]).Select(e => TreeBuilder.Str(e["code"]))
+                    .Concat(TreeBuilder.Arr(it["dynamizations"]).Where(d => TreeBuilder.Str(d["type"]) == "Script").Select(d => TreeBuilder.Str(d["code"]))))))
+            .Concat(_faceplateScripts.Where(f => screens.ContainsKey(f.Screen)).GroupBy(f => (f.Screen, f.Container))
+                .Select(g => (Screen: g.Key.Screen, Item: (string?)g.Key.Container, Codes: g.Select(f => (string?)f.Code))))
+            .ToList();
+        foreach (var (sn, item, codes) in sources)
+        {
+            var where = $"{sn}.{item}";
+            foreach (var raw in codes.Distinct())
             {
-                var codes = TreeBuilder.Arr(it["events"]).Select(e => TreeBuilder.Str(e["code"]))
-                    .Concat(TreeBuilder.Arr(it["dynamizations"]).Where(d => TreeBuilder.Str(d["type"]) == "Script").Select(d => TreeBuilder.Str(d["code"])));
-                var where = $"{sn}.{TreeBuilder.Str(it["name"])}";
-                foreach (var raw in codes)
+                if (string.IsNullOrEmpty(raw)) continue;
+                var code = LineComment.Replace(raw, "");
+                // local variables that hold a literal (let page = "Motors"; ChangeScreen(page, ...))
+                var vars = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (Match v in VarRx.Matches(code)) vars[v.Groups[1].Value] = Unescape(v.Groups[3].Value);
+                string? Value(string arg) => LitOf(arg) ?? (IdentRx.IsMatch(arg) && vars.TryGetValue(arg, out var vv) ? vv : null);
+                foreach (Match m in CallRx.Matches(code))
                 {
-                    if (string.IsNullOrEmpty(raw)) continue;
-                    var code = LineComment.Replace(raw, "");
-                    // local variables that hold a literal (let page = "Motors"; ChangeScreen(page, ...))
-                    var vars = new Dictionary<string, string>(StringComparer.Ordinal);
-                    foreach (Match v in VarRx.Matches(code)) vars[v.Groups[1].Value] = Unescape(v.Groups[3].Value);
-                    string? Value(string arg) => LitOf(arg) ?? (IdentRx.IsMatch(arg) && vars.TryGetValue(arg, out var vv) ? vv : null);
-                    foreach (Match m in CallRx.Matches(code))
-                    {
-                        var fn = m.Groups[1].Value;
-                        var a = Args(code, m.Index + m.Length - 1);
-                        if (a.Count < 2) continue;
-                        var target = Value(a[0]) ?? a[0];
-                        if (fn == "ChangeScreenByNumber")
-                            target = screens.Values.FirstOrDefault(x => int.TryParse(target, out var no)
-                                && Num(x["properties"]?["ScreenNumber"] ?? x["screenNumber"]) == no) is { } bn ? TreeBuilder.Str(bn["name"])! : "";
-                        else if (Value(a[0]) == null) target = "";
-                        // "~" (or "/") alone: the screen replaces the top-level screen, no screen window
-                        if (Value(a[1])?.Trim() is "~" or "/" or "~/") continue;
-                        if (Value(a[1]) is not { } path || target.Length == 0)
-                            report.Add($"{where}: {fn}({string.Join(", ", a)}) not resolved (no literal screen name or window path)");
-                        else if (!screens.ContainsKey(target)) report.Add($"{where}: {fn} screen '{target}' not found");
-                        else calls.Add((sn, target, path, $"{fn} in {where}"));
-                    }
-                    foreach (Match m in AssignRx.Matches(code))
-                    {
-                        var target = Unescape(m.Groups[4].Value);
-                        if (screens.ContainsKey(target)) calls.Add((sn, target, Unescape(m.Groups[2].Value), $"Screen assignment in {where}"));
-                        else report.Add($"{where}: Screen assignment, screen '{target}' not found");
-                    }
-                    if (funcRx == null) continue;
-                    foreach (Match m in funcRx.Matches(code))
-                    {
-                        var (si, fs, pi, fp) = funcs[m.Groups[1].Value];
-                        var a = Args(code, m.Index + m.Length - 1);
-                        var target = si >= 0 ? (si < a.Count ? Value(a[si]) : null) : fs;
-                        var path = pi >= 0 ? (pi < a.Count ? Value(a[pi]) : null) : fp;
-                        if (path?.Trim() is "~" or "/" or "~/") continue;
-                        if (target == null || path == null)
-                            report.Add($"{where}: {m.Groups[1].Value}({string.Join(", ", a)}) not resolved (no literal screen name or window path)");
-                        else if (screens.ContainsKey(target)) calls.Add((sn, target, path, $"{m.Groups[1].Value}() in {where}"));
-                        else report.Add($"{where}: {m.Groups[1].Value}() screen '{target}' not found");
-                    }
+                    var fn = m.Groups[1].Value;
+                    var a = Args(code, m.Index + m.Length - 1);
+                    if (a.Count < 2) continue;
+                    var target = Value(a[0]) ?? a[0];
+                    if (fn == "ChangeScreenByNumber")
+                        target = screens.Values.FirstOrDefault(x => int.TryParse(target, out var no)
+                            && Num(x["properties"]?["ScreenNumber"] ?? x["screenNumber"]) == no) is { } bn ? TreeBuilder.Str(bn["name"])! : "";
+                    else if (Value(a[0]) == null) target = "";
+                    // "~" (or "/") alone: the screen replaces the top-level screen, no screen window;
+                    // no screen (undefined, null, "") closes the screen in the window
+                    if (Value(a[1])?.Trim() is "~" or "/" or "~/" || a[0] is "undefined" or "null" or "\"\"" or "''") continue;
+                    if (Value(a[1]) is not { } path || target.Length == 0)
+                        report.Add($"{where}: {fn}({string.Join(", ", a)}) not resolved (no literal screen name or window path)");
+                    else if (!screens.ContainsKey(target)) report.Add($"{where}: {fn} screen '{target}' not found");
+                    else calls.Add((sn, target, path, $"{fn} in {where}"));
+                }
+                foreach (Match m in AssignRx.Matches(code))
+                {
+                    var target = Unescape(m.Groups[4].Value);
+                    if (screens.ContainsKey(target)) calls.Add((sn, target, Unescape(m.Groups[2].Value), $"Screen assignment in {where}"));
+                    else report.Add($"{where}: Screen assignment, screen '{target}' not found");
+                }
+                if (funcRx == null) continue;
+                foreach (Match m in funcRx.Matches(code))
+                {
+                    var (si, fs, pi, fp) = funcs[m.Groups[1].Value];
+                    var a = Args(code, m.Index + m.Length - 1);
+                    var target = si >= 0 ? (si < a.Count ? Value(a[si]) : null) : fs;
+                    var path = pi >= 0 ? (pi < a.Count ? Value(a[pi]) : null) : fp;
+                    if (path?.Trim() is "~" or "/" or "~/") continue;
+                    if (target == null || path == null)
+                        report.Add($"{where}: {m.Groups[1].Value}({string.Join(", ", a)}) not resolved (no literal screen name or window path)");
+                    else if (screens.ContainsKey(target)) calls.Add((sn, target, path, $"{m.Groups[1].Value}() in {where}"));
+                    else report.Add($"{where}: {m.Groups[1].Value}() screen '{target}' not found");
                 }
             }
+        }
 
         // a path relative to "." or ".." needs the window of the script's screen: resolve in passes
-        var open = calls;
-        for (var pass = 0; pass < 8 && open.Count > 0; pass++)
+        var open = Passes(calls);
+        List<(string Source, string Target, string Path, string Via)> Passes(List<(string Source, string Target, string Path, string Via)> todo)
         {
-            var next = new List<(string Source, string Target, string Path, string Via)>();
-            foreach (var c in open)
-                if (Resolve(c.Source, c.Path) is { } w) Add(c.Target, w.Host, w.Window, c.Via);
-                else next.Add(c);
-            if (next.Count == open.Count) break;
-            open = next;
+            for (var pass = 0; pass < 8 && todo.Count > 0; pass++)
+            {
+                var next = new List<(string Source, string Target, string Path, string Via)>();
+                foreach (var c in todo)
+                    if (Resolve(c.Source, c.Path) is { } w) Add(c.Target, w.Host, w.Window, c.Via);
+                    else next.Add(c);
+                if (next.Count == todo.Count) break;
+                todo = next;
+            }
+            return todo;
         }
-        foreach (var c in open)
+        // a "." call from a screen that is not shown in a known window: the window whose content area has exactly the
+        // size of that screen, when there is only one such window in the HMI (heuristic, marked in the report)
+        var fits = new Dictionary<(double, double), List<(string Screen, string Window)>>();
+        foreach (var (sn, s) in screens)
+            foreach (var it in TreeBuilder.Arr(s["items"]).Where(i => TreeBuilder.Str(i["type"]) == "HmiScreenWindow" && TreeBuilder.Str(i["name"]) != null))
+            {
+                var p = Props(it);
+                var (frame, caption) = WindowFrameOf(p);
+                var key = (Math.Round((Num(p["Width"]) ?? 0) - 2 * frame), Math.Round((Num(p["Height"]) ?? 0) - caption - 2 * frame));
+                if (!fits.TryGetValue(key, out var l)) fits[key] = l = [];
+                l.Add((sn, TreeBuilder.Str(it["name"])!));
+            }
+        var guessed = false;
+        foreach (var src in open.Where(c => c.Path.Trim() is "." or "./" && !hosts.ContainsKey(c.Source)).Select(c => c.Source).Distinct().ToList())
+            if (Num(screens[src]["width"]) is { } w && Num(screens[src]["height"]) is { } h
+                && fits.TryGetValue((Math.Round(w), Math.Round(h)), out var l) && l.Count == 1 && l[0].Screen != src)
+            {
+                Add(src, l[0].Screen, l[0].Window, "same size as the window (assumed)");
+                guessed = true;
+            }
+        if (guessed) open = Passes(open);
+        // a "." call is reported only when its target got no window at all (the target may be loaded elsewhere)
+        foreach (var c in open.Where(c => !hosts.ContainsKey(c.Target)))
             report.Add($"{c.Via}: window path '{c.Path}' not found (screen {c.Target})");
 
         foreach (var (t, h) in hosts)
@@ -309,6 +343,15 @@ public static partial class ScreenRenderer
             if (unhosted && c.Count > 1) c = c.Where(x => !hosts.ContainsKey(x)).ToList();
             return c.Count == 1 ? c[0] : null;
         }
+    }
+
+    /// <summary>Frame width and caption height of a window (WindowFlags ShowBorder 2 px, ShowCaption 32 px with frame).</summary>
+    private static (double Frame, double Caption) WindowFrameOf(JsonObject p)
+    {
+        var flags = TreeBuilder.Str(p["WindowFlags"]) ?? "";
+        if (flags.Length > 0 && char.IsDigit(flags[0])) flags = "ShowCaption, ShowBorder";
+        var frame = flags.Contains("ShowBorder") ? 2.0 : 0;
+        return (frame, flags.Contains("ShowCaption") ? 32.0 - frame : 0);
     }
 
     /// <summary>Static Screen of a screen window item (parser properties Screen, else ScreenName).</summary>
@@ -364,10 +407,7 @@ public static partial class ScreenRenderer
     {
         if (TreeBuilder.Str(p["Adaption"]) != "WindowToScreen" || _faceplateDepth > 3 || WindowScreen(p) is not { } s
             || Num(s["width"]) is not { } sw || Num(s["height"]) is not { } sh) return null;
-        var flags = TreeBuilder.Str(p["WindowFlags"]) ?? "";
-        if (flags.Length > 0 && char.IsDigit(flags[0])) flags = "ShowCaption, ShowBorder";
-        var frame = flags.Contains("ShowBorder") ? 2.0 : 0;
-        var caption = flags.Contains("ShowCaption") ? 32.0 - frame : 0;
+        var (frame, caption) = WindowFrameOf(p);
         return (sw + 2 * frame, sh + caption + 2 * frame);
     }
 

@@ -130,6 +130,7 @@ public static partial class ScreenRenderer
     {
         _faceplates = new();
         _faceplateTypes = new(StringComparer.Ordinal);
+        _faceplateScripts = [];
         foreach (var t in TreeBuilder.Arr(faceplates))
         {
             foreach (var v in TreeBuilder.Arr(t["versions"]).Where(v => v["content"] is JsonObject))
@@ -138,6 +139,11 @@ public static partial class ScreenRenderer
                 .GroupBy(v => TreeBuilder.Str(v["versionGuid"]) ?? "").ToDictionary(g => g.Key, g => (JsonObject)g.First()["content"]!);
             foreach (var i in TreeBuilder.Arr(t["instances"]))
             {
+                // scripts of the instance (interface property triggers included) for the screen windows
+                if (TreeBuilder.Str(i["screen"]) is { } isn)
+                    foreach (var e in TreeBuilder.Arr(i["events"]))
+                        if (TreeBuilder.Str(e["code"]) is { Length: > 0 } code)
+                            _faceplateScripts.Add((isn, TreeBuilder.Str(i["name"]) ?? "?", code));
                 var guid = TreeBuilder.Str(TreeBuilder.Arr(i["instanceOf"]).FirstOrDefault()?["versionGuid"]);
                 if (TreeBuilder.Str(i["screen"]) is { } sn && TreeBuilder.Str(i["name"]) is { } cn && guid != null
                     && byGuid.TryGetValue(guid, out var content))
