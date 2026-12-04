@@ -107,6 +107,12 @@ public partial class MainWindow : Window
                 foreach (var t in DetailTabs.Items.OfType<TabItem>())
                     if ((t.Header as string ?? "").StartsWith(tab, StringComparison.OrdinalIgnoreCase)) { t.IsSelected = true; break; }
             if (tab != null) await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            // a command line run whose project could not be read has ended already (exit code 1): no output file
+            if ((screenWindows ?? screenPng) != null && _root == null)
+            {
+                App.BatchFail("no project loaded");
+                return;
+            }
             if (screenWindows != null)
             {
                 IEnumerable<TreeNode> Walk(TreeNode n) => (n.Kind == NodeKind.Hmi ? [n] : Enumerable.Empty<TreeNode>()).Concat(n.Children.SelectMany(Walk));
