@@ -217,6 +217,8 @@ public static partial class ScreenRenderer
                             target = screens.Values.FirstOrDefault(x => int.TryParse(target, out var no)
                                 && Num(x["properties"]?["ScreenNumber"] ?? x["screenNumber"]) == no) is { } bn ? TreeBuilder.Str(bn["name"])! : "";
                         else if (Value(a[0]) == null) target = "";
+                        // "~" (or "/") alone: the screen replaces the top-level screen, no screen window
+                        if (Value(a[1])?.Trim() is "~" or "/" or "~/") continue;
                         if (Value(a[1]) is not { } path || target.Length == 0)
                             report.Add($"{where}: {fn}({string.Join(", ", a)}) not resolved (no literal screen name or window path)");
                         else if (!screens.ContainsKey(target)) report.Add($"{where}: {fn} screen '{target}' not found");
@@ -235,6 +237,7 @@ public static partial class ScreenRenderer
                         var a = Args(code, m.Index + m.Length - 1);
                         var target = si >= 0 ? (si < a.Count ? Value(a[si]) : null) : fs;
                         var path = pi >= 0 ? (pi < a.Count ? Value(a[pi]) : null) : fp;
+                        if (path?.Trim() is "~" or "/" or "~/") continue;
                         if (target == null || path == null)
                             report.Add($"{where}: {m.Groups[1].Value}({string.Join(", ", a)}) not resolved (no literal screen name or window path)");
                         else if (screens.ContainsKey(target)) calls.Add((sn, target, path, $"{m.Groups[1].Value}() in {where}"));
@@ -368,6 +371,45 @@ public static partial class ScreenRenderer
         return (sw + 2 * frame, sh + caption + 2 * frame);
     }
 
+    /// <summary>Scroll bars of a screen window at scroll position 0 (Horizontal/VerticalScrollBarVisibility: Automatic
+    /// when the screen is larger than the window, Visible always, Hidden never): 17 px track in F0F0F0 at the right and
+    /// bottom edge, thumb in C2C2C2 sized to the visible share.</summary>
+    private static void ScrollBars(Canvas area, JsonObject p, double sw, double sh, double w, double h)
+    {
+        const double t = 17;
+        bool Show(string prop, bool over) => (TreeBuilder.Str(p[prop]) ?? "Automatic") switch
+        {
+            "Visible" => true,
+            "Hidden" or "Disabled" or "None" => false,
+            _ => over,
+        };
+        var v = Show("VerticalScrollBarVisibility", sh > h);
+        var hz = Show("HorizontalScrollBarVisibility", sw > w - (v ? t : 0));
+        v = v || Show("VerticalScrollBarVisibility", sh > h - (hz ? t : 0));
+        var track = new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF0));
+        var thumb = new SolidColorBrush(Color.FromRgb(0xC2, 0xC2, 0xC2));
+        void Rect(double x, double y, double rw, double rh, Brush b)
+        {
+            var r = new System.Windows.Shapes.Rectangle { Width = Math.Max(0, rw), Height = Math.Max(0, rh), Fill = b };
+            Canvas.SetLeft(r, x);
+            Canvas.SetTop(r, y);
+            area.Children.Add(r);
+        }
+        if (v)
+        {
+            var len = h - (hz ? t : 0);
+            Rect(w - t, 0, t, len, track);
+            Rect(w - t + 4, 2, t - 8, Math.Max(16, (len - 4) * Math.Min(1, len / Math.Max(1, sh))), thumb);
+        }
+        if (hz)
+        {
+            var len = w - (v ? t : 0);
+            Rect(0, h - t, len, t, track);
+            Rect(2, h - t + 4, Math.Max(16, (len - 4) * Math.Min(1, len / Math.Max(1, sw))), t - 8, thumb);
+        }
+        if (v && hz) Rect(w - t, h - t, t, t, track);
+    }
+
     /// <summary>Screen window content: the screen of the window in the window area, clipped. Adaption ScreenToWindow
     /// scales the screen uniformly to the window (top left); None draws it at 1:1; with WindowToScreen the window is
     /// already sized to the screen. Scroll position 0; nested screen windows up to 4 levels.</summary>
@@ -389,7 +431,9 @@ public static partial class ScreenRenderer
                 var f = Math.Min(w / c.Width, h / c.Height);
                 c.RenderTransform = new ScaleTransform(f, f);
             }
-            return new Canvas { Width = w, Height = h, ClipToBounds = true, Children = { c } };
+            var area = new Canvas { Width = w, Height = h, ClipToBounds = true, Children = { c } };
+            if (TreeBuilder.Str(p["Adaption"]) != "ScreenToWindow") ScrollBars(area, p, c.Width, c.Height, w, h);
+            return area;
         }
         finally
         {
