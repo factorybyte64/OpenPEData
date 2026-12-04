@@ -71,6 +71,7 @@ public partial class MainWindow : Window
             var snapshot = Opt("--snapshot");
             var dump = Opt("--dump");
             var screenPng = Opt("--screen-png");
+            var screenWindows = Opt("--screen-windows");  // file.txt: which screen is shown in which screen window
             var compare = Opt("--compare");
             var settingsPng = Opt("--settings-snapshot");  // file.png or file.png:Page (documentation of the settings dialog)
             ScreenRenderer.Language = Opt("--lang");
@@ -106,6 +107,13 @@ public partial class MainWindow : Window
                 foreach (var t in DetailTabs.Items.OfType<TabItem>())
                     if ((t.Header as string ?? "").StartsWith(tab, StringComparison.OrdinalIgnoreCase)) { t.IsSelected = true; break; }
             if (tab != null) await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            if (screenWindows != null)
+            {
+                IEnumerable<TreeNode> Walk(TreeNode n) => (n.Kind == NodeKind.Hmi ? [n] : Enumerable.Empty<TreeNode>()).Concat(n.Children.SelectMany(Walk));
+                File.WriteAllLines(screenWindows, (_root == null ? [] : Walk(_root)).Where(n => n.Data != null)
+                    .SelectMany(n => ScreenRenderer.ScreenWindowReport(n.Data!).Select(l => $"{n.Name}: {l}")), new System.Text.UTF8Encoding(false));
+                if (screenPng == null && snapshot == null && dump == null) { Close(); return; }
+            }
             if (screenPng != null)
             {
                 SaveScreen(screenPng, compare);

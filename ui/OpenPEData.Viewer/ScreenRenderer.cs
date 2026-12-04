@@ -640,6 +640,8 @@ public static partial class ScreenRenderer
         }
         // a screen window finds the screen it shows by its name (ScreenRenderer.Windows)
         if (type == "HmiScreenWindow") p["Name"] ??= TreeBuilder.Str(it["name"]);
+        // Adaption WindowToScreen: the window takes the size of the screen it shows
+        if (type == "HmiScreenWindow" && WindowToScreenSize(p) is { } fit) (w, h) = fit;
         // operating objects with a rendering template of the selected style are drawn from it (prototype)
         var tel = TemplateRenderer.Types.Contains(type) ? TemplateRenderer.Render(p, _style, w, h) : null;
         FrameworkElement el = tel ?? type switch
