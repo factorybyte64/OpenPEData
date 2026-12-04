@@ -374,7 +374,7 @@ internal static class Pidx
             var d = Path.Combine(bas, "IM", "SearchIndex");
             var names = Py.Sorted((Directory.Exists(d) ? Directory.EnumerateFileSystemEntries(d).Select(x => Path.GetFileName(x)) : [])
                 .Where(x => SegName.IsMatch(x)));
-            seg = names.Count > 0 ? File.ReadAllBytes(Path.Combine(d, names[^1])) : null;
+            seg = names.Count > 0 ? ProjectFiles.ReadAllShared(Path.Combine(d, names[^1])) : null;
         }
         var sm = seg is not null && seg.Length > 0 ? Regex.Match(Py.Latin1(seg), "SaveCommit_([0-9a-f-]{36})") : null;
         outd["searchIndex"] = PyDict.Of("plf", s.Success ? s.Groups[1].Value : null,

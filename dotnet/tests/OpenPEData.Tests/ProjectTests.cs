@@ -567,4 +567,53 @@ public static class ProjectTests
                 XmlFlat(sec, path + ".", o);
         }
     }
+
+    /// <summary>A project open in TIA Portal: files another program holds for writing are read; a file held exclusively ends
+    /// as ProjectLockedException, in the CLI as exit code 1 with a message.</summary>
+    [Test]
+    public static void LockedFiles()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var tmp = Directory.CreateTempSubdirectory("openpedata-");
+        try
+        {
+            var src = Path.Combine(Program.Root, "samples", "000_empty2");
+            var dir = Path.Combine(tmp.FullName, "000_empty2");
+            foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+            {
+                var t = Path.Combine(dir, Path.GetRelativePath(src, f));
+                Directory.CreateDirectory(Path.GetDirectoryName(t)!);
+                File.Copy(f, t);
+            }
+            var plf = Path.Combine(dir, "System", "PEData.plf");
+            var xref = Path.Combine(dir, "XRef", "XRef.db");
+            using (new FileStream(plf, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+            using (new FileStream(xref, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+            {
+                using var p = TiaProject.Open(dir);
+                Assert.True(p.IsIntact(), "held for writing: integrity check reads the files");
+                p.GetCrossReferences();
+            }
+            using (new FileStream(plf, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Throws<ProjectLockedException>(() => TiaProject.Open(dir), "plf held exclusively");
+                var exe = Path.Combine(Program.Root, "dotnet", "src", "OpenPEData.Cli", "bin", "Release", "net10.0", "OpenPEData.Cli.exe");
+                if (File.Exists(exe))
+                {
+                    var (_, err, rc) = DifferentialTests.Exec(exe, [dir]);
+                    Assert.Eq(1, rc, "CLI: exit code 1");
+                    Assert.True(System.Text.Encoding.UTF8.GetString(err).StartsWith("error: A file of the project is locked", StringComparison.Ordinal),
+                        "CLI: message on stderr");
+                }
+            }
+            using (var p = TiaProject.Open(dir))
+            using (new FileStream(xref, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Assert.Throws<ProjectLockedException>(() => p.GetCrossReferences(), "XRef.db held exclusively");
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
+    }
 }

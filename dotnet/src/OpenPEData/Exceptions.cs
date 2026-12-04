@@ -32,3 +32,8 @@ public sealed class UnsupportedFormatException(string message, string? path = nu
 /// not throw; they are listed by <see cref="TiaProject.GetIssues"/>.</summary>
 public sealed class CorruptProjectException(string message, string? path = null, Exception? inner = null)
     : OpenPEDataException(message, path, inner);
+
+/// <summary>A file of the project is locked by another program, e.g. TIA Portal with the project open. The IOException of
+/// the file system is the InnerException.</summary>
+public sealed class ProjectLockedException(string message, string? path = null, Exception? inner = null)
+    : OpenPEDataException(message, path, inner);
