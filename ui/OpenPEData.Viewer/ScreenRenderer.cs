@@ -507,7 +507,8 @@ public static partial class ScreenRenderer
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show($"The PNG could not be saved: {e.Message}", "Export PNG", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (App.Batch) App.BatchFail($"The PNG could not be saved: {e.Message}");
+            else MessageBox.Show($"The PNG could not be saved: {e.Message}", "Export PNG", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

@@ -154,6 +154,7 @@ public partial class MainWindow : Window
         if (Tree.SelectedItem is not TreeNode { Kind: NodeKind.Screen, Data: JsonObject screen })
         {
             File.WriteAllText(file + ".txt", "no screen selected\n");
+            App.BatchFail("no screen selected (--select <HMI>/Screens/<screen>)");
             return;
         }
         var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.RenderInWindows(screen, TreeBuilder.Arr(screen["items"])));
@@ -556,18 +557,12 @@ public partial class MainWindow : Window
         Cursor = busy ? Cursors.AppStarting : null;
     }
 
-    /// <summary>Started with an output option (--screen-png, --screen-windows, --dump, --snapshot): errors go to
-    /// stderr and end the viewer with exit code 1 instead of a message box.</summary>
-    private static readonly bool Batch = Environment.GetCommandLineArgs()
-        .Any(a => a is "--screen-png" or "--screen-windows" or "--dump" or "--snapshot" or "--settings-snapshot");
-
     private void ShowError(string message, string details)
     {
         var text = message + (string.IsNullOrWhiteSpace(details) ? "" : "\n\n" + Tail(details, 3000));
-        if (Batch)
+        if (App.Batch)
         {
-            Console.Error.WriteLine(text);
-            Application.Current.Shutdown(1);
+            App.BatchFail(text);
             return;
         }
         MessageBox.Show(this, text, "OpenPEData Viewer", MessageBoxButton.OK, MessageBoxImage.Error);
