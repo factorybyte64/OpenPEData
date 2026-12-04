@@ -340,6 +340,27 @@ internal static class Pidx
     static readonly Regex SegName = new(@"\Asegments_\w+\z", RegexOptions.CultureInvariant);
     static readonly Regex SegZipName = new(@"\AIM/SearchIndex/segments_\w+\z", RegexOptions.CultureInvariant);
 
+    /// <summary>Savepoints of the last save in the project history (record 1006:0001:*): the one of XRef.db and the save
+    /// commit id (also the one of the search index); null if not found.</summary>
+    public static (string? Xref, string? SaveCommit) Savepoints(IEnumerable<PlfRecord> records)
+    {
+        var recs = records.Where(r => r.Key.StartsWith("1006:0001:", StringComparison.Ordinal) &&
+            (Py.Contains(r.Data, "XRef%"u8.ToArray()) || Py.Contains(r.Data, "SaveCommit_"u8.ToArray()))).ToList();
+        var txt = recs.Count > 0 ? string.Join(" ", Printable4.Matches(Py.Latin1(recs[^1].Data)).Select(x => x.Value)) : "";
+        var m = Regex.Match(txt, "XRef%([0-9a-f-]{36})");
+        var s = Regex.Match(txt, "SaveCommit_([0-9a-f-]{36})");
+        return (m.Success ? m.Groups[1].Value : null, s.Success ? s.Groups[1].Value : null);
+    }
+
+    /// <summary>savepointID of XRef/XRef.db; null without the file.</summary>
+    public static object? XrefSavepoint(string path)
+    {
+        var db = ProjectFiles.Member(path, "XRef/XRef.db");
+        if (db is null || db.Length == 0)
+            return null;
+        return new SqliteReader(db).Select("info", "savepointID").FirstOrDefault()?[0];
+    }
+
     /// <summary>Savepoints the plf (project history record 1006:0001:*) expects for the stores outside the plf versus the ones
     /// found: {"xref": {"plf", "file"}, "searchIndex": {"plf", "file"}}.</summary>
     public static PyDict ExternalStores(string path)
@@ -348,19 +369,8 @@ internal static class Pidx
         var outd = new PyDict();
         if (plfBuf is null)
             return outd;
-        var recs = Plf.ReadRecords(plfBuf, false).Where(r => r.Key.StartsWith("1006:0001:", StringComparison.Ordinal) &&
-            (Py.Contains(r.Data, "XRef%"u8.ToArray()) || Py.Contains(r.Data, "SaveCommit_"u8.ToArray()))).ToList();
-        var txt = recs.Count > 0 ? string.Join(" ", Printable4.Matches(Py.Latin1(recs[^1].Data)).Select(x => x.Value)) : "";
-        var m = Regex.Match(txt, "XRef%([0-9a-f-]{36})");
-        var s = Regex.Match(txt, "SaveCommit_([0-9a-f-]{36})");
-        var db = ProjectFiles.Member(path, "XRef/XRef.db");
-        object? found = null;
-        if (db is not null && db.Length > 0)
-        {
-            var row = new SqliteReader(db).Select("info", "savepointID").FirstOrDefault();
-            found = row?[0];
-        }
-        outd["xref"] = PyDict.Of("plf", m.Success ? m.Groups[1].Value : null, "file", found);
+        var (xrefPlf, saveCommit) = Savepoints(Plf.ReadRecords(plfBuf, false));
+        outd["xref"] = PyDict.Of("plf", xrefPlf, "file", XrefSavepoint(path));
         byte[]? seg = null;
         if (ProjectFiles.IsProjectArchive(path))
         {
@@ -377,7 +387,7 @@ internal static class Pidx
             seg = names.Count > 0 ? ProjectFiles.ReadAllShared(Path.Combine(d, names[^1])) : null;
         }
         var sm = seg is not null && seg.Length > 0 ? Regex.Match(Py.Latin1(seg), "SaveCommit_([0-9a-f-]{36})") : null;
-        outd["searchIndex"] = PyDict.Of("plf", s.Success ? s.Groups[1].Value : null,
+        outd["searchIndex"] = PyDict.Of("plf", saveCommit,
             "file", sm is { Success: true } ? Encoding.UTF8.GetString(Py.Latin1Bytes(sm.Groups[1].Value)) : null);
         return outd;
     }

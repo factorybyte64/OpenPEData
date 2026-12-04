@@ -160,6 +160,13 @@ internal sealed class Project
     readonly Dictionary<string, (AttrSets, PyDict)> attrs = [];
     readonly Dictionary<(uint, string), bool> isA = [];
 
+    /// <summary>Records behind the last commit, left out: TIA Portal was writing them when the file was read.</summary>
+    public readonly int UncommittedRecords;
+    /// <summary>Bytes behind the last complete record of each plf file (an incomplete record), left out.</summary>
+    public readonly long TrailingBytes;
+    /// <summary>Time stamp of the last commit in .NET ticks (UTC), null without commit.</summary>
+    public readonly long? LastCommitTicks;
+
     /// <summary>What differs between TIA versions (metamodel record, ...); V21 unless TiaProject chose another.</summary>
     public readonly VersionProfile Profile;
 
@@ -172,8 +179,26 @@ internal sealed class Project
         if (parts.Count == 0)
             throw new PyIndexError("list index out of range");
         PlfBytes = parts[0].Data;
+        var all = new List<PlfRecord>();
         foreach (var (_, b) in parts)
-            Records.AddRange(Plf.ReadRecords(b, verify));
+        {
+            all.AddRange(Plf.ReadRecords(b, verify, out var end));
+            if (b.Length > Plf.RecordsStart)
+                TrailingBytes += b.Length - end;
+        }
+        // the state of the last commit: records written after it are part of a save still in progress
+        var last = all.FindLastIndex(r => r.TypeId == Verify.Commit && r.HashOk);
+        if (last >= 0)
+        {
+            LastCommitTicks = (long)Bin.U64(all[last].Data, 68);
+            for (var i = 0; i < all.Count; i++)
+                if (i <= last || all[i].TypeId == Verify.Close)
+                    Records.Add(all[i]);
+                else
+                    UncommittedRecords++;
+        }
+        else
+            Records.AddRange(all);
         Latest = Plf.Latest(Records);
         var mmRec = Latest.GetValueOrDefault(Profile.MetamodelKey) ?? Latest.Values.FirstOrDefault(r => r.TypeId == Profile.MetamodelTypeId)
             ?? throw new PyStopIteration();

@@ -44,7 +44,10 @@ internal static class Plf
 
     public static string MakeKey(uint typeId, ulong oid) => MakeKey(typeId & 0xFFFF, typeId >> 16, oid);
 
-    public static List<PlfRecord> ReadRecords(byte[] buf, bool verify = true)
+    public static List<PlfRecord> ReadRecords(byte[] buf, bool verify = true) => ReadRecords(buf, verify, out _);
+
+    /// <summary>The records; end: offset behind the last complete record (bytes behind it belong to no record).</summary>
+    public static List<PlfRecord> ReadRecords(byte[] buf, bool verify, out int end)
     {
         var recs = new List<PlfRecord>();
         var o = RecordsStart;
@@ -59,6 +62,7 @@ internal static class Plf
             recs.Add(new PlfRecord(o, (int)ln, ok, data));
             o += (int)ln + 32;
         }
+        end = Math.Min(o, n);
         return recs;
     }
 
