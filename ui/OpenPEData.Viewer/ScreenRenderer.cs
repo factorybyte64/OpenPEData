@@ -591,6 +591,7 @@ public static partial class ScreenRenderer
             if (!sv) return null;
         }
         else if (RuntimeVisibility && p["Visible"] is JsonValue vis && vis.TryGetValue<bool>(out var visible) && !visible) return null;
+        else if (StaticallyHidden(it, p)) return null;
         if (type is "HmiTouchArea" or "HmiAlarmIndicator") return null;
         // a Text from a text list selected by a tag: the TIA screen editor shows the first entry (a default entry first),
         // as for symbolic I/O fields

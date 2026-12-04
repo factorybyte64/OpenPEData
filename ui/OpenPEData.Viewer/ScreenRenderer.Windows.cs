@@ -31,6 +31,19 @@ public static partial class ScreenRenderer
     /// before the static Screen of the window.</summary>
     [ThreadStatic] private static Dictionary<(string, string), JsonObject>? _windowOverrides;
 
+    /// <summary>While a screen is drawn in its screen windows: leave out statically hidden items of the screens.</summary>
+    [ThreadStatic] private static bool _hideStatic;
+
+    /// <summary>Screen windows being drawn (nesting), to tell screen items from faceplate contents.</summary>
+    [ThreadStatic] private static int _windowDepth;
+
+    /// <summary>An item of a screen (not of a faceplate) with Visible false and no Visible dynamization, while
+    /// drawn in windows.</summary>
+    private static bool StaticallyHidden(JsonNode it, JsonObject p) =>
+        _hideStatic && _faceplateDepth == _windowDepth
+        && p["Visible"] is JsonValue v && v.TryGetValue<bool>(out var b) && !b
+        && !TreeBuilder.Arr(it["dynamizations"]).Any(d => TreeBuilder.Str(d["property"]) == "Visible");
+
     /// <summary>Draw a screen that is loaded into a screen window inside the screen that holds the window (screen
     /// export option and preview check box; start value from the viewer settings).</summary>
     public static bool InScreenWindows { get; set; } = ViewerSettings.Current.ScreensInWindows;
@@ -406,17 +419,18 @@ public static partial class ScreenRenderer
             overrides[(hn, h.Window)] = top;
             top = h.Host;
         }
-        // the composed picture is a runtime view: items hidden at runtime (Visible false) are not drawn
-        var saved = (_windowOverrides, RuntimeVisibility);
+        // the composed picture shows the pages as at runtime: an item of a screen that is statically hidden
+        // (Visible false, no Visible dynamization) is left out; faceplate contents keep the editor view
+        var saved = (_windowOverrides, _hideStatic);
         _windowOverrides = overrides;
-        RuntimeVisibility = true;
+        _hideStatic = true;
         try
         {
             return Render(top, TreeBuilder.Arr(top["items"]));
         }
         finally
         {
-            (_windowOverrides, RuntimeVisibility) = saved;
+            (_windowOverrides, _hideStatic) = saved;
         }
     }
 
@@ -486,6 +500,7 @@ public static partial class ScreenRenderer
         if (_faceplateDepth > 3 || WindowScreen(p) is not { } screen || TreeBuilder.Str(screen["name"]) is not { } sn) return null;
         var saved = (_screenName, _style);
         _faceplateDepth++;
+        _windowDepth++;
         _screenName = sn;
         try
         {
@@ -506,6 +521,7 @@ public static partial class ScreenRenderer
         finally
         {
             _faceplateDepth--;
+            _windowDepth--;
             (_screenName, _style) = saved;
         }
     }
