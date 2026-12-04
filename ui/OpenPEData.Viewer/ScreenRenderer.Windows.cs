@@ -52,6 +52,7 @@ public static partial class ScreenRenderer
     private static readonly Regex IdentRx = new(@"^[A-Za-z_$][\w$]*$", RegexOptions.CultureInvariant);
     private static readonly Regex AssignRx = new(@"(?:FindItem|Items)\s*\(\s*" + Lit + @"\s*\)\s*\.\s*(?:Screen|ScreenName)\s*=\s*"
         + Lit.Replace(@"\1", @"\3"), RegexOptions.CultureInvariant);
+    private static readonly Regex PopupRx = new(@"\bOpenScreenInPopup\s*\(\s*[^,]*,\s*" + Lit, RegexOptions.CultureInvariant);
     private static readonly Regex ReturnRx = new(@"\breturn\s+" + Lit, RegexOptions.CultureInvariant);
     private static readonly Regex VarRx = new(@"\b([A-Za-z_$][\w$]*)\s*=\s*" + Lit.Replace(@"\1", @"\2"), RegexOptions.CultureInvariant);
     private static readonly Regex LineComment = new(@"(?m)^\s*//.*$", RegexOptions.CultureInvariant);
@@ -197,6 +198,8 @@ public static partial class ScreenRenderer
 
         // 3. calls in the scripts of the items: (screen of the script, target screen, window path, where)
         var calls = new List<(string Source, string Target, string Path, string Via)>();
+        // screens opened in a pop-up: a "." there is the pop-up, not a screen window
+        var popups = new HashSet<string>(StringComparer.Ordinal);
         var sources = screens.OrderBy(kv => kv.Key, StringComparer.Ordinal).SelectMany(kv => TreeBuilder.Arr(kv.Value["items"]).Select(it =>
                 (Screen: kv.Key, Item: TreeBuilder.Str(it["name"]), Codes: TreeBuilder.Arr(it["events"]).Select(e => TreeBuilder.Str(e["code"]))
                     .Concat(TreeBuilder.Arr(it["dynamizations"]).Where(d => TreeBuilder.Str(d["type"]) == "Script").Select(d => TreeBuilder.Str(d["code"]))))))
@@ -210,6 +213,7 @@ public static partial class ScreenRenderer
             {
                 if (string.IsNullOrEmpty(raw)) continue;
                 var code = LineComment.Replace(raw, "");
+                foreach (Match pm in PopupRx.Matches(code)) popups.Add(Unescape(pm.Groups[2].Value));
                 // local variables that hold a literal (let page = "Motors"; ChangeScreen(page, ...))
                 var vars = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (Match v in VarRx.Matches(code)) vars[v.Groups[1].Value] = Unescape(v.Groups[3].Value);
@@ -269,24 +273,17 @@ public static partial class ScreenRenderer
             }
             return todo;
         }
-        // a "." call from a screen that is not shown in a known window: the window whose content area has exactly the
-        // size of that screen, when there is only one such window in the HMI (heuristic, marked in the report)
-        var fits = new Dictionary<(double, double), List<(string Screen, string Window)>>();
-        foreach (var (sn, s) in screens)
-            foreach (var it in TreeBuilder.Arr(s["items"]).Where(i => TreeBuilder.Str(i["type"]) == "HmiScreenWindow" && TreeBuilder.Str(i["name"]) != null))
-            {
-                var p = Props(it);
-                var (frame, caption) = WindowFrameOf(p);
-                var key = (Math.Round((Num(p["Width"]) ?? 0) - 2 * frame), Math.Round((Num(p["Height"]) ?? 0) - caption - 2 * frame));
-                if (!fits.TryGetValue(key, out var l)) fits[key] = l = [];
-                l.Add((sn, TreeBuilder.Str(it["name"])!));
-            }
+        // a "." call from a screen that is not shown in a known window: that screen was itself loaded by a screen
+        // change. When exactly one screen window of the HMI gets screens by screen changes, that is its window
+        // (unique, whatever the sizes); with several such windows nothing is assumed.
+        var changeWindows = hosts.Values.Where(h => h.Via != "static Screen").Select(h => (h.Host, h.Window)).Distinct().ToList();
         var guessed = false;
-        foreach (var src in open.Where(c => c.Path.Trim() is "." or "./" && !hosts.ContainsKey(c.Source)).Select(c => c.Source).Distinct().ToList())
-            if (Num(screens[src]["width"]) is { } w && Num(screens[src]["height"]) is { } h
-                && fits.TryGetValue((Math.Round(w), Math.Round(h)), out var l) && l.Count == 1 && l[0].Screen != src)
+        if (changeWindows.Count == 1)
+            foreach (var src in open.Where(c => c.Path.Trim() is "." or "./" && !hosts.ContainsKey(c.Source) && !popups.Contains(c.Source))
+                         .Select(c => c.Source).Distinct().ToList())
             {
-                Add(src, l[0].Screen, l[0].Window, "same size as the window (assumed)");
+                if (changeWindows[0].Host == src) continue;
+                Add(src, changeWindows[0].Host, changeWindows[0].Window, "screen change with \".\", the only window with screen changes");
                 guessed = true;
             }
         if (guessed) open = Passes(open);
