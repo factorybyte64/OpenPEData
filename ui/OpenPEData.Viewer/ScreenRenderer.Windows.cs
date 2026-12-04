@@ -53,6 +53,22 @@ public static partial class ScreenRenderer
     private static readonly Regex AssignRx = new(@"(?:FindItem|Items)\s*\(\s*" + Lit + @"\s*\)\s*\.\s*(?:Screen|ScreenName)\s*=\s*"
         + Lit.Replace(@"\1", @"\3"), RegexOptions.CultureInvariant);
     private static readonly Regex PopupRx = new(@"\bOpenScreenInPopup\s*\(\s*[^,]*,\s*" + Lit, RegexOptions.CultureInvariant);
+    /// <summary>FindItem('window').Screen / .ScreenName = anything (library functions such as a history "back").</summary>
+    private static readonly Regex AssignAnyRx = new(@"FindItem\s*\(\s*" + Lit + @"\s*\)\s*\.\s*(?:Screen|ScreenName)\s*=(?!=)", RegexOptions.CultureInvariant);
+
+    /// <summary>Script code of the library types (script modules), for <see cref="AssignAnyRx"/>.</summary>
+    private static string _libraryScripts = "";
+
+    /// <summary>Collects the script code of the library type versions (parser library.libraries[].types[].versions[].scriptModule.code).</summary>
+    public static void SetLibraryScripts(JsonNode? library)
+    {
+        var sb = new StringBuilder();
+        foreach (var t in TreeBuilder.Arr(library?["libraries"]).SelectMany(l => TreeBuilder.Arr(l["types"])))
+            foreach (var v in TreeBuilder.Arr(t["versions"]))
+                if (TreeBuilder.Str(v["scriptModule"]?["code"]) is { Length: > 0 } code) sb.AppendLine(code);
+        _libraryScripts = sb.ToString();
+    }
+
     private static readonly Regex ReturnRx = new(@"\breturn\s+" + Lit, RegexOptions.CultureInvariant);
     private static readonly Regex VarRx = new(@"\b([A-Za-z_$][\w$]*)\s*=\s*" + Lit.Replace(@"\1", @"\2"), RegexOptions.CultureInvariant);
     private static readonly Regex LineComment = new(@"(?m)^\s*//.*$", RegexOptions.CultureInvariant);
@@ -259,6 +275,12 @@ public static partial class ScreenRenderer
         }
 
         // a path relative to "." or ".." needs the window of the script's screen: resolve in passes
+        // windows that get screens by a screen change naming the window (not "."), or by a library function that
+        // sets FindItem('<window>').Screen of the start screen
+        var explicitWindows = new HashSet<(string Host, string Window)>();
+        if (rootName != null)
+            foreach (Match m in AssignAnyRx.Matches(_libraryScripts))
+                if (HasWindow(rootName, Unescape(m.Groups[2].Value))) explicitWindows.Add((rootName, Unescape(m.Groups[2].Value)));
         var open = Passes(calls);
         List<(string Source, string Target, string Path, string Via)> Passes(List<(string Source, string Target, string Path, string Via)> todo)
         {
@@ -266,7 +288,11 @@ public static partial class ScreenRenderer
             {
                 var next = new List<(string Source, string Target, string Path, string Via)>();
                 foreach (var c in todo)
-                    if (Resolve(c.Source, c.Path) is { } w) Add(c.Target, w.Host, w.Window, c.Via);
+                    if (Resolve(c.Source, c.Path) is { } w)
+                    {
+                        Add(c.Target, w.Host, w.Window, c.Via);
+                        if (c.Path.Trim() is not ("." or "./")) explicitWindows.Add((w.Host, w.Window));
+                    }
                     else next.Add(c);
                 if (next.Count == todo.Count) break;
                 todo = next;
@@ -274,9 +300,9 @@ public static partial class ScreenRenderer
             return todo;
         }
         // a "." call from a screen that is not shown in a known window: that screen was itself loaded by a screen
-        // change. When exactly one screen window of the HMI gets screens by screen changes, that is its window
-        // (unique, whatever the sizes); with several such windows nothing is assumed.
-        var changeWindows = hosts.Values.Where(h => h.Via != "static Screen").Select(h => (h.Host, h.Window)).Distinct().ToList();
+        // change. When exactly one screen window of the HMI gets screens by screen changes that name it, that is its
+        // window (unique, whatever the sizes); with several such windows nothing is assumed.
+        var changeWindows = explicitWindows.ToList();
         var guessed = false;
         if (changeWindows.Count == 1)
             foreach (var src in open.Where(c => c.Path.Trim() is "." or "./" && !hosts.ContainsKey(c.Source) && !popups.Contains(c.Source))
@@ -288,8 +314,11 @@ public static partial class ScreenRenderer
             }
         if (guessed) open = Passes(open);
         // a "." call is reported only when its target got no window at all (the target may be loaded elsewhere)
-        foreach (var c in open.Where(c => !hosts.ContainsKey(c.Target)))
+        foreach (var c in open.Where(c => !hosts.ContainsKey(c.Target) && !popups.Contains(c.Source)))
             report.Add($"{c.Via}: window path '{c.Path}' not found (screen {c.Target})");
+        var distinct = report.Distinct().ToList();
+        report.Clear();
+        report.AddRange(distinct);
 
         foreach (var (t, h) in hosts)
             Hosts.AddOrUpdate(screens[t], new WindowHost(screens[h.Host], h.Window));
@@ -377,15 +406,17 @@ public static partial class ScreenRenderer
             overrides[(hn, h.Window)] = top;
             top = h.Host;
         }
-        var saved = _windowOverrides;
+        // the composed picture is a runtime view: items hidden at runtime (Visible false) are not drawn
+        var saved = (_windowOverrides, RuntimeVisibility);
         _windowOverrides = overrides;
+        RuntimeVisibility = true;
         try
         {
             return Render(top, TreeBuilder.Arr(top["items"]));
         }
         finally
         {
-            _windowOverrides = saved;
+            (_windowOverrides, RuntimeVisibility) = saved;
         }
     }
 

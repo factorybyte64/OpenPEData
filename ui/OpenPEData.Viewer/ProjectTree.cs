@@ -142,6 +142,7 @@ public static class TreeBuilder
         LastHmi = null;
         ScreenRenderer.SetGraphics(root["project"]?["graphics"], root["library"]);
         ScreenRenderer.SetLibraryTextLists(root["library"]);
+        ScreenRenderer.SetLibraryScripts(root["library"]);
         ScreenRenderer.SetFaceplates(root["faceplates"]);
         var project = root["project"]!;
         var top = new TreeNode(Str(project["name"]) ?? fileName, NodeKind.Project, project);

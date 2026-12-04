@@ -1459,6 +1459,7 @@ public static partial class ScreenRenderer
     {
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(bmp));
+        if (Path.GetDirectoryName(Path.GetFullPath(file)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         using var fs = File.Create(file);
         enc.Save(fs);
     }
