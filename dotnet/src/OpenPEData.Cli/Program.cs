@@ -32,7 +32,32 @@ public static class Program
         s.Flush();
     }
 
+    /// <summary>Errors end with exit code 1 and one line on stderr, never as an unhandled exception.</summary>
     public static int Main(string[] argv)
+    {
+        try
+        {
+            return Run(argv);
+        }
+        catch (ProjectLockedException e)
+        {
+            WriteError("error: " + e.Message + " Close the project in TIA Portal or try again.");
+            return 1;
+        }
+        catch (Exception e) when (e is OpenPEDataException or IOException or UnauthorizedAccessException)
+        {
+            WriteError("error: " + e.Message);
+            return 1;
+        }
+    }
+
+    static void WriteError(string text)
+    {
+        using var stderr = Console.OpenStandardError();
+        Print(stderr, text);
+    }
+
+    static int Run(string[] argv)
     {
         var args = argv.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         using var stdout = Console.OpenStandardOutput();
@@ -46,18 +71,8 @@ public static class Program
             : argv.Contains("--xref") ? TiaContent.CrossReferences
             : argv.Contains("--proginfo") ? TiaContent.ProgramInfo
             : argv.Contains("--keys") ? TiaContent.StructureWithKeys : TiaContent.Structure;
-        TiaProject p;
-        try
-        {
-            // a project of another or unknown version is read as far as it goes
-            p = TiaProject.Open(args[0], new OpenOptions { AllowUnknownVersion = true });
-        }
-        catch (OpenPEDataException e)
-        {
-            Print(stderr, "error: " + e.Message);
-            return 1;
-        }
-        using (p)
+        // a project of another or unknown version is read as far as it goes
+        using (var p = TiaProject.Open(args[0], new OpenOptions { AllowUnknownVersion = true }))
         {
             foreach (var w in p.Warnings)
                 Print(stderr, "warning: " + w);
