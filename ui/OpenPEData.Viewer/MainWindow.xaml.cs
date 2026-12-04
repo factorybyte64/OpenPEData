@@ -42,6 +42,18 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Title = AppVersion.Title();
+        // command line run without a window picture (--screen-png, --screen-windows, --dump): the window is laid
+        // out off-screen, without activation and taskbar button, so nothing appears on the desktop
+        var cl = Environment.GetCommandLineArgs();
+        if (App.Batch && !cl.Contains("--snapshot") && !cl.Contains("--settings-snapshot"))
+        {
+            ShowActivated = false;
+            ShowInTaskbar = false;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            WindowState = WindowState.Normal;
+            Left = -32000;
+            Top = -32000;
+        }
         Tree.ItemsSource = _top;
         InitUpdates();
         InitSourceExport();
