@@ -219,7 +219,8 @@ public sealed class TiaProject : IDisposable
             {
                 throw new CorruptProjectException($"XRef.db cannot be read: {Message(e)}", Path, e);
             }
-            return readState = new ReadState(p.LastCommitTicks, saveId, xrefExpected, xrefFile?.ToString(), xrefFile is not null,
+            var xrefId = xrefFile?.ToString() is { Length: > 0 } x ? x : null;
+            return readState = new ReadState(p.LastCommitTicks, saveId, xrefExpected, xrefId, xrefId is not null,
                 p.UncommittedRecords, p.TrailingBytes);
         }
     }
