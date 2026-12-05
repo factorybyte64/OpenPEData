@@ -25,6 +25,7 @@ OpenPEData.Cli.exe <project folder | .ap21 | .zap21 | library folder | .zal21> [
 | `--simaticml` | LAD/FBD networks as SimaticML (JSON) |
 | `--sources=<folder>` | blocks, PLC data types and PLC tag tables as source files (`.scl`, `.awl`, `.db`, `.udt`; LAD/FBD/GRAPH and tag tables as SimaticML `.xml`) |
 | `--comm` | communication data per PLC: network interfaces, access settings, OPC UA, symbols (JSON) |
+| `--state` | additionally on stderr: time of the save that was read, whether `XRef.db` belongs to it, what of a save in progress was left out (JSON line) |
 
 Exit codes: 0 ok, 1 not readable or integrity check failed, 2 wrong arguments.
 

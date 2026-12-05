@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using OpenPEData.Format;
 using OpenPEData.Model;
 using System.Xml.Linq;
@@ -610,6 +611,59 @@ public static class ProjectTests
             using (var p = TiaProject.Open(dir))
             using (new FileStream(xref, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 Assert.Throws<ProjectLockedException>(() => p.GetCrossReferences(), "XRef.db held exclusively");
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
+    }
+
+    /// <summary>PEData.plf read while TIA Portal saves: records behind the last commit and an incomplete record at the end are
+    /// left out and reported; the result is the state of the last commit.</summary>
+    [Test]
+    public static void SaveInProgress()
+    {
+        var zap = Path.Combine(Program.Root, "samples", "005_tag_int.zap21");
+        var plf = ProjectFiles.Member(zap, "System/PEData.plf")!;
+        var rec = Plf.ReadRecords(plf).Last(r => !r.IsStore);
+        var whole = plf.AsSpan(rec.Offset, rec.Length + 32).ToArray();
+        var tmp = Directory.CreateTempSubdirectory("openpedata-");
+        try
+        {
+            string Copy(string name, byte[] newPlf)
+            {
+                var path = Path.Combine(tmp.FullName, name);
+                using var src = ZipFile.OpenRead(zap);
+                using var dst = ZipFile.Open(path, ZipArchiveMode.Create);
+                foreach (var e in src.Entries)
+                {
+                    using var w = dst.CreateEntry(e.FullName).Open();
+                    if (e.FullName == "System/PEData.plf")
+                        w.Write(newPlf);
+                    else
+                        e.Open().CopyTo(w);
+                }
+                return path;
+            }
+            using var p0 = TiaProject.Open(zap);
+            var s0 = p0.GetReadState();
+            Assert.True(s0.IsComplete && s0.SavedUtc is not null && s0.XrefCurrent == true, "sample: complete, saved, XRef current");
+            Assert.Eq(0, p0.Warnings.Count, "sample: no warning");
+            foreach (var (name, data, records, bytes) in new[]
+            {
+                ("uncommitted.zap21", (byte[])[.. plf, .. whole], 1, 0L),
+                ("incomplete.zap21", (byte[])[.. plf, .. whole.AsSpan(0, whole.Length - 40)], 0, whole.Length - 40L),
+                ("both.zap21", (byte[])[.. plf, .. whole, .. whole.AsSpan(0, 20)], 1, 20L),
+            })
+            {
+                using var p = TiaProject.Open(Copy(name, data));
+                var st = p.GetReadState();
+                Assert.Eq(records, st.UncommittedRecords, name + " uncommitted records");
+                Assert.Eq(bytes, st.TrailingBytes, name + " trailing bytes");
+                Assert.True(!st.IsComplete && st.SavedUtc == s0.SavedUtc, name + " incomplete, state of the last commit");
+                Assert.Eq((records > 0 ? 1 : 0) + (bytes > 0 ? 1 : 0), p.Warnings.Count, name + " warnings");
+                Assert.Eq(p0.ToJson(), p.ToJson(), name + " same structure as the sample");
+            }
         }
         finally
         {

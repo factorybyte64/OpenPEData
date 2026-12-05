@@ -9,7 +9,7 @@ public static class Program
     const string Usage = """
         OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal.
 
-        Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--comm]
+        Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--comm] [--state]
           --json     JSON output (default: indented text tree)
           --keys     include record keys (typeLo:typeHi:oid) in the JSON output
           --verify   integrity check only (header, record hashes, hash chain and RSA signatures of the commits); exit code 1 if anything fails
@@ -21,6 +21,8 @@ public static class Program
                      from blocks": .scl, .awl, .db, .udt; LAD/FBD/GRAPH as SimaticML .xml. Prints one line per file
           --comm     communication data of every PLC: network interfaces, access settings, OPC UA server and
                      interfaces, symbols (PLC tags, data block members) (always JSON)
+          --state    also one line "state: {...}" on stderr: time of the save that was read, save id, whether XRef.db
+                     belongs to it, records and bytes of a save in progress that were left out
 
         """;
 
@@ -76,6 +78,8 @@ public static class Program
         {
             foreach (var w in p.Warnings)
                 Print(stderr, "warning: " + w);
+            if (argv.Contains("--state"))
+                Print(stderr, "state: " + p.GetReadState().ToJson().ToJsonString());
             if (argv.Contains("--comm"))
             {
                 Print(stdout, p.GetCommunication().ToJsonString());
