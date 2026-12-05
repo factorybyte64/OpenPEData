@@ -298,7 +298,7 @@ internal sealed class Hardware
                 {
                     var n = Path.GetFileName(f);
                     if (n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
-                        files[n] = File.ReadAllBytes(f);
+                        files[n] = ProjectFiles.ReadAllShared(f);
                 }
             }
             else if (ProjectFiles.IsZip(projectPath))

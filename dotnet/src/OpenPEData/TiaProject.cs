@@ -65,6 +65,7 @@ public sealed class TiaProject : IDisposable
     /// <exception cref="UnsupportedVersionException">TIA version not supported (see OpenOptions.AllowUnknownVersion).</exception>
     /// <exception cref="UnsupportedFormatException">TIA version cannot be told (see OpenOptions.AllowUnknownVersion).</exception>
     /// <exception cref="CorruptProjectException">The records cannot be read.</exception>
+    /// <exception cref="ProjectLockedException">A file of the project is locked by another program.</exception>
     public static TiaProject Open(string path, OpenOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -104,6 +105,10 @@ public sealed class TiaProject : IDisposable
         catch (Exception e) when (IsReaderError(e))
         {
             throw new CorruptProjectException($"The project cannot be read: {Message(e)}", path, e);
+        }
+        catch (IOException e) when (IsLocked(e))
+        {
+            throw Locked(e, path);
         }
         cancellationToken.ThrowIfCancellationRequested();
         return new TiaProject(info, profile.Version, model, corePath, warnings, limits);
@@ -149,6 +154,10 @@ public sealed class TiaProject : IDisposable
                 using var scope = limits.Use();
                 var tree = (JsonObject)ToNode(m.ToDict(false))!;
                 return communication = new TiaCommunicationInfo(new TiaProjectContent(tree));
+            }
+            catch (IOException e) when (IsLocked(e))
+            {
+                throw Locked(e, Path);
             }
             catch (Exception e) when (IsReaderError(e))
             {
@@ -250,6 +259,10 @@ public sealed class TiaProject : IDisposable
                     if (nets.Any(x => x is not null))
                         res[name] = nets;
                 }
+                catch (IOException e) when (IsLocked(e))
+                {
+                    throw Locked(e, Path);
+                }
                 catch (Exception e) when (IsReaderError(e))
                 {
                     throw new CorruptProjectException($"SimaticML of {name} cannot be made: {Message(e)}", Path, e);
@@ -287,6 +300,10 @@ public sealed class TiaProject : IDisposable
                 {
                     m.Errors = errors;
                 }
+            }
+            catch (IOException e) when (IsLocked(e))
+            {
+                throw Locked(e, Path);
             }
             catch (Exception e) when (IsReaderError(e))
             {
@@ -383,6 +400,10 @@ public sealed class TiaProject : IDisposable
                 results[content] = r;
                 return r;
             }
+            catch (IOException e) when (IsLocked(e))
+            {
+                throw Locked(e, Path);
+            }
             catch (Exception e) when (IsReaderError(e))
             {
                 throw new CorruptProjectException($"{content} cannot be read: {Message(e)}", Path, e);
@@ -404,4 +425,10 @@ public sealed class TiaProject : IDisposable
         or ObjectDisposedException or IOException or UnauthorizedAccessException);
 
     static string Message(Exception e) => ProjectModel.ErrorText(e);
+
+    /// <summary>Sharing or lock violation: another program holds the file (ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION).</summary>
+    static bool IsLocked(IOException e) => e.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021);
+
+    static ProjectLockedException Locked(IOException e, string path) =>
+        new($"A file of the project is locked by another program: {e.Message}", path, e);
 }

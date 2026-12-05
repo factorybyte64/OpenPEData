@@ -24,7 +24,7 @@ internal static class ProjectFiles
     /// zip archive, the file stream is closed before the exception leaves (ZipArchive does not close it then).</summary>
     public static ZipArchive OpenZip(string path)
     {
-        var stream = File.OpenRead(path);
+        var stream = OpenShared(path);
         try
         {
             return new ZipArchive(stream, ZipArchiveMode.Read, false, Encoding.GetEncoding(437));
@@ -34,6 +34,20 @@ internal static class ProjectFiles
             stream.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Opens a file for reading while another program (TIA Portal with the project open) may read, write or
+    /// replace it.</summary>
+    public static FileStream OpenShared(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+    /// <summary>File.ReadAllBytes with the sharing of OpenShared.</summary>
+    public static byte[] ReadAllShared(string path)
+    {
+        using var s = OpenShared(path);
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        return ms.ToArray();
     }
 
     /// <summary>The bytes of an entry; more than ReadLimits.MaxEntryBytes (stated or actual size) is InvalidDataException.</summary>
@@ -102,7 +116,7 @@ internal static class ProjectFiles
         {
             var sysdir = Path.Combine(path, "System");
             var names = PlfParts(Directory.EnumerateFileSystemEntries(sysdir).Select(f => "System\\" + Path.GetFileName(f)));
-            return names.Select(n => (n, File.ReadAllBytes(Path.Combine(path, n)))).ToList();
+            return names.Select(n => (n, ReadAllShared(Path.Combine(path, n)))).ToList();
         }
         using var z = OpenZip(path);
         var byName = new Dictionary<string, ZipArchiveEntry>();
@@ -124,7 +138,7 @@ internal static class ProjectFiles
         if (IsProjectFile(path))
             path = DirOf(path);
         var p = Path.Combine([path, .. name.Split('/')]);
-        return File.Exists(p) ? File.ReadAllBytes(p) : null;
+        return File.Exists(p) ? ReadAllShared(p) : null;
     }
 }
 
