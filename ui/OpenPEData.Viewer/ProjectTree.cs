@@ -394,13 +394,7 @@ public static class TreeBuilder
     public static JsonNode? LastHmi { get; private set; }
 
     /// <summary>Gives the screen renderer the text lists, graphic lists, recipes and alarms of an HMI.</summary>
-    public static void UseHmi(JsonNode hmi)
-    {
-        ScreenRenderer.SetTextLists(hmi["textLists"]);
-        ScreenRenderer.SetGraphicLists(hmi["graphicLists"]);
-        ScreenRenderer.SetRecipes(hmi["recipes"]);
-        ScreenRenderer.SetAlarms(hmi);
-    }
+    public static void UseHmi(JsonNode hmi) => ScreenRenderer.UseHmi(hmi);
 
     /// <summary>The HMI (WinCC Unified) with its children in the order of the TIA Portal V21 project tree: Device
     /// configuration (added with the station), Runtime settings, Screens, HMI tags, Connections, HMI alarms, Logs,

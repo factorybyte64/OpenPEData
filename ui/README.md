@@ -1,6 +1,7 @@
 # OpenPEData Viewer
 
-Windows viewer (WPF, .NET 10) for TIA Portal projects and global libraries. It uses the library `OpenPEData.dll`.
+Windows viewer (WPF, .NET 10) for TIA Portal projects and global libraries. It uses the libraries `OpenPEData.dll` and
+`OpenPEData.Rendering.dll`.
 
 - Project tree in the order of TIA Portal, details of the selected object, HMI screen preview
 - **Overview**: key figures, devices, integrity check, cross references

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
@@ -6,7 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>Draws a WinCC Unified screen with its screen items (Z1.5). <see cref="Render"/> gives the screen at 1:1 in
 /// screen pixels; the preview tab wraps it in a scalable frame, <see cref="SavePng"/> and <see cref="Compare"/> serve
@@ -39,17 +39,17 @@ public static partial class ScreenRenderer
         if (style != null) Styles.AddOrUpdate(screen, style);
         if (screen is JsonObject cs && ClassicScreenRenderer.IsClassic(cs)) ClassicScreenRenderer.Register(cs, style);
         // screens by name for screen windows (parser properties.Screen)
-        if (screen is JsonObject so && TreeBuilder.Str(so["name"]) is { } n) Screens.TryAdd(n, so);
+        if (screen is JsonObject so && JsonValues.Str(so["name"]) is { } n) Screens.TryAdd(n, so);
     }
 
     private static readonly Dictionary<string, JsonObject> Screens = new();
 
     public static void SetGraphics(JsonNode? graphics, JsonNode? library = null)
     {
-        _graphics = TreeBuilder.Arr(graphics).Where(g => TreeBuilder.Str(g["name"]) != null)
-            .GroupBy(g => TreeBuilder.Str(g["name"])!).ToDictionary(g => g.Key, g => g.First());
-        foreach (var t in TreeBuilder.Arr(library?["libraries"]).SelectMany(l => TreeBuilder.Arr(l["types"])))
-            if (TreeBuilder.Str(t["name"]) is { } name && TypeImage(t) is { } img)
+        _graphics = JsonValues.Arr(graphics).Where(g => JsonValues.Str(g["name"]) != null)
+            .GroupBy(g => JsonValues.Str(g["name"])!).ToDictionary(g => g.Key, g => g.First());
+        foreach (var t in JsonValues.Arr(library?["libraries"]).SelectMany(l => JsonValues.Arr(l["types"])))
+            if (JsonValues.Str(t["name"]) is { } name && TypeImage(t) is { } img)
                 _graphics.TryAdd(name, img);
         ImageCache.Clear();
     }
@@ -75,8 +75,8 @@ public static partial class ScreenRenderer
 
     public static void SetGraphicLists(JsonNode? lists)
     {
-        foreach (var t in TreeBuilder.Arr(lists))
-            if (TreeBuilder.Str(t["name"]) is { } n) _graphicLists[n] = t;
+        foreach (var t in JsonValues.Arr(lists))
+            if (JsonValues.Str(t["name"]) is { } n) _graphicLists[n] = t;
     }
 
     /// <summary>Discrete and analog alarms of the HMI software (classic alarm view with simulated tag values).</summary>
@@ -84,7 +84,7 @@ public static partial class ScreenRenderer
 
     public static void SetAlarms(JsonNode? hmi)
     {
-        Alarms = TreeBuilder.Arr(hmi?["discreteAlarms"]).Concat(TreeBuilder.Arr(hmi?["analogAlarms"])).OfType<JsonObject>().ToList();
+        Alarms = JsonValues.Arr(hmi?["discreteAlarms"]).Concat(JsonValues.Arr(hmi?["analogAlarms"])).OfType<JsonObject>().ToList();
     }
 
     /// <summary>Recipes of the HMI software by name (classic recipe view).</summary>
@@ -95,8 +95,8 @@ public static partial class ScreenRenderer
     public static void SetRecipes(JsonNode? recipes)
     {
         _recipes = new(StringComparer.Ordinal);
-        foreach (var t in TreeBuilder.Arr(recipes))
-            if (TreeBuilder.Str(t["name"]) is { } n) _recipes[n] = t;
+        foreach (var t in JsonValues.Arr(recipes))
+            if (JsonValues.Str(t["name"]) is { } n) _recipes[n] = t;
     }
 
     /// <summary>Parser graphic object (extension, data) by name.</summary>
@@ -104,8 +104,8 @@ public static partial class ScreenRenderer
 
     public static void SetTextLists(JsonNode? lists)
     {
-        foreach (var t in TreeBuilder.Arr(lists))
-            if (TreeBuilder.Str(t["name"]) is { } n) _textLists[n] = t;
+        foreach (var t in JsonValues.Arr(lists))
+            if (JsonValues.Str(t["name"]) is { } n) _textLists[n] = t;
     }
 
     /// <summary>Library text list types (parser library versions[].textList) by type name, for faceplate texts that
@@ -113,11 +113,11 @@ public static partial class ScreenRenderer
     /// the same name keep precedence.</summary>
     public static void SetLibraryTextLists(JsonNode? library)
     {
-        foreach (var t in TreeBuilder.Arr(library?["libraries"]).SelectMany(l => TreeBuilder.Arr(l["types"])))
+        foreach (var t in JsonValues.Arr(library?["libraries"]).SelectMany(l => JsonValues.Arr(l["types"])))
         {
-            var versions = TreeBuilder.Arr(t["versions"]).Where(v => v["textList"] is JsonObject).ToList();
+            var versions = JsonValues.Arr(t["versions"]).Where(v => v["textList"] is JsonObject).ToList();
             var v = versions.FirstOrDefault(x => x["isDefault"]?.GetValueKind() == System.Text.Json.JsonValueKind.True) ?? versions.LastOrDefault();
-            if (v != null && TreeBuilder.Str(t["name"]) is { } n) _textLists.TryAdd(n, v["textList"]!);
+            if (v != null && JsonValues.Str(t["name"]) is { } n) _textLists.TryAdd(n, v["textList"]!);
         }
     }
 
@@ -131,21 +131,21 @@ public static partial class ScreenRenderer
         _faceplates = new();
         _faceplateTypes = new(StringComparer.Ordinal);
         _faceplateScripts = [];
-        foreach (var t in TreeBuilder.Arr(faceplates))
+        foreach (var t in JsonValues.Arr(faceplates))
         {
-            foreach (var v in TreeBuilder.Arr(t["versions"]).Where(v => v["content"] is JsonObject))
-                _faceplateTypes.TryAdd($"V{TreeBuilder.Str(v["version"])}\\{TreeBuilder.Str(t["name"])}", (JsonObject)v["content"]!);
-            var byGuid = TreeBuilder.Arr(t["versions"]).Where(v => v["content"] is JsonObject)
-                .GroupBy(v => TreeBuilder.Str(v["versionGuid"]) ?? "").ToDictionary(g => g.Key, g => (JsonObject)g.First()["content"]!);
-            foreach (var i in TreeBuilder.Arr(t["instances"]))
+            foreach (var v in JsonValues.Arr(t["versions"]).Where(v => v["content"] is JsonObject))
+                _faceplateTypes.TryAdd($"V{JsonValues.Str(v["version"])}\\{JsonValues.Str(t["name"])}", (JsonObject)v["content"]!);
+            var byGuid = JsonValues.Arr(t["versions"]).Where(v => v["content"] is JsonObject)
+                .GroupBy(v => JsonValues.Str(v["versionGuid"]) ?? "").ToDictionary(g => g.Key, g => (JsonObject)g.First()["content"]!);
+            foreach (var i in JsonValues.Arr(t["instances"]))
             {
                 // scripts of the instance (interface property triggers included) for the screen windows
-                if (TreeBuilder.Str(i["screen"]) is { } isn)
-                    foreach (var e in TreeBuilder.Arr(i["events"]))
-                        if (TreeBuilder.Str(e["code"]) is { Length: > 0 } code)
-                            _faceplateScripts.Add((isn, TreeBuilder.Str(i["name"]) ?? "?", code));
-                var guid = TreeBuilder.Str(TreeBuilder.Arr(i["instanceOf"]).FirstOrDefault()?["versionGuid"]);
-                if (TreeBuilder.Str(i["screen"]) is { } sn && TreeBuilder.Str(i["name"]) is { } cn && guid != null
+                if (JsonValues.Str(i["screen"]) is { } isn)
+                    foreach (var e in JsonValues.Arr(i["events"]))
+                        if (JsonValues.Str(e["code"]) is { Length: > 0 } code)
+                            _faceplateScripts.Add((isn, JsonValues.Str(i["name"]) ?? "?", code));
+                var guid = JsonValues.Str(JsonValues.Arr(i["instanceOf"]).FirstOrDefault()?["versionGuid"]);
+                if (JsonValues.Str(i["screen"]) is { } sn && JsonValues.Str(i["name"]) is { } cn && guid != null
                     && byGuid.TryGetValue(guid, out var content))
                     _faceplates.TryAdd((sn, cn), (content, i["interface"]));
             }
@@ -156,7 +156,7 @@ public static partial class ScreenRenderer
     /// content size) scaled to the container size. Without a type in the file (untyped container) a placeholder.</summary>
     private static FrameworkElement? Faceplate(JsonNode it, double w, double h)
     {
-        if (_screenName == null || TreeBuilder.Str(it["name"]) is not { } name || _faceplateDepth > 4) return null;
+        if (_screenName == null || JsonValues.Str(it["name"]) is not { } name || _faceplateDepth > 4) return null;
         // a container in a faceplate type carries its ContainedType; only screen containers are looked up by
         // (screen, name), else a nested Faceplate-Container_13 took the type of the screen's container of that name
         var nested = _faceplateDepth > 0 && it["containedType"] != null;
@@ -164,15 +164,15 @@ public static partial class ScreenRenderer
         {
             // nested container in a faceplate type: its type by ContainedType, its interface values from the item;
             // values bound to the enclosing faceplate (FaceplateInterface) take that faceplate's value
-            if (_faceplateDepth == 0 || TreeBuilder.Str(it["containedType"]) is not { } ct || !_faceplateTypes.TryGetValue(ct, out var tc))
+            if (_faceplateDepth == 0 || JsonValues.Str(it["containedType"]) is not { } ct || !_faceplateTypes.TryGetValue(ct, out var tc))
                 return null;
             var iface = new JsonArray();
-            foreach (var e in TreeBuilder.Arr(it["interface"]))
+            foreach (var e in JsonValues.Arr(it["interface"]))
             {
                 var c = (JsonObject)e.DeepClone();
                 // a dynamized entry keeps no value (InterfaceValues), so in the editor view it stays empty
-                if (RuntimeVisibility && TreeBuilder.Str(e["dynamization"]?["type"]) == "FaceplateInterface"
-                    && TreeBuilder.Str(e["dynamization"]?["interfaceProperty"]) is { } ip && _outerValues?.TryGetValue(ip, out var ov) == true)
+                if (RuntimeVisibility && JsonValues.Str(e["dynamization"]?["type"]) == "FaceplateInterface"
+                    && JsonValues.Str(e["dynamization"]?["interfaceProperty"]) is { } ip && _outerValues?.TryGetValue(ip, out var ov) == true)
                 {
                     c["value"] = ov.DeepClone();
                     c.Remove("dynamization");
@@ -194,10 +194,10 @@ public static partial class ScreenRenderer
         try
         {
             _outerValues = InterfaceValues(fp.Interface);
-            _outerDefaults = TreeBuilder.Arr(content["interface"]?["properties"])
-                .Where(x => TreeBuilder.Str(x["name"]) != null && x["default"] != null)
-                .GroupBy(x => TreeBuilder.Str(x["name"])!).ToDictionary(g => g.Key, g => g.First()["default"]!);
-            var canvas = Render(screen, WithInterfaceValues(TreeBuilder.Arr(content["items"]), fp.Interface));
+            _outerDefaults = JsonValues.Arr(content["interface"]?["properties"])
+                .Where(x => JsonValues.Str(x["name"]) != null && x["default"] != null)
+                .GroupBy(x => JsonValues.Str(x["name"])!).ToDictionary(g => g.Key, g => g.First()["default"]!);
+            var canvas = Render(screen, WithInterfaceValues(JsonValues.Arr(content["items"]), fp.Interface));
             // the runtime shows the content 1:1 from the top left, cut to the container (WebRH DOM: overflow hidden,
             // translate(0,0); a 1600 px wide type in a 1280 px container keeps its positions), no scaling; the type's
             // backColor fills the container (svg of container size, rect 100 %; a 1000 px type in 1280 px). The TIA
@@ -208,7 +208,7 @@ public static partial class ScreenRenderer
                 && Math.Min(w / canvas.Width, h / canvas.Height) is var f)
                 canvas.LayoutTransform = new ScaleTransform(f, f);
             return new Canvas { Width = w, Height = h, ClipToBounds = true, Children = { canvas },
-                Background = Brush(TreeBuilder.Str(content["backColor"])) };
+                Background = Brush(JsonValues.Str(content["backColor"])) };
         }
         finally
         {
@@ -221,10 +221,10 @@ public static partial class ScreenRenderer
     private static Dictionary<string, JsonNode> InterfaceValues(JsonNode? iface)
     {
         var values = new Dictionary<string, JsonNode>();
-        foreach (var e in TreeBuilder.Arr(iface))
-            if (TreeBuilder.Str(e["kind"]) == "property" && TreeBuilder.Str(e["name"]) is { } n && e["value"] is { } v
-                && e["dynamization"] == null && !(v is JsonObject o && o.All(kv => string.IsNullOrEmpty(TreeBuilder.Str(kv.Value))))
-                && !(v is JsonValue sv && string.IsNullOrEmpty(TreeBuilder.Str(sv))))
+        foreach (var e in JsonValues.Arr(iface))
+            if (JsonValues.Str(e["kind"]) == "property" && JsonValues.Str(e["name"]) is { } n && e["value"] is { } v
+                && e["dynamization"] == null && !(v is JsonObject o && o.All(kv => string.IsNullOrEmpty(JsonValues.Str(kv.Value))))
+                && !(v is JsonValue sv && string.IsNullOrEmpty(JsonValues.Str(sv))))
                 values[n] = v;
         return values;
     }
@@ -238,8 +238,8 @@ public static partial class ScreenRenderer
         var values = InterfaceValues(iface);
         foreach (var it in items)
         {
-            var binds = TreeBuilder.Arr(it["dynamizations"])
-                .Where(d => TreeBuilder.Str(d["type"]) == "FaceplateInterface" && TreeBuilder.Str(d["interfaceProperty"]) is { } ip && values.ContainsKey(ip))
+            var binds = JsonValues.Arr(it["dynamizations"])
+                .Where(d => JsonValues.Str(d["type"]) == "FaceplateInterface" && JsonValues.Str(d["interfaceProperty"]) is { } ip && values.ContainsKey(ip))
                 .ToList();
             if (binds.Count == 0)
             {
@@ -251,8 +251,8 @@ public static partial class ScreenRenderer
             copy["properties"] = props;
             foreach (var d in binds)
             {
-                var prop = TreeBuilder.Str(d["property"])!;
-                var v = values[TreeBuilder.Str(d["interfaceProperty"])!];
+                var prop = JsonValues.Str(d["property"])!;
+                var v = values[JsonValues.Str(d["interfaceProperty"])!];
                 // a Font member fed by an interface property (parser part dynamization Font.Size / Font.Weight, real
                 // project ButtonB FontSize 16, FontBold false/true -> 400/700 through the mapping)
                 if (prop.StartsWith("Font.", StringComparison.Ordinal))
@@ -260,7 +260,7 @@ public static partial class ScreenRenderer
                     var member = prop[5..];
                     object? fv = TemplateExpr.FromJson(v);
                     if (fv is bool fb) fv = fb ? 1.0 : 0.0;
-                    foreach (var e in TreeBuilder.Arr(d["mapping"]?["entries"]))
+                    foreach (var e in JsonValues.Arr(d["mapping"]?["entries"]))
                         if (fv is double x && Num(e["from"]) <= x && x <= Num(e["to"])) { fv = TemplateExpr.FromJson(e["value"]); break; }
                     var font = (props["Font"] as JsonObject)?.DeepClone() as JsonObject ?? new JsonObject();
                     font[member] = member == "Weight" && fv is double w ? (w >= 600 ? "Bold" : "Normal")
@@ -279,7 +279,7 @@ public static partial class ScreenRenderer
     /// <summary>Image of a library image type: that of its default version, else of its newest version with one.</summary>
     internal static JsonNode? TypeImage(JsonNode? type)
     {
-        var versions = TreeBuilder.Arr(type?["versions"]).Where(v => v["image"] is JsonObject).ToList();
+        var versions = JsonValues.Arr(type?["versions"]).Where(v => v["image"] is JsonObject).ToList();
         var v = versions.FirstOrDefault(x => x["isDefault"]?.GetValueKind() == System.Text.Json.JsonValueKind.True)
             ?? versions.LastOrDefault();
         return v?["image"];
@@ -299,8 +299,8 @@ public static partial class ScreenRenderer
     /// <summary>Image of a parser graphic object (extension, data = the file as base64).</summary>
     internal static ImageSource? Image(JsonNode g)
     {
-        var ext = (TreeBuilder.Str(g["extension"]) ?? "").ToLowerInvariant();
-        if (TreeBuilder.Str(g["data"]) is { } b64 && ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".tif" or ".tiff")
+        var ext = (JsonValues.Str(g["extension"]) ?? "").ToLowerInvariant();
+        if (JsonValues.Str(g["data"]) is { } b64 && ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".tif" or ".tiff")
         {
             try
             {
@@ -314,12 +314,12 @@ public static partial class ScreenRenderer
             }
             catch (Exception) { return null; }
         }
-        if (TreeBuilder.Str(g["data"]) is { } mf64 && ext is ".emf" or ".wmf")
+        if (JsonValues.Str(g["data"]) is { } mf64 && ext is ".emf" or ".wmf")
         {
             try { return MetafileImage.Load(Convert.FromBase64String(mf64)); }
             catch (Exception) { return null; }
         }
-        if (TreeBuilder.Str(g["data"]) is { } svg64 && ext == ".svg")
+        if (JsonValues.Str(g["data"]) is { } svg64 && ext == ".svg")
         {
             try { return SvgRenderer.Load(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(svg64)).TrimStart('﻿')); }
             catch (Exception) { return null; }
@@ -335,7 +335,7 @@ public static partial class ScreenRenderer
         if (img == null)
             return new TextBlock
             {
-                Text = $"Graphic {TreeBuilder.Str(g["extension"]) ?? "without file type"} cannot be drawn.",
+                Text = $"Graphic {JsonValues.Str(g["extension"]) ?? "without file type"} cannot be drawn.",
                 Margin = new Thickness(12),
             };
         var image = new Image { Source = img, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
@@ -356,12 +356,12 @@ public static partial class ScreenRenderer
     private static HashSet<int> EsHiddenLayers(JsonObject screen)
     {
         var hidden = new HashSet<int>();
-        var names = TreeBuilder.Arr(screen["esHiddenLayers"]).Select(TreeBuilder.Str).ToHashSet();
+        var names = JsonValues.Arr(screen["esHiddenLayers"]).Select(JsonValues.Str).ToHashSet();
         var i = 0;
-        foreach (var l in TreeBuilder.Arr(screen["layers"]))
+        foreach (var l in JsonValues.Arr(screen["layers"]))
         {
             if (l is JsonObject o ? o["esVisible"]?.GetValueKind() == System.Text.Json.JsonValueKind.False
-                    : names.Contains(TreeBuilder.Str(l)))
+                    : names.Contains(JsonValues.Str(l)))
                 hidden.Add(l is JsonObject lo ? (int)(Num(lo["index"]) ?? i) : i);
             i++;
         }
@@ -375,7 +375,7 @@ public static partial class ScreenRenderer
         // faceplate content keeps the style of the screen it is drawn on
         if (Styles.TryGetValue(screen, out var st)) _style = st;
         else if (_faceplateDepth == 0) _style = null;
-        if (_faceplateDepth == 0) _screenName = TreeBuilder.Str(screen["name"]);
+        if (_faceplateDepth == 0) _screenName = JsonValues.Str(screen["name"]);
         var sd = Defaults.Value["screen"]?.DeepClone() as JsonObject ?? new JsonObject();
         if (StyleValues("HmiScreen") is { } ss) Merge(sd, ss);
         var w = Num(screen["width"]) ?? Num(sd?["Width"]) ?? 800;
@@ -384,17 +384,17 @@ public static partial class ScreenRenderer
         {
             Width = w,
             Height = h,
-            Background = Brush(TreeBuilder.Str(screen["backColor"]) ?? TreeBuilder.Str(sd?["BackColor"])) ?? Brushes.White,
+            Background = Brush(JsonValues.Str(screen["backColor"]) ?? JsonValues.Str(sd?["BackColor"])) ?? Brushes.White,
             ClipToBounds = true,
             SnapsToDevicePixels = true,
         };
         // group members (parser parent) have Left/Top relative to their group, groups can be nested
         var list = items.ToList();
-        var byName = list.Where(i => TreeBuilder.Str(i["name"]) != null).GroupBy(i => TreeBuilder.Str(i["name"])!)
+        var byName = list.Where(i => JsonValues.Str(i["name"]) != null).GroupBy(i => JsonValues.Str(i["name"])!)
             .ToDictionary(g => g.Key, g => g.First());
         (double, double) Offset(JsonNode it, int depth = 0)
         {
-            if (depth > 16 || TreeBuilder.Str(it["parent"]) is not { } pn || !byName.TryGetValue(pn, out var g)) return (0, 0);
+            if (depth > 16 || JsonValues.Str(it["parent"]) is not { } pn || !byName.TryGetValue(pn, out var g)) return (0, 0);
             var gp = Props(g);
             var (ox, oy) = Offset(g, depth + 1);
             return (ox + (Num(gp["Left"]) ?? 0), oy + (Num(gp["Top"]) ?? 0));
@@ -410,12 +410,12 @@ public static partial class ScreenRenderer
             {
                 // one item that cannot be drawn must not end the screen: placeholder with the error
                 var p = Props(it);
-                el = Placeholder(p, Num(p["Width"]) ?? 60, Num(p["Height"]) ?? 24, $"{TreeBuilder.Str(it["name"])}: {e.GetType().Name}");
+                el = Placeholder(p, Num(p["Width"]) ?? 60, Num(p["Height"]) ?? 24, $"{JsonValues.Str(it["name"])}: {e.GetType().Name}");
                 el.ToolTip = e.Message;
                 Canvas.SetLeft(el, Num(p["Left"]) ?? 0);
                 Canvas.SetTop(el, Num(p["Top"]) ?? 0);
             }
-            if (el != null && TreeBuilder.Str(it["parent"]) != null)
+            if (el != null && JsonValues.Str(it["parent"]) != null)
             {
                 var (ox, oy) = Offset(it);
                 Canvas.SetLeft(el, Canvas.GetLeft(el) + ox);
@@ -424,92 +424,6 @@ public static partial class ScreenRenderer
             if (el != null) canvas.Children.Add(el);
         }
         return canvas;
-    }
-
-    /// <summary>Preview tab: the screen in a frame, scaled to the available space, with a button that saves the screen
-    /// at 1:1 as PNG (the same image as the command line option --screen-png).</summary>
-    public static UIElement Preview(JsonObject screen, IEnumerable<JsonNode> items)
-    {
-        var list = items.ToList();
-        var frame = new Border
-        {
-            BorderBrush = Brushes.Gray,
-            BorderThickness = new Thickness(1),
-            Child = RenderInWindows(screen, list),
-            Margin = new Thickness(12),
-        };
-        // display mode of this view: like the TIA screen editor (hidden objects drawn) or like the runtime
-        var runtime = new CheckBox
-        {
-            Content = "Like runtime (respect Visible)",
-            IsChecked = RuntimeVisibility,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 16, 0),
-            ToolTip = "Off: like the TIA screen editor, objects with Visible=false are drawn. On: like the runtime, they are missing.",
-        };
-        runtime.Click += (_, _) =>
-        {
-            RuntimeVisibility = runtime.IsChecked == true;
-            RuntimeVisibilityChanged?.Invoke();
-        };
-        var export = new Button
-        {
-            Content = "Export PNG…",
-            ToolTip = "Save the screen at its original size (1 screen pixel = 1 image pixel) as PNG",
-            Padding = new Thickness(10, 3, 10, 3),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        export.Click += (_, _) => ExportPng(screen, list);
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 8, 12, 0) };
-        tools.Children.Add(runtime);
-        // a screen that a script loads into a screen window: drawn inside the screen that holds the window
-        if (WindowOf(screen) is { } win)
-        {
-            var inWindow = new CheckBox
-            {
-                Content = $"In screen window ({win.Host} / {win.Window})",
-                IsChecked = InScreenWindows,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 16, 0),
-                ToolTip = "On: the screen is drawn inside the screen window it is loaded into (static Screen of the window or ChangeScreen in a script).",
-            };
-            inWindow.Click += (_, _) =>
-            {
-                SetInScreenWindows(inWindow.IsChecked == true);
-                RuntimeVisibilityChanged?.Invoke();
-            };
-            tools.Children.Add(inWindow);
-        }
-        tools.Children.Add(export);
-        var panel = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(tools, Dock.Top);
-        panel.Children.Add(tools);
-        panel.Children.Add(new Viewbox { Child = frame, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both });
-        return panel;
-    }
-
-    /// <summary>Asks for a file name and saves the screen at 1:1 as PNG.</summary>
-    private static void ExportPng(JsonObject screen, IReadOnlyList<JsonNode> items)
-    {
-        var name = TreeBuilder.Str(screen["name"]) ?? "screen";
-        var dlg = new Microsoft.Win32.SaveFileDialog
-        {
-            Title = "Export screen as PNG",
-            FileName = string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)) + ".png",
-            DefaultExt = ".png",
-            Filter = "PNG image (*.png)|*.png",
-            AddExtension = true,
-        };
-        if (dlg.ShowDialog() != true) return;
-        try
-        {
-            SavePng(ToBitmap(RenderInWindows(screen, items)), dlg.FileName);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            if (App.Batch) App.BatchFail($"The PNG could not be saved: {e.Message}");
-            else MessageBox.Show($"The PNG could not be saved: {e.Message}", "Export PNG", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
     }
 
     /// <summary>Style values of an item type (StyleItemClass) in the selected style of the screen being drawn.</summary>
@@ -521,9 +435,9 @@ public static partial class ScreenRenderer
     /// properties (nested objects such as Font, Padding, Corners merged member by member; docs\spec\hmi-styles.md).</summary>
     internal static JsonObject Props(JsonNode it)
     {
-        var type = TreeBuilder.Str(it["type"]) ?? "";
+        var type = JsonValues.Str(it["type"]) ?? "";
         var res = (Defaults.Value["items"]?[type] as JsonObject)?.DeepClone() as JsonObject ?? new JsonObject();
-        var cls = TreeBuilder.Str(it["properties"]?["StyleItemClass"]) ?? TreeBuilder.Str(res["StyleItemClass"]) ?? type;
+        var cls = JsonValues.Str(it["properties"]?["StyleItemClass"]) ?? JsonValues.Str(res["StyleItemClass"]) ?? type;
         if (StyleValues(cls) is { } sv) Merge(res, sv);
         if (it["properties"] is JsonObject stored) Merge(res, stored);
         foreach (var (k, n) in new[] { ("Left", "left"), ("Top", "top"), ("Width", "width"), ("Height", "height") })
@@ -546,9 +460,9 @@ public static partial class ScreenRenderer
     /// with Tags("Visible").Read()).</summary>
     private static bool? ScriptVisible(JsonNode it)
     {
-        var code = TreeBuilder.Arr(it["dynamizations"])
-            .FirstOrDefault(d => TreeBuilder.Str(d["property"]) == "Visible" && TreeBuilder.Str(d["type"]) == "Script")?["code"];
-        if (TreeBuilder.Str(code) is not { Length: > 0 } src) return null;
+        var code = JsonValues.Arr(it["dynamizations"])
+            .FirstOrDefault(d => JsonValues.Str(d["property"]) == "Visible" && JsonValues.Str(d["type"]) == "Script")?["code"];
+        if (JsonValues.Str(code) is not { Length: > 0 } src) return null;
         object? Prop(string name)
         {
             JsonNode? v = null;
@@ -565,15 +479,15 @@ public static partial class ScreenRenderer
     /// stays); Singlebit and other mappings null.</summary>
     private static bool? TagVisible(JsonNode it)
     {
-        var d = TreeBuilder.Arr(it["dynamizations"])
-            .FirstOrDefault(x => TreeBuilder.Str(x["property"]) == "Visible" && TreeBuilder.Str(x["type"]) == "Tag");
+        var d = JsonValues.Arr(it["dynamizations"])
+            .FirstOrDefault(x => JsonValues.Str(x["property"]) == "Visible" && JsonValues.Str(x["type"]) == "Tag");
         if (d == null) return null;
-        var kind = TreeBuilder.Str(d["mapping"]?["conditionType"]);
+        var kind = JsonValues.Str(d["mapping"]?["conditionType"]);
         if (kind is null or "None") return false;
         if (kind != "Range") return null;
         // entries without from/to carry bit masks (relevant/condition) and
         // are not evaluated
-        foreach (var e in TreeBuilder.Arr(d["mapping"]?["entries"]))
+        foreach (var e in JsonValues.Arr(d["mapping"]?["entries"]))
             if (Num(e["from"]) is { } from && Num(e["to"]) is { } to && from <= 0 && 0 <= to)
                 return ScriptEval.Truthy(TemplateExpr.FromJson(e["value"]));
         return null;
@@ -582,7 +496,7 @@ public static partial class ScreenRenderer
     private static FrameworkElement? Item(JsonNode it)
     {
         var p = Props(it);
-        var type = TreeBuilder.Str(it["type"]) ?? "";
+        var type = JsonValues.Str(it["type"]) ?? "";
         // Visible=false: the TIA screen editor draws the item as usual (164 Screen_R8 ScrWin_V, 2026-11-01), the runtime
         // not (RuntimeVisibility, used for the runtime comparison). A touch area or an alarm indicator without alarms
         // shows nothing in the runtime (164 against 165, 2026-10-31)
@@ -595,11 +509,11 @@ public static partial class ScreenRenderer
         if (type is "HmiTouchArea" or "HmiAlarmIndicator") return null;
         // a Text from a text list selected by a tag: the TIA screen editor shows the first entry (a default entry first),
         // as for symbolic I/O fields
-        if (!RuntimeVisibility && TreeBuilder.Arr(it["dynamizations"]).FirstOrDefault(d => TreeBuilder.Str(d["property"]) == "Text"
-                && TreeBuilder.Str(d["type"]) == "ResourceList") is { } rld
-            && TreeBuilder.Str(rld["resourceList"]) is { } rln && _textLists.TryGetValue(rln, out var rlist))
+        if (!RuntimeVisibility && JsonValues.Arr(it["dynamizations"]).FirstOrDefault(d => JsonValues.Str(d["property"]) == "Text"
+                && JsonValues.Str(d["type"]) == "ResourceList") is { } rld
+            && JsonValues.Str(rld["resourceList"]) is { } rln && _textLists.TryGetValue(rln, out var rlist))
         {
-            var entries = TreeBuilder.Arr(rlist["entries"]).ToList();
+            var entries = JsonValues.Arr(rlist["entries"]).ToList();
             var e = entries.FirstOrDefault(x => x["default"]?.GetValueKind() == System.Text.Json.JsonValueKind.True) ?? entries.FirstOrDefault();
             if (e?["text"] is JsonNode et) p["Text"] = et.DeepClone();
         }
@@ -607,35 +521,35 @@ public static partial class ScreenRenderer
         // for Decimal length 2 and Text length 50); the runtime view keeps the fixed part
         if (!RuntimeVisibility && p["TextFields"] is JsonObject tf)
         {
-            var lengths = TreeBuilder.Arr(tf["fields"]).ToDictionary(f => (int)(Num(f["field"]) ?? 0), f => (int)(Num(f["length"]) ?? 1));
+            var lengths = JsonValues.Arr(tf["fields"]).ToDictionary(f => (int)(Num(f["field"]) ?? 0), f => (int)(Num(f["length"]) ?? 1));
             var composed = new JsonObject();
             foreach (var (culture, parts) in tf["cultures"] as JsonObject ?? new JsonObject())
-                composed[culture] = string.Concat(TreeBuilder.Arr(parts).Select(x => x is JsonObject fo
-                    ? new string('0', lengths.GetValueOrDefault((int)(Num(fo["field"]) ?? 0), 1)) : TreeBuilder.Str(x)));
+                composed[culture] = string.Concat(JsonValues.Arr(parts).Select(x => x is JsonObject fo
+                    ? new string('0', lengths.GetValueOrDefault((int)(Num(fo["field"]) ?? 0), 1)) : JsonValues.Str(x)));
             p["Text"] = composed;
         }
         // a ProcessValue bound to a tag or script has no value without the runtime (the parser leaves out the stored
         // link object; a static text the item may still carry is not shown either, as in the runtime)
-        if (TreeBuilder.Arr(it["dynamizations"]).Any(d => TreeBuilder.Str(d["property"]) == "ProcessValue"))
+        if (JsonValues.Arr(it["dynamizations"]).Any(d => JsonValues.Str(d["property"]) == "ProcessValue"))
         {
             p.Remove("ProcessValue");
             // the TIA screen editor shows a numeric field bound to a tag with 0 in its format (e.g. "0 %");
             // the runtime view keeps it empty
-            if (!RuntimeVisibility && type == "HmiIOField" && !(TreeBuilder.Str(p["OutputFormat"]) ?? "{S}").Contains("{S}"))
+            if (!RuntimeVisibility && type == "HmiIOField" && !(JsonValues.Str(p["OutputFormat"]) ?? "{S}").Contains("{S}"))
                 p["ProcessValue"] = 0;
             // a symbolic I/O field bound to a tag shows in the TIA screen editor the first entry of its text list;
             // a default entry would come first
-            if (!RuntimeVisibility && type == "HmiSymbolicIOField" && TreeBuilder.Str(p["ResourceList"]) is { } rl
+            if (!RuntimeVisibility && type == "HmiSymbolicIOField" && JsonValues.Str(p["ResourceList"]) is { } rl
                 && _textLists.TryGetValue(rl, out var list))
             {
-                var entries = TreeBuilder.Arr(list["entries"]).ToList();
+                var entries = JsonValues.Arr(list["entries"]).ToList();
                 var e = entries.FirstOrDefault(x => x["default"]?.GetValueKind() == System.Text.Json.JsonValueKind.True) ?? entries.FirstOrDefault();
                 if (e?["text"] is JsonNode t) p["Text"] = t.DeepClone();
             }
         }
         // the alarm line draws its empty line in AlarmLineView.BackColor (Flat styles), white when the style has none
         // (Extended), with a frame, whatever BackColor says (runtime 164/166/167, 2026-10-31)
-        if (type == "HmiAlarmLineControl") p["BackColor"] = TreeBuilder.Str((p["AlarmLineView"] as JsonObject)?["BackColor"]) ?? "0xFFFFFFFF";
+        if (type == "HmiAlarmLineControl") p["BackColor"] = JsonValues.Str((p["AlarmLineView"] as JsonObject)?["BackColor"]) ?? "0xFFFFFFFF";
         double left = Num(p["Left"]) ?? 0, top = Num(p["Top"]) ?? 0;
         double w = Math.Max(0, Num(p["Width"]) ?? 0), h = Math.Max(0, Num(p["Height"]) ?? 0);
         // circles, ellipses, arcs and segments have no Left/Top/Width/Height: CenterX/CenterY (screen coordinates) and
@@ -647,7 +561,7 @@ public static partial class ScreenRenderer
             (left, top, w, h) = (ccx - rx, ccy - ry, 2 * rx, 2 * ry);
         }
         // a screen window finds the screen it shows by its name (ScreenRenderer.Windows)
-        if (type == "HmiScreenWindow") p["Name"] ??= TreeBuilder.Str(it["name"]);
+        if (type == "HmiScreenWindow") p["Name"] ??= JsonValues.Str(it["name"]);
         // Adaption WindowToScreen: the window takes the size of the screen it shows
         if (type == "HmiScreenWindow" && WindowToScreenSize(p) is { } fit) (w, h) = fit;
         // operating objects with a rendering template of the selected style are drawn from it (prototype)
@@ -667,8 +581,8 @@ public static partial class ScreenRenderer
             "HmiButton" => TextItem(FromContent(p), w, h, p),
             "HmiSymbolicIOField" => DropDown(FromContent(p), w, h),
             "HmiToggleSwitch" => ToggleSwitch(p, w, h),
-            "HmiGraphicView" => GraphicView(p, w, h, TreeBuilder.Str(it["name"]) ?? "",
-                TreeBuilder.Arr(it["dynamizations"]).Any(d => TreeBuilder.Str(d["property"]) == "Graphic")),
+            "HmiGraphicView" => GraphicView(p, w, h, JsonValues.Str(it["name"]) ?? "",
+                JsonValues.Arr(it["dynamizations"]).Any(d => JsonValues.Str(d["property"]) == "Graphic")),
             "HmiListBox" => SelectionList(p, w, h, null),
             "HmiRadioButtonGroup" => SelectionList(p, w, h, true),
             "HmiCheckBoxGroup" => SelectionList(p, w, h, false),
@@ -679,22 +593,22 @@ public static partial class ScreenRenderer
             // alarm line: an empty line in the runtime (white, frame), no name label
             "HmiAlarmLineControl" => new Border
             {
-                Width = w, Height = h, Background = Brush(TreeBuilder.Str(p["BackColor"])) ?? Brushes.White,
-                BorderBrush = Brush(TreeBuilder.Str(p["BorderColor"])) ?? Brushes.Black,
+                Width = w, Height = h, Background = Brush(JsonValues.Str(p["BackColor"])) ?? Brushes.White,
+                BorderBrush = Brush(JsonValues.Str(p["BorderColor"])) ?? Brushes.Black,
                 BorderThickness = new Thickness(Math.Max(1, Num(p["BorderWidth"]) ?? 1)),
             },
             // custom widget: only the widget package the file names (its content is not decoded)
-            "HmiCustomWidgetContainer" => Placeholder(p, w, h, TreeBuilder.Str(p["Widget"]) ?? TreeBuilder.Str(it["name"]) ?? ""),
-            _ => Placeholder(p, w, h, TreeBuilder.Str(it["name"]) ?? ""),
+            "HmiCustomWidgetContainer" => Placeholder(p, w, h, JsonValues.Str(p["Widget"]) ?? JsonValues.Str(it["name"]) ?? ""),
+            _ => Placeholder(p, w, h, JsonValues.Str(it["name"]) ?? ""),
         };
-        el.ToolTip = $"{TreeBuilder.Str(it["name"])}\n{type}\nLeft {left}, Top {top}, {w} × {h}";
+        el.ToolTip = $"{JsonValues.Str(it["name"])}\n{type}\nLeft {left}, Top {top}, {w} × {h}";
         if (Num(p["Opacity"]) is { } op && op < 1) el.Opacity = op;
         if (Num(p["RotationAngle"]) is { } angle && angle != 0)
         {
             // RotationCenterPlacement (help ObjectModelWCCU): AbsoluteFromCenter = item centre + RotationCenterX/Y in
             // pixels, NormedFromCenter = centre + X/Y × half the size (±1 = frame), AbsoluteToContainer = screen coordinates
             double rcx = Num(p["RotationCenterX"]) ?? 0, rcy = Num(p["RotationCenterY"]) ?? 0;
-            var (cx, cy) = TreeBuilder.Str(p["RotationCenterPlacement"]) switch
+            var (cx, cy) = JsonValues.Str(p["RotationCenterPlacement"]) switch
             {
                 "NormedFromCenter" => (w / 2 * (1 + rcx), h / 2 * (1 + rcy)),
                 "AbsoluteToContainer" => (rcx - left, rcy - top),
@@ -721,8 +635,8 @@ public static partial class ScreenRenderer
         {
             Width = w,
             Height = h,
-            Background = Brush(TreeBuilder.Str(p["BackColor"])),
-            BorderBrush = Brush(TreeBuilder.Str(p["BorderColor"])),
+            Background = Brush(JsonValues.Str(p["BackColor"])),
+            BorderBrush = Brush(JsonValues.Str(p["BorderColor"])),
             BorderThickness = new Thickness(Num(p["BorderWidth"]) ?? 0),
             CornerRadius = new CornerRadius(Num(c?["TopLeftRadius"]) ?? 0, Num(c?["TopRightRadius"]) ?? 0,
                 Num(c?["BottomRightRadius"]) ?? 0, Num(c?["BottomLeftRadius"]) ?? 0),
@@ -735,21 +649,21 @@ public static partial class ScreenRenderer
         var tb = new TextBlock
         {
             Text = Text(p["Text"]),
-            Foreground = Brush(TreeBuilder.Str(p["ForeColor"])) ?? Brushes.Black,
-            HorizontalAlignment = TreeBuilder.Str(p["HorizontalTextAlignment"]) switch
+            Foreground = Brush(JsonValues.Str(p["ForeColor"])) ?? Brushes.Black,
+            HorizontalAlignment = JsonValues.Str(p["HorizontalTextAlignment"]) switch
             {
                 "Left" => HorizontalAlignment.Left, "Right" => HorizontalAlignment.Right, _ => HorizontalAlignment.Center,
             },
-            VerticalAlignment = TreeBuilder.Str(p["VerticalTextAlignment"]) switch
+            VerticalAlignment = JsonValues.Str(p["VerticalTextAlignment"]) switch
             {
                 "Top" => VerticalAlignment.Top, "Bottom" => VerticalAlignment.Bottom, _ => VerticalAlignment.Center,
             },
-            TextAlignment = TreeBuilder.Str(p["HorizontalTextAlignment"]) switch
+            TextAlignment = JsonValues.Str(p["HorizontalTextAlignment"]) switch
             {
                 "Left" => TextAlignment.Left, "Right" => TextAlignment.Right, _ => TextAlignment.Center,
             },
-            TextWrapping = TreeBuilder.Str(p["TextWrapping"]) is "Wrap" or "WordWrap" ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            TextTrimming = TreeBuilder.Str(p["TextTrimming"]) switch
+            TextWrapping = JsonValues.Str(p["TextWrapping"]) is "Wrap" or "WordWrap" ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            TextTrimming = JsonValues.Str(p["TextTrimming"]) switch
             {
                 "CharacterEllipsis" => TextTrimming.CharacterEllipsis, "WordEllipsis" => TextTrimming.WordEllipsis,
                 _ => TextTrimming.None,
@@ -762,8 +676,8 @@ public static partial class ScreenRenderer
             Width = w,
             Height = h,
             ClipToBounds = true,
-            Background = box != null ? Brush(TreeBuilder.Str(p["BackColor"])) : null,
-            BorderBrush = box != null ? Brush(TreeBuilder.Str(p["BorderColor"])) : null,
+            Background = box != null ? Brush(JsonValues.Str(p["BackColor"])) : null,
+            BorderBrush = box != null ? Brush(JsonValues.Str(p["BorderColor"])) : null,
             BorderThickness = new Thickness(box != null ? Num(p["BorderWidth"]) ?? 0 : 0),
             Padding = new Thickness(Num(pad?["Left"]) ?? 0, Num(pad?["Top"]) ?? 0, Num(pad?["Right"]) ?? 0, Num(pad?["Bottom"]) ?? 0),
             Child = tb,
@@ -773,7 +687,7 @@ public static partial class ScreenRenderer
     /// <summary>HmiLine: X1/Y1/X2/Y2 relative to Left/Top of the item.</summary>
     private static FrameworkElement Line(JsonObject p, double w, double h)
     {
-        var cap = TreeBuilder.Str(p["CapType"]) switch
+        var cap = JsonValues.Str(p["CapType"]) switch
         {
             "Flat" => PenLineCap.Flat, "Square" => PenLineCap.Square, _ => PenLineCap.Round,
         };
@@ -783,15 +697,15 @@ public static partial class ScreenRenderer
             Y1 = Num(p["Y1"]) ?? 0,
             X2 = Num(p["X2"]) ?? w,
             Y2 = Num(p["Y2"]) ?? h,
-            Stroke = Brush(TreeBuilder.Str(p["LineColor"])) ?? Brushes.Black,
+            Stroke = Brush(JsonValues.Str(p["LineColor"])) ?? Brushes.Black,
             StrokeThickness = Num(p["LineWidth"]) ?? 1,
             StrokeStartLineCap = cap,
             StrokeEndLineCap = cap,
-            StrokeDashArray = Dash(TreeBuilder.Str(p["DashType"])),
+            StrokeDashArray = Dash(JsonValues.Str(p["DashType"])),
         };
         var c = new Canvas { Width = w, Height = h, Children = { line } };
-        if (LineEnd(TreeBuilder.Str(p["StartType"]), new Point(line.X1, line.Y1), new Point(line.X2, line.Y2), line) is { } s) c.Children.Add(s);
-        if (LineEnd(TreeBuilder.Str(p["EndType"]), new Point(line.X2, line.Y2), new Point(line.X1, line.Y1), line) is { } e) c.Children.Add(e);
+        if (LineEnd(JsonValues.Str(p["StartType"]), new Point(line.X1, line.Y1), new Point(line.X2, line.Y2), line) is { } s) c.Children.Add(s);
+        if (LineEnd(JsonValues.Str(p["EndType"]), new Point(line.X2, line.Y2), new Point(line.X1, line.Y1), line) is { } e) c.Children.Add(e);
         return c;
     }
 
@@ -859,9 +773,9 @@ public static partial class ScreenRenderer
     {
         var box = TextItem(p, w, h, p);
         // output field (IOFieldType Output): no drop-down button (templates: TIFID_ComboboxButton only for InputOutput)
-        if (TreeBuilder.Str(p["IOFieldType"]) == "Output") return box;
+        if (JsonValues.Str(p["IOFieldType"]) == "Output") return box;
         var bw = Num(p["BorderWidth"]) ?? 1;
-        var back = Brush(TreeBuilder.Str(p["BackColor"])) is SolidColorBrush sb ? sb.Color : Colors.White;
+        var back = Brush(JsonValues.Str(p["BackColor"])) is SolidColorBrush sb ? sb.Color : Colors.White;
         Color Darker(double f) => Color.FromRgb((byte)Math.Round(back.R * (1 - f)), (byte)Math.Round(back.G * (1 - f)), (byte)Math.Round(back.B * (1 - f)));
         var bh = Math.Max(0, h - 2 * bw);
         var button = new Grid
@@ -879,7 +793,7 @@ public static partial class ScreenRenderer
         button.Children.Add(new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse("M 0,0 L 8,0 L 4,4 Z"),
-            Fill = Brush(TreeBuilder.Str(p["ForeColor"])) ?? Brushes.Black,
+            Fill = Brush(JsonValues.Str(p["ForeColor"])) ?? Brushes.Black,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         });
@@ -896,8 +810,8 @@ public static partial class ScreenRenderer
             Width = w,
             Height = h,
             CornerRadius = new CornerRadius(h / 2),
-            Background = Brush(TreeBuilder.Str(on ? p["AlternateBackColor"] : p["BackColor"])),
-            BorderBrush = Brush(TreeBuilder.Str(p["BorderColor"])),
+            Background = Brush(JsonValues.Str(on ? p["AlternateBackColor"] : p["BackColor"])),
+            BorderBrush = Brush(JsonValues.Str(p["BorderColor"])),
             BorderThickness = new Thickness(bw),
         };
         var d = Math.Max(0, h - 4 * bw - 4);
@@ -905,7 +819,7 @@ public static partial class ScreenRenderer
         {
             Width = d,
             Height = d,
-            Fill = Brush(TreeBuilder.Str(p["ForeColor"])) ?? Brushes.Black,
+            Fill = Brush(JsonValues.Str(p["ForeColor"])) ?? Brushes.Black,
             HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(2 * bw + 2),
@@ -928,15 +842,15 @@ public static partial class ScreenRenderer
         double pl = Num(pad?["Left"]) ?? 0, pt = Num(pad?["Top"]) ?? 0;
         var font = Num((p["Font"] as JsonObject)?["Size"]) ?? 14;
         var rowH = Num(p["SelectionItemHeight"]) is { } ih && ih > 0 ? ih : (radio == null ? 2 : 3) * font;
-        var back = Brush(TreeBuilder.Str(p["BackColor"])) is SolidColorBrush sb ? sb.Color : Colors.White;
+        var back = Brush(JsonValues.Str(p["BackColor"])) is SolidColorBrush sb ? sb.Color : Colors.White;
         var dark = Color.FromRgb((byte)Math.Round(back.R * 0.6), (byte)Math.Round(back.G * 0.6), (byte)Math.Round(back.B * 0.6));
         var flat = IsFlatStyle;
         var rows = new Canvas { ClipToBounds = true };
-        var items = TreeBuilder.Arr(p["SelectionItems"]).ToList();
+        var items = JsonValues.Arr(p["SelectionItems"]).ToList();
         for (var i = 0; i < items.Count; i++)
         {
             var y = pt + i * rowH;
-            if (radio == null && i % 2 == 1 && Brush(TreeBuilder.Str(p["AlternateBackColor"])) is { } alt)
+            if (radio == null && i % 2 == 1 && Brush(JsonValues.Str(p["AlternateBackColor"])) is { } alt)
             {
                 var band = new System.Windows.Shapes.Rectangle { Width = Math.Max(0, w - 2 * bw), Height = rowH, Fill = alt };
                 Canvas.SetTop(band, y);
@@ -953,7 +867,7 @@ public static partial class ScreenRenderer
                         ? new EllipseGeometry(new Point(pl + rowH / 2, y + rowH / 2), size / 2, size / 2)
                         : new RectangleGeometry(new Rect(pl + (rowH - size) / 2, y + (rowH - size) / 2, size, size), flat ? 0 : 3, flat ? 0 : 3),
                     Fill = flat ? new SolidColorBrush(back) : new LinearGradientBrush(back, dark, 90),
-                    Stroke = Brush(TreeBuilder.Str(p["BorderColor"])),
+                    Stroke = Brush(JsonValues.Str(p["BorderColor"])),
                     StrokeThickness = flat ? 2 : 1,
                     SnapsToDevicePixels = false,
                 };
@@ -963,7 +877,7 @@ public static partial class ScreenRenderer
             var tb = new TextBlock
             {
                 Text = Text(items[i]["Text"]),
-                Foreground = Brush(TreeBuilder.Str(p["ForeColor"])) ?? Brushes.Black,
+                Foreground = Brush(JsonValues.Str(p["ForeColor"])) ?? Brushes.Black,
                 Height = rowH,
             };
             ApplyFont(tb, p["Font"] as JsonObject);
@@ -979,8 +893,8 @@ public static partial class ScreenRenderer
         {
             Width = w,
             Height = h,
-            Background = Brush(TreeBuilder.Str(p["BackColor"])),
-            BorderBrush = Brush(TreeBuilder.Str(p["BorderColor"])),
+            Background = Brush(JsonValues.Str(p["BackColor"])),
+            BorderBrush = Brush(JsonValues.Str(p["BorderColor"])),
             BorderThickness = new Thickness(bw),
             CornerRadius = new CornerRadius(radio == null ? 0 : 4),
             ClipToBounds = true,
@@ -1000,12 +914,12 @@ public static partial class ScreenRenderer
     /// controls (curves, buttons, columns) is not drawn.</summary>
     private static FrameworkElement ControlWindow(JsonObject p, double w, double h, string type)
     {
-        var flags = TreeBuilder.Str(p["WindowFlags"]) ?? "";
+        var flags = JsonValues.Str(p["WindowFlags"]) ?? "";
         // the parser names the HmiWindowFlag bits; a number left over (unknown bit) keeps the default frame
         if (flags.Length > 0 && char.IsDigit(flags[0])) flags = "ShowCaption, ShowBorder, CanSize, CanMove, CanMaximize, CanClose";
         var frame = flags.Contains("ShowBorder") ? 2.0 : 0;
         var caption = flags.Contains("ShowCaption") ? 32.0 - frame : 0;
-        var capColor = Brush(TreeBuilder.Str(p["CaptionColor"])) ?? Brushes.Gray;
+        var capColor = Brush(JsonValues.Str(p["CaptionColor"])) ?? Brushes.Gray;
         bool Shown(string part) => p[part] is JsonObject o && !(o["Visible"] is JsonValue v && v.TryGetValue<bool>(out var b) && !b);
         double iw = Math.Max(0, w - 2 * frame), ih = Math.Max(0, h - 2 * frame);
         var c = new Canvas { Width = iw, Height = ih, ClipToBounds = true };
@@ -1018,7 +932,7 @@ public static partial class ScreenRenderer
         if (caption > 0)
         {
             Band(0, caption, capColor);
-            var sym = Brush(TreeBuilder.Str((p["Caption"] as JsonObject)?["ForeColor"])) ?? Brushes.Black;
+            var sym = Brush(JsonValues.Str((p["Caption"] as JsonObject)?["ForeColor"])) ?? Brushes.Black;
             if (flags.Contains("CanMaximize"))
             {
                 var max = new System.Windows.Shapes.Rectangle { Width = 11, Height = 8, Stroke = sym, StrokeThickness = 1 };
@@ -1037,7 +951,7 @@ public static partial class ScreenRenderer
         var bottom = ih;
         if (type == "HmiProcessDiagnosisOverviewControl")
         {
-            Band(caption, ih - caption, Brush(TreeBuilder.Str(p["BackColor"])) ?? Brushes.White);
+            Band(caption, ih - caption, Brush(JsonValues.Str(p["BackColor"])) ?? Brushes.White);
             DiagnosisGrid(c, p, iw, caption);
             return new Border { Width = w, Height = h, BorderBrush = capColor, BorderThickness = new Thickness(frame), Child = c };
         }
@@ -1047,7 +961,7 @@ public static partial class ScreenRenderer
         if (Shown("StatusBar") && type is not ("HmiMediaControl" or "HmiWebControl" or "HmiProcessDiagnosisCriteriaAnalysisControl")
             && bottom - 38 >= caption)
         {
-            var sc = Brush(TreeBuilder.Str((p["StatusBar"] as JsonObject)?["BackColor"])) is SolidColorBrush s ? s.Color : Colors.Gainsboro;
+            var sc = Brush(JsonValues.Str((p["StatusBar"] as JsonObject)?["BackColor"])) is SolidColorBrush s ? s.Color : Colors.Gainsboro;
             var dark = Color.FromRgb((byte)Math.Round(sc.R * 0.8), (byte)Math.Round(sc.G * 0.8), (byte)Math.Round(sc.B * 0.8));
             bottom -= 38;
             Band(bottom, 38, new LinearGradientBrush(new GradientStopCollection { new(sc, 0), new(sc, 0.5), new(dark, 1) }, 90));
@@ -1055,7 +969,7 @@ public static partial class ScreenRenderer
         // web control in the Flat styles: tool bar at the top below the caption (runtime 166/167, 2026-10-31)
         if (Shown("ToolBar") && type == "HmiWebControl" && IsFlatStyle && bottom - 70 >= caption)
         {
-            Band(caption, 70, Brush(TreeBuilder.Str((p["ToolBar"] as JsonObject)?["BackColor"])));
+            Band(caption, 70, Brush(JsonValues.Str((p["ToolBar"] as JsonObject)?["BackColor"])));
             ToolBarButtons(c, p, type, iw, caption);
             caption += 70;
         }
@@ -1063,7 +977,7 @@ public static partial class ScreenRenderer
             && type is not ("HmiProcessDiagnosisCriteriaAnalysisControl" or "HmiProcessDiagnosisGraphOverviewControl"))
         {
             bottom -= 70;
-            Band(bottom, 70, Brush(TreeBuilder.Str((p["ToolBar"] as JsonObject)?["BackColor"])));
+            Band(bottom, 70, Brush(JsonValues.Str((p["ToolBar"] as JsonObject)?["BackColor"])));
             ToolBarButtons(c, p, type, iw, bottom);
         }
         // PLC code viewer: symbol line (50 px, SymbolLineBackColor, 1 px frame darker by 0.1) above the tool bar
@@ -1071,12 +985,12 @@ public static partial class ScreenRenderer
             && bottom - 50 >= caption)
         {
             bottom -= 50;
-            var sl = Brush(TreeBuilder.Str(p["SymbolLineBackColor"])) is SolidColorBrush slb ? slb.Color : Colors.LightGray;
+            var sl = Brush(JsonValues.Str(p["SymbolLineBackColor"])) is SolidColorBrush slb ? slb.Color : Colors.LightGray;
             var edge = new SolidColorBrush(Color.FromRgb((byte)Math.Round(sl.R * 0.9), (byte)Math.Round(sl.G * 0.9), (byte)Math.Round(sl.B * 0.9)));
             Band(bottom, 50, edge);
             Band(bottom + 1, 48, new SolidColorBrush(sl));
         }
-        Band(caption, bottom - caption, Brush(TreeBuilder.Str(p["BackColor"])) ?? Brushes.White);
+        Band(caption, bottom - caption, Brush(JsonValues.Str(p["BackColor"])) ?? Brushes.White);
         // PLC code viewer: divider between overview and detail at OverviewDetailRatio (10 px, 7C7D85 measured)
         if (type == "HmiProcessDiagnosisPlcCodeViewerControl")
         {
@@ -1100,24 +1014,24 @@ public static partial class ScreenRenderer
         {
             var rowH = Num(tv["RowHeight"]) ?? 28;
             var hs = tv["HeaderSettings"] as JsonObject;
-            var line = Brush(TreeBuilder.Str(hs?["HeaderGridLineColor"]));
+            var line = Brush(JsonValues.Str(hs?["HeaderGridLineColor"]));
             // header lines as wide as GridLineWidth (alarm control 2, criteria analysis 1; runtime 164)
             var lw = Math.Max(1, Num(tv["GridLineWidth"]) ?? 2);
             Band(caption, lw, line);
-            Band(caption + lw, rowH - lw, Brush(TreeBuilder.Str(hs?["HeaderBackColor"])));
+            Band(caption + lw, rowH - lw, Brush(JsonValues.Str(hs?["HeaderBackColor"])));
             Band(caption + rowH, lw, line);
-            var alt = Brush(TreeBuilder.Str(tv["AlternateBackColor"]));
+            var alt = Brush(JsonValues.Str(tv["AlternateBackColor"]));
             // rows alternate between the view's BackColor (white in Extended, dark in FlatStyle_Dark) and AlternateBackColor
-            var rowBack = Brush(TreeBuilder.Str(tv["BackColor"])) ?? Brushes.White;
+            var rowBack = Brush(JsonValues.Str(tv["BackColor"])) ?? Brushes.White;
             var i = 0;
             for (var y = caption + rowH + lw; y < bottom - lw; y += rowH, i++)
                 Band(y, Math.Min(rowH, bottom - lw - y), i % 2 == 0 ? rowBack : alt);
             // RowHeaderType Index: a 52 px column (runtime) in HeaderBackColor with the row numbers
-            if (TreeBuilder.Str(hs?["RowHeaderType"]) == "Index")
+            if (JsonValues.Str(hs?["RowHeaderType"]) == "Index")
             {
                 // small controls (F01): tool and status bar can leave no room for the table
                 var head = new Canvas { Width = 54, Height = Math.Max(0, bottom - 2 - caption), ClipToBounds = true };
-                head.Children.Add(new System.Windows.Shapes.Rectangle { Width = 52, Height = head.Height, Fill = Brush(TreeBuilder.Str(hs?["HeaderBackColor"])) });
+                head.Children.Add(new System.Windows.Shapes.Rectangle { Width = 52, Height = head.Height, Fill = Brush(JsonValues.Str(hs?["HeaderBackColor"])) });
                 var sep = new System.Windows.Shapes.Rectangle { Width = 2, Height = head.Height, Fill = line };
                 Canvas.SetLeft(sep, 52);
                 head.Children.Add(sep);
@@ -1127,7 +1041,7 @@ public static partial class ScreenRenderer
                     var tb = new TextBlock
                     {
                         Text = n.ToString(CultureInfo.InvariantCulture), Width = 52, TextAlignment = TextAlignment.Center,
-                        Foreground = Brush(TreeBuilder.Str(hs?["HeaderForeColor"])) ?? Brushes.Black,
+                        Foreground = Brush(JsonValues.Str(hs?["HeaderForeColor"])) ?? Brushes.Black,
                     };
                     ApplyFont(tb, tv["Font"] as JsonObject);
                     var cell = new Border { Width = 52, Height = rowH, Child = tb };
@@ -1169,7 +1083,7 @@ public static partial class ScreenRenderer
             var (part, symbols) = rows[r];
             if (part?["Visible"] is JsonValue v && v.TryGetValue<bool>(out var vis) && !vis) continue;
             var y = top + 14 + 48 * r;
-            var label = new TextBlock { Text = Text(part?["Label"]?["Text"]), Foreground = Brush(TreeBuilder.Str(part?["Label"]?["ForeColor"])) ?? Brushes.Black };
+            var label = new TextBlock { Text = Text(part?["Label"]?["Text"]), Foreground = Brush(JsonValues.Str(part?["Label"]?["ForeColor"])) ?? Brushes.Black };
             ApplyFont(label, p["Font"] as JsonObject);
             var lc = new Border { Height = 40, Child = label };
             label.VerticalAlignment = VerticalAlignment.Center;
@@ -1181,16 +1095,16 @@ public static partial class ScreenRenderer
                 // field colours: PDiagElements AlternateBackColor/AlternateForeColor (E6E6EB in Extended, 3A4252 in Dark)
                 var el = part?["PDiagElements"] as JsonObject;
                 var tb = new TextBlock { Text = symbols[i], HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = Brush(TreeBuilder.Str(el?["AlternateForeColor"])) ?? Brushes.Black };
+                    Foreground = Brush(JsonValues.Str(el?["AlternateForeColor"])) ?? Brushes.Black };
                 ApplyFont(tb, part?["SymbolFont"] as JsonObject);
                 var cell = new Border { Width = 43, Height = 40, Child = tb,
-                    Background = Brush(TreeBuilder.Str(el?["AlternateBackColor"])) ?? new SolidColorBrush(Color.FromRgb(0xE6, 0xE6, 0xEB)) };
+                    Background = Brush(JsonValues.Str(el?["AlternateBackColor"])) ?? new SolidColorBrush(Color.FromRgb(0xE6, 0xE6, 0xEB)) };
                 Canvas.SetLeft(cell, 80 + 50.6 * i);
                 Canvas.SetTop(cell, y);
                 c.Children.Add(cell);
             }
         }
-        var line = new System.Windows.Shapes.Rectangle { Width = 2, Height = Math.Max(0, c.Height - top), Fill = Brush(TreeBuilder.Str(p["LineColor"])) };
+        var line = new System.Windows.Shapes.Rectangle { Width = 2, Height = Math.Max(0, c.Height - top), Fill = Brush(JsonValues.Str(p["LineColor"])) };
         Canvas.SetLeft(line, iw - 63);
         Canvas.SetTop(line, top);
         c.Children.Add(line);
@@ -1214,8 +1128,8 @@ public static partial class ScreenRenderer
         if (!DefaultToolBars.TryGetValue(type, out var tb)) return;
         var part = (p["ToolBar"] as JsonObject)?["Elements"]?["HmiControlBarButtonPart"] as JsonObject;
         double bw = Num(part?["Width"]) ?? 42, bh = Num(part?["Height"]) ?? 38, mt = Num(part?["Margin"]?["Top"]) ?? 16;
-        var back = Brush(TreeBuilder.Str(part?["BackColor"]) ?? "0xFFF2F4FF") is SolidColorBrush sb ? sb.Color : Colors.White;
-        var border = Brush(TreeBuilder.Str(part?["BorderColor"]) ?? "0xFF64646A") is SolidColorBrush bb ? bb.Color : Colors.Gray;
+        var back = Brush(JsonValues.Str(part?["BackColor"]) ?? "0xFFF2F4FF") is SolidColorBrush sb ? sb.Color : Colors.White;
+        var border = Brush(JsonValues.Str(part?["BorderColor"]) ?? "0xFF64646A") is SolidColorBrush bb ? bb.Color : Colors.Gray;
         Color Mix(Color a, Color b, double f) => Color.FromRgb((byte)Math.Round(a.R + (b.R - a.R) * f), (byte)Math.Round(a.G + (b.G - a.G) * f), (byte)Math.Round(a.B + (b.B - a.B) * f));
         // Flat styles (template include.style.flat.controlbarbutton): BackColor without gradient, frame BorderColor
         // (transparent in FlatStyle_Dark) of BorderWidth, margin all round
@@ -1229,7 +1143,7 @@ public static partial class ScreenRenderer
         {
             // Flat template: a button that cannot be operated (no data at rest, as most in the runtime) has opacity 0.6
             var r = new Border { Width = bw, Height = bh, CornerRadius = new CornerRadius(flat ? 0 : 3), Background = fill, BorderBrush = stroke, BorderThickness = new Thickness(bwidth), Opacity = flat ? 0.6 : 1,
-                Child = ToolBarIcon(type, i, Brush(TreeBuilder.Str(part?["ForeColor"])), Math.Min(bw, bh)) };
+                Child = ToolBarIcon(type, i, Brush(JsonValues.Str(part?["ForeColor"])), Math.Min(bw, bh)) };
             Canvas.SetLeft(r, x);
             Canvas.SetTop(r, top + mt);
             c.Children.Add(r);
@@ -1241,8 +1155,8 @@ public static partial class ScreenRenderer
             // address box: style part HmiControlBarTextBoxPart (dark in FlatStyle_Dark), else white
             var tp = (p["ToolBar"] as JsonObject)?["Elements"]?["HmiControlBarTextBoxPart"] as JsonObject;
             var t = new Border { Width = tb.TextBox, Height = bh - 6, CornerRadius = new CornerRadius(flat ? 0 : 3),
-                Background = Brush(TreeBuilder.Str(tp?["BackColor"])) ?? Brushes.White,
-                BorderBrush = Brush(TreeBuilder.Str(tp?["BorderColor"])) ?? new SolidColorBrush(border), BorderThickness = new Thickness(1) };
+                Background = Brush(JsonValues.Str(tp?["BackColor"])) ?? Brushes.White,
+                BorderBrush = Brush(JsonValues.Str(tp?["BorderColor"])) ?? new SolidColorBrush(border), BorderThickness = new Thickness(1) };
             Canvas.SetLeft(t, x);
             Canvas.SetTop(t, top + mt + 3);
             c.Children.Add(t);
@@ -1260,13 +1174,13 @@ public static partial class ScreenRenderer
     /// <summary>Graphic view: background, frame and the project graphic (Graphic) scaled by GraphicStretchMode.</summary>
     private static FrameworkElement GraphicView(JsonObject p, double w, double h, string name, bool graphicBound = false)
     {
-        var gname = TreeBuilder.Str(p["Graphic"]);
+        var gname = JsonValues.Str(p["Graphic"]);
         var img = Graphic(gname);
         UIElement? child = img != null
             ? new Image
             {
                 Source = img,
-                Stretch = TreeBuilder.Str(p["GraphicStretchMode"]) switch
+                Stretch = JsonValues.Str(p["GraphicStretchMode"]) switch
                 {
                     "Fill" => Stretch.Fill, "None" => Stretch.None, "UniformToFill" => Stretch.UniformToFill, _ => Stretch.Uniform,
                 },
@@ -1282,8 +1196,8 @@ public static partial class ScreenRenderer
             // with a graphic the runtime leaves the background empty (WebRH DOM: rect fill=none, 2026-10-31); without
             // one it shows BackColor (164 Screen_1); a dynamized Graphic without a value (faceplate interface left
             // empty in the TIA screen editor) shows nothing
-            Background = img != null || (graphicBound && gname == null) ? null : Brush(TreeBuilder.Str(p["BackColor"])),
-            BorderBrush = Brush(TreeBuilder.Str(p["BorderColor"])),
+            Background = img != null || (graphicBound && gname == null) ? null : Brush(JsonValues.Str(p["BackColor"])),
+            BorderBrush = Brush(JsonValues.Str(p["BorderColor"])),
             BorderThickness = new Thickness(Num(p["BorderWidth"]) ?? 0),
             Child = child,
         };
@@ -1306,10 +1220,10 @@ public static partial class ScreenRenderer
             new System.Windows.Shapes.Path
             {
                 Data = g,
-                Fill = Brush(TreeBuilder.Str(p["BackColor"])),
-                Stroke = Brush(TreeBuilder.Str(p["BorderColor"])),
+                Fill = Brush(JsonValues.Str(p["BackColor"])),
+                Stroke = Brush(JsonValues.Str(p["BorderColor"])),
                 StrokeThickness = Num(p["BorderWidth"]) ?? 0,
-                StrokeDashArray = Dash(TreeBuilder.Str(p["DashType"])),
+                StrokeDashArray = Dash(JsonValues.Str(p["DashType"])),
                 SnapsToDevicePixels = false,
             },
         },
@@ -1333,64 +1247,68 @@ public static partial class ScreenRenderer
         else
             fig.Segments.Add(new ArcSegment(At(start + range), new Size(rx, ry), 0, Math.Abs(range) > 180,
                 range >= 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, true));
-        var cap = TreeBuilder.Str(p["CapType"]) switch { "Flat" => PenLineCap.Flat, "Square" => PenLineCap.Square, _ => PenLineCap.Round };
+        var cap = JsonValues.Str(p["CapType"]) switch { "Flat" => PenLineCap.Flat, "Square" => PenLineCap.Square, _ => PenLineCap.Round };
         return new System.Windows.Shapes.Path
         {
             Width = w,
             Height = h,
             Data = new PathGeometry([fig]),
-            Fill = segment ? Brush(TreeBuilder.Str(p["BackColor"])) : null,
-            Stroke = Brush(TreeBuilder.Str(segment ? p["BorderColor"] : p["LineColor"])),
+            Fill = segment ? Brush(JsonValues.Str(p["BackColor"])) : null,
+            Stroke = Brush(JsonValues.Str(segment ? p["BorderColor"] : p["LineColor"])),
             StrokeThickness = Num(segment ? p["BorderWidth"] : p["LineWidth"]) ?? 1,
             StrokeStartLineCap = cap,
             StrokeEndLineCap = cap,
-            StrokeDashArray = Dash(TreeBuilder.Str(p["DashType"])),
+            StrokeDashArray = Dash(JsonValues.Str(p["DashType"])),
         };
     }
 
     /// <summary>HmiPolyline / HmiPolygon: Points (X/Y relative to Left/Top, from the parser).</summary>
     private static FrameworkElement Poly(JsonObject p, double w, double h, bool closed)
     {
-        var pts = new PointCollection(TreeBuilder.Arr(p["Points"]).Select(q => new Point(Num(q["X"]) ?? 0, Num(q["Y"]) ?? 0)));
-        var join = TreeBuilder.Str(p["JoinType"]) switch { "Miter" => PenLineJoin.Miter, "Bevel" => PenLineJoin.Bevel, _ => PenLineJoin.Round };
+        var pts = new PointCollection(JsonValues.Arr(p["Points"]).Select(q => new Point(Num(q["X"]) ?? 0, Num(q["Y"]) ?? 0)));
+        var join = JsonValues.Str(p["JoinType"]) switch { "Miter" => PenLineJoin.Miter, "Bevel" => PenLineJoin.Bevel, _ => PenLineJoin.Round };
         System.Windows.Shapes.Shape s = closed
             ? new System.Windows.Shapes.Polygon
             {
                 Points = pts,
-                Fill = Brush(TreeBuilder.Str(p["BackColor"])),
-                Stroke = Brush(TreeBuilder.Str(p["BorderColor"])),
+                Fill = Brush(JsonValues.Str(p["BackColor"])),
+                Stroke = Brush(JsonValues.Str(p["BorderColor"])),
                 StrokeThickness = Num(p["BorderWidth"]) ?? 0,
             }
             : new System.Windows.Shapes.Polyline
             {
                 Points = pts,
-                Stroke = Brush(TreeBuilder.Str(p["LineColor"])),
+                Stroke = Brush(JsonValues.Str(p["LineColor"])),
                 StrokeThickness = Num(p["LineWidth"]) ?? 1,
-                StrokeStartLineCap = TreeBuilder.Str(p["CapType"]) == "Flat" ? PenLineCap.Flat : PenLineCap.Round,
-                StrokeEndLineCap = TreeBuilder.Str(p["CapType"]) == "Flat" ? PenLineCap.Flat : PenLineCap.Round,
+                StrokeStartLineCap = JsonValues.Str(p["CapType"]) == "Flat" ? PenLineCap.Flat : PenLineCap.Round,
+                StrokeEndLineCap = JsonValues.Str(p["CapType"]) == "Flat" ? PenLineCap.Flat : PenLineCap.Round,
             };
         s.StrokeLineJoin = join;
-        s.StrokeDashArray = Dash(TreeBuilder.Str(p["DashType"]));
+        s.StrokeDashArray = Dash(JsonValues.Str(p["DashType"]));
         return new Canvas { Width = w, Height = h, Children = { s } };
     }
 
     /// <summary>Types without their own drawing yet: frame and background in the default colours of the type, name.</summary>
-    private static FrameworkElement Placeholder(JsonObject p, double w, double h, string name) => new Border
+    private static FrameworkElement Placeholder(JsonObject p, double w, double h, string name)
     {
-        Width = w > 0 ? w : 60,
-        Height = h > 0 ? h : 24,
-        Background = Brush(TreeBuilder.Str(p["BackColor"])) ?? new SolidColorBrush(Color.FromArgb(0x30, 0x4A, 0x90, 0xD9)),
-        BorderBrush = Brush(TreeBuilder.Str(p["BorderColor"])) ?? new SolidColorBrush(Color.FromRgb(0x2B, 0x5C, 0x9E)),
-        BorderThickness = new Thickness(Math.Max(1, Num(p["BorderWidth"]) ?? 1)),
-        Child = new TextBlock
+        NotRendered?.Add(name);
+        return new Border
         {
-            Text = name,
-            FontSize = 11,
-            Margin = new Thickness(3, 1, 3, 1),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x2A, 0x37)),
-        },
-    };
+            Width = w > 0 ? w : 60,
+            Height = h > 0 ? h : 24,
+            Background = Brush(JsonValues.Str(p["BackColor"])) ?? new SolidColorBrush(Color.FromArgb(0x30, 0x4A, 0x90, 0xD9)),
+            BorderBrush = Brush(JsonValues.Str(p["BorderColor"])) ?? new SolidColorBrush(Color.FromRgb(0x2B, 0x5C, 0x9E)),
+            BorderThickness = new Thickness(Math.Max(1, Num(p["BorderWidth"]) ?? 1)),
+            Child = new TextBlock
+            {
+                Text = name,
+                FontSize = 11,
+                Margin = new Thickness(3, 1, 3, 1),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x2A, 0x37)),
+            },
+        };
+    }
 
     // ---------- shared property helpers ----------
 
@@ -1402,10 +1320,10 @@ public static partial class ScreenRenderer
 
     private static void ApplyFont(TextBlock tb, JsonObject? f)
     {
-        var name = TreeBuilder.Str(f?["Name"]) ?? "SiemensSans";
+        var name = JsonValues.Str(f?["Name"]) ?? "SiemensSans";
         tb.FontFamily = new FontFamily((FontNames.TryGetValue(name, out var n) ? n : name) + ", Segoe UI");
         tb.FontSize = Num(f?["Size"]) is { } size && size > 0 ? size : 14;
-        tb.FontWeight = TreeBuilder.Str(f?["Weight"]) switch
+        tb.FontWeight = JsonValues.Str(f?["Weight"]) switch
         {
             "Bold" => FontWeights.Bold, "SemiBold" => FontWeights.SemiBold, "Light" => FontWeights.Light,
             "Thin" => FontWeights.Thin, "Black" => FontWeights.Black, _ => FontWeights.Normal,
@@ -1417,12 +1335,20 @@ public static partial class ScreenRenderer
         if (deco.Count > 0) tb.TextDecorations = deco;
     }
 
-    /// <summary>Hide items with Visible=false as the runtime does (option --runtime-visibility, tool bar switch);
-    /// off = like the TIA screen editor, which draws them.</summary>
-    public static bool RuntimeVisibility { get; set; }
+    /// <summary>Gives the renderer the text lists, graphic lists, recipes and alarms of an HMI.</summary>
+    public static void UseHmi(JsonNode hmi)
+    {
+        SetTextLists(hmi["textLists"]);
+        SetGraphicLists(hmi["graphicLists"]);
+        SetRecipes(hmi["recipes"]);
+        SetAlarms(hmi);
+    }
 
-    /// <summary>Called when the switch "Like runtime" of a preview changes (the main window draws the screen again).</summary>
-    public static Action? RuntimeVisibilityChanged { get; set; }
+    /// <summary>Collects the items drawn as a placeholder while set (<see cref="ProjectRenderer"/>).</summary>
+    [ThreadStatic] internal static List<string>? NotRendered;
+
+    /// <summary>Hide items with Visible=false as the runtime does; off = like the TIA screen editor, which draws them.</summary>
+    public static bool RuntimeVisibility { get; set; }
 
     /// <summary>Runtime language for texts (option --lang, e.g. en-US); null = the first language with a text.</summary>
     public static string? Language { get; set; }
@@ -1431,8 +1357,8 @@ public static partial class ScreenRenderer
     /// with the default text, as the runtime shows it), else the first language (the parser gives texts per culture).</summary>
     private static string Text(JsonNode? t) => t switch
     {
-        JsonObject o when Language != null && o.ContainsKey(Language) => TreeBuilder.Str(o[Language]) ?? "",
-        JsonObject o => o.Select(kv => TreeBuilder.Str(kv.Value)).FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? "",
+        JsonObject o when Language != null && o.ContainsKey(Language) => JsonValues.Str(o[Language]) ?? "",
+        JsonObject o => o.Select(kv => JsonValues.Str(kv.Value)).FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? "",
         JsonValue v => v.ToString(),
         _ => "",
     };

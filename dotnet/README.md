@@ -1,6 +1,7 @@
 # OpenPEData for .NET
 
-Library `OpenPEData.dll`, command-line program and test program (.NET 10, no NuGet dependencies).
+Library `OpenPEData.dll`, command-line program and test program (.NET 10, no NuGet dependencies), and the library
+`OpenPEData.Rendering.dll` that draws screens and faceplate types (.NET 10, Windows).
 
 ## Build
 
@@ -52,10 +53,24 @@ TiaProjectInfo? what = TiaProject.Probe(path);       // version and kind without
 - One instance handles calls one after another; separate instances can run in parallel. Every method takes a
   `CancellationToken`.
 
+## Screens and faceplate types as images (Windows)
+
+```csharp
+using OpenPEData.Rendering;
+
+var r = new ProjectRenderer(p);                       // p: an open TiaProject
+r.RenderScreen("HMI_1", "Screen_1").Save("Screen_1.png");
+r.RenderFaceplate("FP_Motor", "1.0.0", new ImageOptions { Format = ImageFormat.Svg, Scale = 2 }).Save("FP_Motor.svg");
+```
+
+`Screens()` and `Faceplates()` list what can be drawn. The result holds the image, its size and `NotRendered` (items
+drawn as a placeholder). SVG embeds the drawing as a PNG image. The viewer draws with the same code.
+
 ## NuGet package
 
-`dotnet pack dotnet\src\OpenPEData -c Release` creates the package. A tag `lib-vX.Y.Z` (`X.Y.Z` = `<Version>` in
-`OpenPEData.csproj`) publishes it on nuget.org via `.github/workflows/nuget.yml`.
+`dotnet pack dotnet\src\OpenPEData -c Release` creates the package, `dotnet pack dotnet\src\OpenPEData.Rendering -c
+Release` the rendering package. A tag `lib-vX.Y.Z` (`X.Y.Z` = `<Version>` in `OpenPEData.csproj`) publishes
+`OpenPEData` on nuget.org via `.github/workflows/nuget.yml`.
 
 ## Tests
 

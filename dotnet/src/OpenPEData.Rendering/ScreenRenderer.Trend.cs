@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>Content of the trend controls (trend areas with value and time axes, grid and legend) and the symbols of
 /// the control tool bars.</summary>
@@ -109,13 +109,13 @@ public static partial class ScreenRenderer
         double pl = x + left.Sum(AxisWidth), pr = x + w - right.Sum(AxisWidth);
         double pt = y + Math.Max(half, topAxes.Sum(AxisHeight)), pb = y + h - bottomAxes.Sum(AxisHeight) - (bottomAxes.Count > 0 ? 2 : 0);
         if (pr - pl < 10 || pb - pt < 10) return;
-        var plot = new System.Windows.Shapes.Rectangle { Width = pr - pl, Height = pb - pt, Fill = Brush(TreeBuilder.Str(area["BackColor"])) ?? Brushes.White };
+        var plot = new System.Windows.Shapes.Rectangle { Width = pr - pl, Height = pb - pt, Fill = Brush(JsonValues.Str(area["BackColor"])) ?? Brushes.White };
         Canvas.SetLeft(plot, pl);
         Canvas.SetTop(plot, pt);
         c.Children.Add(plot);
-        var grid = TreeBuilder.Str(area["GridLines"]) ?? "";
-        var major = Brush(TreeBuilder.Str(area["MajorGridLinesColor"])) ?? new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9));
-        var minor = Brush(TreeBuilder.Str(area["MinorGridLinesColor"])) ?? major;
+        var grid = JsonValues.Str(area["GridLines"]) ?? "";
+        var major = Brush(JsonValues.Str(area["MajorGridLinesColor"])) ?? new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9));
+        var minor = Brush(JsonValues.Str(area["MinorGridLinesColor"])) ?? major;
         // horizontal grid from the first left (else right) value axis, vertical grid from the first bottom (else top) axis
         if ((left.FirstOrDefault() ?? right.FirstOrDefault()) is { } va)
         {
@@ -170,27 +170,27 @@ public static partial class ScreenRenderer
         ((int)Math.Clamp(Num(axis["DivisionCount"]) ?? 10, 1, 100), (int)Math.Clamp(Num(axis["SubDivisionCount"]) ?? 1, 1, 20));
 
     /// <summary>Labels of a value axis from BeginValue to EndValue in DivisionCount steps, formatted by OutputFormat
-    /// ({I} integer, {F<n>} n decimals, else general).</summary>
+    /// ({I} integer, {F&lt;n&gt;} n decimals, else general).</summary>
     private static List<string> ValueLabels(JsonObject axis)
     {
         double b = Num(axis["BeginValue"]) ?? 0, e = Num(axis["EndValue"]) ?? 100;
         var div = Divisions(axis).Div;
-        var fmt = TreeBuilder.Str(axis["OutputFormat"]) ?? "{I}";
+        var fmt = JsonValues.Str(axis["OutputFormat"]) ?? "{I}";
         string F(double v) => fmt.StartsWith("{F", StringComparison.Ordinal) && int.TryParse(fmt[2..^1], out var n)
             ? v.ToString("F" + Math.Clamp(n, 0, 10), CultureInfo.InvariantCulture)
             : fmt == "{I}" ? Math.Round(v).ToString(CultureInfo.InvariantCulture) : v.ToString("G6", CultureInfo.InvariantCulture);
         return [.. Enumerable.Range(0, div + 1).Select(i => F(b + (e - b) * i / div))];
     }
 
-    private static bool Shows(JsonObject axis, string what) => (TreeBuilder.Str(axis["ScaleMode"]) ?? "Labels, Ticks").Contains(what);
+    private static bool Shows(JsonObject axis, string what) => (JsonValues.Str(axis["ScaleMode"]) ?? "Labels, Ticks").Contains(what);
 
     /// <summary>Vertical value axis at x (left of the plot when <paramref name="leftSide"/>): line, ticks, labels.</summary>
     private static void ValueAxis(Canvas c, JsonObject a, double x, double top, double bottom, bool leftSide)
     {
-        Line(c, x, x, top, bottom, Brush(TreeBuilder.Str(a["AxisColor"])) ?? Brushes.Black);
+        Line(c, x, x, top, bottom, Brush(JsonValues.Str(a["AxisColor"])) ?? Brushes.Black);
         var labels = ValueLabels(a);
-        var tick = Brush(TreeBuilder.Str(a["TickColor"])) ?? Brushes.Black;
-        var color = Brush(TreeBuilder.Str(a["LabelColor"])) ?? Brushes.DimGray;
+        var tick = Brush(JsonValues.Str(a["TickColor"])) ?? Brushes.Black;
+        var color = Brush(JsonValues.Str(a["LabelColor"])) ?? Brushes.DimGray;
         var lastTop = double.PositiveInfinity;
         for (var i = 0; i < labels.Count; i++)
         {
@@ -214,13 +214,13 @@ public static partial class ScreenRenderer
     /// or a time axis with TimeRangeFactor × TimeRangeBase ending at 00:00:00.</summary>
     private static void HorizontalAxis(Canvas c, JsonObject a, bool valueAxis, double left, double right, double y, bool below)
     {
-        Line(c, left, right, y, null, Brush(TreeBuilder.Str(a["AxisColor"])) ?? Brushes.Black);
+        Line(c, left, right, y, null, Brush(JsonValues.Str(a["AxisColor"])) ?? Brushes.Black);
         var values = valueAxis ? ValueLabels(a) : [];
         var stops = valueAxis
             ? [.. values.Select((s, i) => ((double)i / Math.Max(1, values.Count - 1), s))]
             : TimeTicks(a);
-        var tick = Brush(TreeBuilder.Str(a["TickColor"])) ?? Brushes.Black;
-        var color = Brush(TreeBuilder.Str(a["LabelColor"])) ?? Brushes.DimGray;
+        var tick = Brush(JsonValues.Str(a["TickColor"])) ?? Brushes.Black;
+        var color = Brush(JsonValues.Str(a["LabelColor"])) ?? Brushes.DimGray;
         var font = a["LabelFont"] as JsonObject;
         double lastRight = double.NegativeInfinity;
         foreach (var (f, text) in stops)
@@ -258,7 +258,7 @@ public static partial class ScreenRenderer
     private static List<(double Pos, string Text)> TimeTicks(JsonObject a)
     {
         var factor = Num(a["TimeRangeFactor"]) ?? 1;
-        var span = TreeBuilder.Str(a["TimeRangeBase"]) switch
+        var span = JsonValues.Str(a["TimeRangeBase"]) switch
         {
             "Millisecond" => TimeSpan.FromMilliseconds(factor), "Second" => TimeSpan.FromSeconds(factor),
             "Hour" => TimeSpan.FromHours(factor), "Day" => TimeSpan.FromDays(factor), _ => TimeSpan.FromMinutes(factor),
@@ -285,7 +285,7 @@ public static partial class ScreenRenderer
     /// caption. Trends without name are shown as "Trend n".</summary>
     private static void Legend(Canvas c, JsonObject legend, List<JsonObject> trends, double x, double top, double w)
     {
-        var fore = Brush(TreeBuilder.Str(legend["ForeColor"])) ?? Brushes.Black;
+        var fore = Brush(JsonValues.Str(legend["ForeColor"])) ?? Brushes.Black;
         var font = legend["Font"] as JsonObject;
         var head = font?.DeepClone() as JsonObject ?? new JsonObject();
         head["Size"] = 10;
@@ -300,7 +300,7 @@ public static partial class ScreenRenderer
         foreach (var t in trends)
         {
             n++;
-            var color = Brush(TreeBuilder.Str(t["LineColor"])) ?? Brushes.Green;
+            var color = Brush(JsonValues.Str(t["LineColor"])) ?? Brushes.Green;
             var line = new System.Windows.Shapes.Rectangle { Width = 20, Height = 2, Fill = color };
             Canvas.SetLeft(line, lx);
             Canvas.SetTop(line, cy - 1);
@@ -311,7 +311,7 @@ public static partial class ScreenRenderer
             c.Children.Add(dot);
             lx += 27;
             var name = Text(t["DisplayName"]);
-            if (name.Length == 0) name = TreeBuilder.Str(t["Name"]) ?? "";
+            if (name.Length == 0) name = JsonValues.Str(t["Name"]) ?? "";
             if (name.Length == 0) name = "Trend " + n.ToString(CultureInfo.InvariantCulture);
             var tb = Label(name, font, fore);
             var sz = MeasureText(name, font);

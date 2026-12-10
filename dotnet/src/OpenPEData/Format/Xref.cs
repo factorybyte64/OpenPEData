@@ -57,7 +57,21 @@ internal static class Xref
 
     static object? TypeName(object? code) => code is long l && TypeNames.TryGetValue(l, out var n) ? n : null;
 
-    /// <summary>XRef content with object names from the project (option --xref); null without XRef.db.</summary>
+    /// <summary>"Type V1.2.3" of the faceplate type version an object belongs to (the version itself, or an object whose
+    /// Environment is the version: the faceplate content, its items, scripts and tags); null for any other object.</summary>
+    static string? FaceplateType(Project proj, string k)
+    {
+        var v = proj.TypeName(k) == "FaceplateLibraryVersionData" ? k
+            : proj.Targets(k, "Environment").FirstOrDefault(e => proj.TypeName(e) == "FaceplateLibraryVersionData");
+        if (v is null)
+            return null;
+        var type = proj.Targets(v, "VersionObjectToTypeObject").FirstOrDefault();
+        var version = Model.Faceplates.DecodeVersionText(proj.Attr(v, "IVersionInfo", "Version"));
+        return type is null ? null : version is null ? proj.Name(type) : $"{proj.Name(type)} V{version}";
+    }
+
+    /// <summary>XRef content with object names from the project (option --xref); null without XRef.db. Objects of a
+    /// faceplate type version are named and scoped by the type and version ("Type V1.2.3").</summary>
     public static PyDict? Resolved(string path, Project proj)
     {
         var d = Read(path);
@@ -73,9 +87,12 @@ internal static class Xref
             object? name = exists ? proj.Name(k) : null;
             if (exists && proj.TypeName(k) == "IECPLInstructionProxyData")
                 name = Py.Or(Py.OrElse(proj.Attr(k, "ICoreAttributes", "Author"), () => proj.Attr(k, "IGenericInterfaceData", "InstanceDefaultName")), name);
+            var faceplate = exists ? FaceplateType(proj, k!) : null;
+            if (faceplate is not null && proj.TypeName(k) is "ILFaceplateTypeData" or "FaceplateLibraryVersionData")
+                name = faceplate;
             var scope = o.Get("scope") as string;
             return PyDict.Of("name", name, "objectType", exists ? proj.TypeName(k) : null,
-                "scope", scope is not null && proj.Objects.ContainsKey(scope) ? proj.Name(scope) : null,
+                "scope", faceplate ?? (scope is not null && proj.Objects.ContainsKey(scope) ? proj.Name(scope) : null),
                 "member", o.Get("member"), "key", k, "deleted", k is not null && !exists);
         }
 

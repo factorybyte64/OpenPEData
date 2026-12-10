@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>Enhanced (emf) and Windows metafiles (wmf, also with the placeable header) as bitmaps, played through GDI as
 /// the WinCC runtime does. The size is the frame of the emf header or the bounding box of the placeable header (96 dpi).

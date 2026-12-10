@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
+using OpenPEData.Rendering;
 using OpenPEData.Viewer;
 using OpenPEData.Viewer.Updates;
 using Velopack;
@@ -376,6 +377,54 @@ public static class Program
         Eq(true, html.Contains("<h2 id=\"plcTags\">PLC tags") && html.Contains("Start; &quot;button&quot;"), "analysis: report has lists, HTML encoded");
     }
 
+    /// <summary>ProjectRenderer (package OpenPEData.Rendering): the screens and faceplate types of a project are listed
+    /// and drawn as PNG and SVG; the PNG of a screen is the one the viewer exports (same renderer); scale and errors.</summary>
+    static void ProjectRendererApi()
+    {
+        var root = AppContext.BaseDirectory;
+        while (root != null && !File.Exists(Path.Combine(root, "samples", "174_hmi_scripts.zap21"))) root = Path.GetDirectoryName(root);
+        if (root == null)
+        {
+            Failures.Add("render API: samples/174_hmi_scripts.zap21 not found");
+            return;
+        }
+        using (var project = TiaProject.Open(Path.Combine(root, "samples", "174_hmi_scripts.zap21")))
+        {
+            var r = new ProjectRenderer(project);
+            Eq("HMI_1/Screen_1", string.Join(",", r.Screens().Select(s => s.Hmi + "/" + s.Screen)), "render API: screens");
+            var png = r.RenderScreen("HMI_1", "Screen_1");
+            Eq("800x480", $"{png.Width}x{png.Height}", "render API: screen size");
+            Eq(true, png.Data.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }), "render API: PNG signature");
+            Eq(0, png.NotRendered.Count, "render API: every item drawn");
+            // the same image as the viewer export: renderer state from the structure, then Render + ToBitmap
+            var json = project.GetStructure();
+            ScreenRenderer.SetGraphics(json["project"]?["graphics"], json["library"]);
+            var hmi = json["project"]!["devices"]!.AsArray().SelectMany(d => d!["hmi"] as JsonArray ?? []).First()!;
+            ScreenRenderer.UseHmi(hmi);
+            var screen = hmi["screens"]!.AsArray().First(s => (string?)s!["name"] == "Screen_1")!.AsObject();
+            ScreenRenderer.SetStyle(screen, hmi["style"] as JsonObject);
+            var file = Path.Combine(Path.GetTempPath(), $"opd-render-{Environment.ProcessId}.png");
+            ScreenRenderer.SavePng(ScreenRenderer.ToBitmap(ScreenRenderer.Render(screen, (screen["items"] as JsonArray ?? []).OfType<JsonNode>())), file);
+            Eq(true, File.ReadAllBytes(file).SequenceEqual(png.Data), "render API: PNG equals the viewer export");
+            File.Delete(file);
+            var big = r.RenderScreen(null, "Screen_1", new ImageOptions { Scale = 2 });
+            Eq("1600x960", $"{big.Width}x{big.Height}", "render API: scale 2");
+            var thrown = false;
+            try { r.RenderScreen("HMI_1", "NoSuchScreen"); }
+            catch (KeyNotFoundException) { thrown = true; }
+            Eq(true, thrown, "render API: unknown screen");
+        }
+        using (var project = TiaProject.Open(Path.Combine(root, "samples", "F40_fp_type_scripts.zap21")))
+        {
+            var r = new ProjectRenderer(project);
+            Eq(true, r.Faceplates().Any(f => f.Type == "FP_Script" && f.Version == "0.0.1"), "render API: faceplate types");
+            var svg = r.RenderFaceplate("FP_Script", null, new ImageOptions { Format = ImageFormat.Svg });
+            var text = System.Text.Encoding.UTF8.GetString(svg.Data);
+            Eq(true, text.StartsWith("<svg ", StringComparison.Ordinal) && text.Contains("data:image/png;base64,"), "render API: SVG document");
+            Eq(true, svg.Width > 0 && svg.Height > 0, "render API: faceplate size");
+        }
+    }
+
     [STAThread]
     public static int Main()
     {
@@ -397,6 +446,7 @@ public static class Program
         UpdaterReleases();
         ClassicRenderCompare();
         AnalysisLists();
+        ProjectRendererApi();
         Console.WriteLine($"OpenPEData viewer tests: {_checks - Failures.Count}/{_checks} checks passed");
         foreach (var f in Failures) Console.WriteLine("  FAIL " + f);
         return Failures.Count == 0 ? 0 : 1;

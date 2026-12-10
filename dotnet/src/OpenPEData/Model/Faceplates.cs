@@ -427,40 +427,6 @@ internal static class Faceplates
         return outl;
     }
 
-    /// <summary>Script token table -> text.</summary>
-    static object? CodeText(object? v)
-    {
-        if (v is not byte[] b)
-            return v;
-        try
-        {
-            var cnt = Bin.U32(b, 4);
-            var sb = new StringBuilder();
-            foreach (var off in Bin.U32s(b, 8, cnt))
-            {
-                var (n, q) = Attrs.Varint(b, off + 9L);
-                sb.Append(Py.Utf8(Py.Slice(b, q, q + n - 1)));
-            }
-            return sb.ToString();
-        }
-        catch (Exception e) when (Attrs.IsDecodeError(e))
-        {
-            return null;
-        }
-    }
-
-    static PyDict? ScriptModule(ProjectModel m, string c)
-    {
-        var k = m.Rel1(c, "ScriptModuleContainer");
-        if (k is null)
-            return null;
-        var a = m.P.Sets(k).Set("IScriptModuleContainerAttributes");
-        return PyDict.Of("scope", a.Get("Scope"), "language", a.Get("Language"),
-            "globalDefinitions", PyDict.Of("events", CodeText(a.Get("Event_GlobalSectionCode")),
-                "dynamizations", CodeText(a.Get("Trigger_GlobalSectionCode")),
-                "functionList", CodeText(a.Get("FunctionList_GlobalSectionCode"))));
-    }
-
     static readonly Dictionary<long, string> PartNames = new() { [0x0051] = "Caption", [0x021c] = "Font", [0x054e] = "FontList" };
 
     /// <summary>Map-valued property expandos of a screen item (sub-objects such as the caption with its font):
@@ -534,6 +500,7 @@ internal static class Faceplates
     {
         var p = m.P;
         var props = h.ScreenProperties(c);
+        var (events, dyn) = h.OwnScripts(c);
         var items = new List<object?>();
         foreach (var it in h.Items(c, h.Layers(c)))
         {
@@ -566,8 +533,8 @@ internal static class Faceplates
             "hiddenLayers", layers.Where(x => x.Visible is false).Select(x => x.Name).ToList(),
             "esHiddenLayers", layers.Where(x => x.EsVisible is false).Select(x => x.Name).ToList(),
             "activeLayer", layers.Any(x => Py.Eq(x.Guid, active)) ? layers.First(x => Py.Eq(x.Guid, active)).Name : active,
-            "properties", DecodeMap(ex.Get("Properties")),
-            "scriptModule", ScriptModule(m, c), "interface", Interface(m, c), "key", c);
+            "properties", DecodeMap(ex.Get("Properties")), "events", events, "dynamizations", dyn,
+            "scriptModule", h.ScriptModuleOf(c), "interface", Interface(m, c), "key", c);
     }
 
     static PyDict LocalTag(ProjectModel m, string k)
@@ -600,7 +567,27 @@ internal static class Faceplates
         var shells = mem.Where(k => Short(p, k) == "HmiTagData" && m.Rel1(k, "TagTable") is null).ToList();
         e["unresolvedTags"] = Py.Sorted(shells.Select(p.Name), x => x).Cast<object?>().ToList();
         var scripts = mem.Where(k => Short(p, k) is "HmiScriptEmbeddedData" or "HmiScriptModuleContainerData").ToList();
-        e["scripts"] = (long)scripts.Count(k => Short(p, k) == "HmiScriptEmbeddedData");
+        var embedded = scripts.Where(k => Short(p, k) == "HmiScriptEmbeddedData").ToList();
+        e["scripts"] = (long)embedded.Count;
+        // every embedded script is output as an event or a script dynamization of the content or of one of its items;
+        // the others are listed with the reason, so scripts = scriptsListed + len(scriptsSkipped)
+        var owners = new HashSet<string>();
+        if (c is not null)
+            owners.Add(c);
+        if (e["content"] is PyDict cd0)
+            foreach (PyDict it in (List<object?>)cd0["items"]!)
+                owners.Add((string)it["key"]!);
+        var skipped = new List<object?>();
+        foreach (var k in embedded)
+        {
+            var parent = m.Rel1(k, "EmbeddedScriptParent");
+            if (parent is not null && owners.Contains(parent))
+                continue;
+            skipped.Add(PyDict.Of("name", p.Name(k), "kind", p.Attr(k, "IScriptAttributes", "Scope"),
+                "reason", parent is null ? "no parent object" : $"parent {Short(p, parent)} {Py.Str(p.Name(parent))} is not in the content"));
+        }
+        e["scriptsListed"] = (long)(embedded.Count - skipped.Count);
+        e["scriptsSkipped"] = skipped;
         e["environmentObjects"] = (long)mem.Count;
         var var_ = new HashSet<string>();
         if (e["content"] is PyDict cd)
@@ -889,7 +876,7 @@ internal static class Faceplates
                         {
                             if (!Py.Bool(dz.Get("type")))
                                 continue;
-                            o.Add($"        dynamization {Py.Str(dz.Get("property"))}: {Py.Str(dz.Get("type"))}{(Py.Bool(dz.Get("tag")) ? " " + Py.Str(dz["tag"]) : "")}");
+                            o.Add($"        dynamization {Py.Str(dz.Get("property"))}: {Py.Str(dz.Get("type"))}{(Py.Bool(dz.Get("tag")) ? " " + Py.Str(dz["tag"]) : "")}{Hmi.TriggerText(dz.Get("trigger"))}");
                             if (Py.Bool(dz.Get("code")))
                                 o.AddRange(Py.SplitLines((string)dz["code"]!).Select(line => "          | " + line));
                         }
@@ -899,10 +886,23 @@ internal static class Faceplates
                             o.AddRange(Py.SplitLines(Py.Or(e.Get("code"), "") as string ?? "").Select(line => "          | " + line));
                         }
                     }
+                    foreach (var dz in Dicts(c.Get("dynamizations")))
+                    {
+                        o.Add($"      faceplate dynamization {Py.Str(dz.Get("property"))}: {Py.Str(dz.Get("type"))}{(Py.Bool(dz.Get("tag")) ? " " + Py.Str(dz["tag"]) : "")}{Hmi.TriggerText(dz.Get("trigger"))}");
+                        if (Py.Bool(dz.Get("code")))
+                            o.AddRange(Py.SplitLines((string)dz["code"]!).Select(line => "        | " + line));
+                    }
+                    foreach (var e in Dicts(c.Get("events")))
+                    {
+                        o.Add($"      faceplate event {Py.Str(e.Get("name"))} ({Py.Str(e.Get("kind"))})");
+                        o.AddRange(Py.SplitLines(Py.Or(e.Get("code"), "") as string ?? "").Select(line => "        | " + line));
+                    }
+                    foreach (var x in Dicts(v.Get("scriptsSkipped")))
+                        o.Add($"      script not listed: {Py.Str(x.Get("name"))} ({Py.Str(x.Get("kind"))}), {Py.Str(x.Get("reason"))}");
                     var sm = c.Get("scriptModule") as PyDict ?? new PyDict();
                     foreach (var (area, code) in sm.Get("globalDefinitions") as PyDict ?? new PyDict())
                     {
-                        if (code is string cs && cs.Length > 0 && !cs.Contains("Insert definitions") && Py.Strip(cs) != "// [FunctionListModule]")
+                        if (code is string cs && Hmi.HasDefinitions(cs))
                         {
                             o.Add($"      global definitions ({Py.Str(area)}):");
                             o.AddRange(Py.SplitLines(cs).Select(line => "        | " + line));

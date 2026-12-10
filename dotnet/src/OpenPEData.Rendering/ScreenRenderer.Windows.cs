@@ -1,11 +1,11 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>Screen windows: which screen is shown in which screen window. Sources, in this order: the static Screen of
 /// a window, a script dynamization of Screen/ScreenName that returns a screen name, ChangeScreen("screen", "window
@@ -42,21 +42,10 @@ public static partial class ScreenRenderer
     private static bool StaticallyHidden(JsonNode it, JsonObject p) =>
         _hideStatic && _faceplateDepth == _windowDepth
         && p["Visible"] is JsonValue v && v.TryGetValue<bool>(out var b) && !b
-        && !TreeBuilder.Arr(it["dynamizations"]).Any(d => TreeBuilder.Str(d["property"]) == "Visible");
+        && !JsonValues.Arr(it["dynamizations"]).Any(d => JsonValues.Str(d["property"]) == "Visible");
 
-    /// <summary>Draw a screen that is loaded into a screen window inside the screen that holds the window (screen
-    /// export option and preview check box; start value from the viewer settings).</summary>
-    public static bool InScreenWindows { get; set; } = ViewerSettings.Current.ScreensInWindows;
-
-    /// <summary>Sets <see cref="InScreenWindows"/> and keeps the choice in the viewer settings.</summary>
-    public static void SetInScreenWindows(bool on)
-    {
-        InScreenWindows = on;
-        if (ViewerSettings.Current.ScreensInWindows == on) return;
-        var s = ViewerSettings.Current.Clone();
-        s.ScreensInWindows = on;
-        s.Save();
-    }
+    /// <summary>Draw a screen that is loaded into a screen window inside the screen that holds the window.</summary>
+    public static bool InScreenWindows { get; set; }
 
     /// <summary>A JavaScript string literal: group 1 the quote, group 2 the content (renumbered when combined).</summary>
     private const string Lit = @"([""'`])((?:(?!\1)[^\\]|\\.)*)\1";
@@ -76,9 +65,9 @@ public static partial class ScreenRenderer
     public static void SetLibraryScripts(JsonNode? library)
     {
         var sb = new StringBuilder();
-        foreach (var t in TreeBuilder.Arr(library?["libraries"]).SelectMany(l => TreeBuilder.Arr(l["types"])))
-            foreach (var v in TreeBuilder.Arr(t["versions"]))
-                if (TreeBuilder.Str(v["scriptModule"]?["code"]) is { Length: > 0 } code) sb.AppendLine(code);
+        foreach (var t in JsonValues.Arr(library?["libraries"]).SelectMany(l => JsonValues.Arr(l["types"])))
+            foreach (var v in JsonValues.Arr(t["versions"]))
+                if (JsonValues.Str(v["scriptModule"]?["code"]) is { Length: > 0 } code) sb.AppendLine(code);
         _libraryScripts = sb.ToString();
     }
 
@@ -144,16 +133,16 @@ public static partial class ScreenRenderer
     {
         var report = new List<string>();
         Reports.AddOrUpdate(hmi, report);
-        var screens = TreeBuilder.Arr(hmi["screens"]).OfType<JsonObject>()
-            .Where(s => TreeBuilder.Str(s["name"]) != null && !ClassicScreenRenderer.IsClassic(s))
-            .GroupBy(s => TreeBuilder.Str(s["name"])!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var screens = JsonValues.Arr(hmi["screens"]).OfType<JsonObject>()
+            .Where(s => JsonValues.Str(s["name"]) != null && !ClassicScreenRenderer.IsClassic(s))
+            .GroupBy(s => JsonValues.Str(s["name"])!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         if (screens.Count == 0) return;
-        var rootName = TreeBuilder.Str(hmi["runtimeSettings"]?["startScreen"]) is { } rn && screens.ContainsKey(rn) ? rn : null;
+        var rootName = JsonValues.Str(hmi["runtimeSettings"]?["startScreen"]) is { } rn && screens.ContainsKey(rn) ? rn : null;
 
         // screen windows per screen: window name -> static Screen (null when not set)
-        var windows = screens.ToDictionary(kv => kv.Key, kv => TreeBuilder.Arr(kv.Value["items"])
-            .Where(i => TreeBuilder.Str(i["type"]) == "HmiScreenWindow" && TreeBuilder.Str(i["name"]) != null)
-            .GroupBy(i => TreeBuilder.Str(i["name"])!, StringComparer.Ordinal)
+        var windows = screens.ToDictionary(kv => kv.Key, kv => JsonValues.Arr(kv.Value["items"])
+            .Where(i => JsonValues.Str(i["type"]) == "HmiScreenWindow" && JsonValues.Str(i["name"]) != null)
+            .GroupBy(i => JsonValues.Str(i["name"])!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => StaticScreen(g.First()), StringComparer.Ordinal), StringComparer.Ordinal);
 
         var hosts = new Dictionary<string, (string Host, string Window, string Via)>(StringComparer.Ordinal);
@@ -179,36 +168,36 @@ public static partial class ScreenRenderer
 
         // 1. static Screen, 2. script dynamization of Screen / ScreenName returning screen names
         foreach (var (sn, s) in screens.OrderBy(kv => kv.Key, StringComparer.Ordinal))
-            foreach (var it in TreeBuilder.Arr(s["items"]).Where(i => TreeBuilder.Str(i["type"]) == "HmiScreenWindow"))
+            foreach (var it in JsonValues.Arr(s["items"]).Where(i => JsonValues.Str(i["type"]) == "HmiScreenWindow"))
             {
-                var wn = TreeBuilder.Str(it["name"]);
+                var wn = JsonValues.Str(it["name"]);
                 if (wn == null) continue;
                 if (StaticScreen(it) is { } st)
                 {
                     if (screens.ContainsKey(st)) Add(st, sn, wn, "static Screen");
                     else report.Add($"{sn}/{wn}: static Screen '{st}' not found");
                 }
-                foreach (var d in TreeBuilder.Arr(it["dynamizations"]).Where(d => TreeBuilder.Str(d["property"]) is "Screen" or "ScreenName"))
+                foreach (var d in JsonValues.Arr(it["dynamizations"]).Where(d => JsonValues.Str(d["property"]) is "Screen" or "ScreenName"))
                 {
-                    var kind = TreeBuilder.Str(d["type"]);
+                    var kind = JsonValues.Str(d["type"]);
                     var names = kind == "Script"
-                        ? ReturnRx.Matches(TreeBuilder.Str(d["code"]) ?? "").Select(m => Unescape(m.Groups[2].Value)).Where(screens.ContainsKey).Distinct().ToList()
+                        ? ReturnRx.Matches(JsonValues.Str(d["code"]) ?? "").Select(m => Unescape(m.Groups[2].Value)).Where(screens.ContainsKey).Distinct().ToList()
                         : [];
                     foreach (var n in names) Add(n, sn, wn, "Screen dynamization (script)");
                     if (names.Count == 0)
-                        report.Add($"{sn}/{wn}: Screen set at runtime ({kind ?? "dynamization"}{(TreeBuilder.Str(d["tag"]) is { } tg ? " " + tg : "")}), not resolved");
+                        report.Add($"{sn}/{wn}: Screen set at runtime ({kind ?? "dynamization"}{(JsonValues.Str(d["tag"]) is { } tg ? " " + tg : "")}), not resolved");
                 }
             }
 
         // global module functions that pass a parameter on to ChangeScreen: name -> (index of the screen parameter or
         // -1 with a fixed screen, fixed screen, index of the path parameter or -1 with a fixed path, fixed path)
         var funcs = new Dictionary<string, (int ScreenArg, string? Screen, int PathArg, string? Path)>(StringComparer.Ordinal);
-        foreach (var mod in TreeBuilder.Arr(hmi["scriptModules"]))
-            foreach (var f in TreeBuilder.Arr(mod["functions"]))
+        foreach (var mod in JsonValues.Arr(hmi["scriptModules"]))
+            foreach (var f in JsonValues.Arr(mod["functions"]))
             {
-                if (TreeBuilder.Str(f["name"]) is not { } fn || fn is "ChangeScreen" or "ChangeScreenByNumber") continue;
-                var ps = TreeBuilder.Arr(f["parameters"]).Select(TreeBuilder.Str).ToList();
-                var body = LineComment.Replace(TreeBuilder.Str(f["body"]) ?? "", "");
+                if (JsonValues.Str(f["name"]) is not { } fn || fn is "ChangeScreen" or "ChangeScreenByNumber") continue;
+                var ps = JsonValues.Arr(f["parameters"]).Select(JsonValues.Str).ToList();
+                var body = LineComment.Replace(JsonValues.Str(f["body"]) ?? "", "");
                 foreach (Match m in CallRx.Matches(body))
                 {
                     if (m.Groups[1].Value != "ChangeScreen") continue;
@@ -229,9 +218,9 @@ public static partial class ScreenRenderer
         var calls = new List<(string Source, string Target, string Path, string Via)>();
         // screens opened in a pop-up: a "." there is the pop-up, not a screen window
         var popups = new HashSet<string>(StringComparer.Ordinal);
-        var sources = screens.OrderBy(kv => kv.Key, StringComparer.Ordinal).SelectMany(kv => TreeBuilder.Arr(kv.Value["items"]).Select(it =>
-                (Screen: kv.Key, Item: TreeBuilder.Str(it["name"]), Codes: TreeBuilder.Arr(it["events"]).Select(e => TreeBuilder.Str(e["code"]))
-                    .Concat(TreeBuilder.Arr(it["dynamizations"]).Where(d => TreeBuilder.Str(d["type"]) == "Script").Select(d => TreeBuilder.Str(d["code"]))))))
+        var sources = screens.OrderBy(kv => kv.Key, StringComparer.Ordinal).SelectMany(kv => JsonValues.Arr(kv.Value["items"]).Select(it =>
+                (Screen: kv.Key, Item: JsonValues.Str(it["name"]), Codes: JsonValues.Arr(it["events"]).Select(e => JsonValues.Str(e["code"]))
+                    .Concat(JsonValues.Arr(it["dynamizations"]).Where(d => JsonValues.Str(d["type"]) == "Script").Select(d => JsonValues.Str(d["code"]))))))
             .Concat(_faceplateScripts.Where(f => screens.ContainsKey(f.Screen)).GroupBy(f => (f.Screen, f.Container))
                 .Select(g => (Screen: g.Key.Screen, Item: (string?)g.Key.Container, Codes: g.Select(f => (string?)f.Code))))
             .ToList();
@@ -255,7 +244,7 @@ public static partial class ScreenRenderer
                     var target = Value(a[0]) ?? a[0];
                     if (fn == "ChangeScreenByNumber")
                         target = screens.Values.FirstOrDefault(x => int.TryParse(target, out var no)
-                            && Num(x["properties"]?["ScreenNumber"] ?? x["screenNumber"]) == no) is { } bn ? TreeBuilder.Str(bn["name"])! : "";
+                            && Num(x["properties"]?["ScreenNumber"] ?? x["screenNumber"]) == no) is { } bn ? JsonValues.Str(bn["name"])! : "";
                     else if (Value(a[0]) == null) target = "";
                     // "~" (or "/") alone: the screen replaces the top-level screen, no screen window;
                     // no screen (undefined, null, "") closes the screen in the window
@@ -387,7 +376,7 @@ public static partial class ScreenRenderer
     /// <summary>Frame width and caption height of a window (WindowFlags ShowBorder 2 px, ShowCaption 32 px with frame).</summary>
     private static (double Frame, double Caption) WindowFrameOf(JsonObject p)
     {
-        var flags = TreeBuilder.Str(p["WindowFlags"]) ?? "";
+        var flags = JsonValues.Str(p["WindowFlags"]) ?? "";
         if (flags.Length > 0 && char.IsDigit(flags[0])) flags = "ShowCaption, ShowBorder";
         var frame = flags.Contains("ShowBorder") ? 2.0 : 0;
         return (frame, flags.Contains("ShowCaption") ? 32.0 - frame : 0);
@@ -395,8 +384,8 @@ public static partial class ScreenRenderer
 
     /// <summary>Static Screen of a screen window item (parser properties Screen, else ScreenName).</summary>
     private static string? StaticScreen(JsonNode it) =>
-        TreeBuilder.Str(it["properties"]?["Screen"]) is { Length: > 0 } s ? s
-        : TreeBuilder.Str(it["properties"]?["ScreenName"]) is { Length: > 0 } n ? n : null;
+        JsonValues.Str(it["properties"]?["Screen"]) is { Length: > 0 } s ? s
+        : JsonValues.Str(it["properties"]?["ScreenName"]) is { Length: > 0 } n ? n : null;
 
     /// <summary>The report of the screen window resolution of an HMI: one line per screen shown in a window, then
     /// what is not resolved.</summary>
@@ -404,7 +393,7 @@ public static partial class ScreenRenderer
 
     /// <summary>The screen and the screen window it is shown in (null when it is not loaded into a window).</summary>
     public static (string Host, string Window)? WindowOf(JsonObject screen) =>
-        Hosts.TryGetValue(screen, out var h) && TreeBuilder.Str(h.Host["name"]) is { } hn ? (hn, h.Window) : null;
+        Hosts.TryGetValue(screen, out var h) && JsonValues.Str(h.Host["name"]) is { } hn ? (hn, h.Window) : null;
 
     /// <summary>The screen as <see cref="Render"/> draws it, with <see cref="InScreenWindows"/> inside the screen
     /// window it is loaded into, and that screen inside its own window, up to 4 levels.</summary>
@@ -414,7 +403,7 @@ public static partial class ScreenRenderer
         var overrides = new Dictionary<(string, string), JsonObject>();
         var top = screen;
         var seen = new HashSet<JsonObject>(ReferenceEqualityComparer.Instance) { screen };
-        while (overrides.Count < 4 && Hosts.TryGetValue(top, out var h) && seen.Add(h.Host) && TreeBuilder.Str(h.Host["name"]) is { } hn)
+        while (overrides.Count < 4 && Hosts.TryGetValue(top, out var h) && seen.Add(h.Host) && JsonValues.Str(h.Host["name"]) is { } hn)
         {
             overrides[(hn, h.Window)] = top;
             top = h.Host;
@@ -426,7 +415,7 @@ public static partial class ScreenRenderer
         _hideStatic = true;
         try
         {
-            return Render(top, TreeBuilder.Arr(top["items"]));
+            return Render(top, JsonValues.Arr(top["items"]));
         }
         finally
         {
@@ -437,9 +426,9 @@ public static partial class ScreenRenderer
     /// <summary>The screen a screen window shows while drawn: override (drawn in windows), else the static Screen.</summary>
     private static JsonObject? WindowScreen(JsonObject p)
     {
-        if (_screenName != null && TreeBuilder.Str(p["Name"]) is { } wn && _windowOverrides?.TryGetValue((_screenName, wn), out var o) == true)
+        if (_screenName != null && JsonValues.Str(p["Name"]) is { } wn && _windowOverrides?.TryGetValue((_screenName, wn), out var o) == true)
             return o;
-        var name = TreeBuilder.Str(p["Screen"]) is { Length: > 0 } s ? s : TreeBuilder.Str(p["ScreenName"]);
+        var name = JsonValues.Str(p["Screen"]) is { Length: > 0 } s ? s : JsonValues.Str(p["ScreenName"]);
         return name != null && Screens.TryGetValue(name, out var st) ? st : null;
     }
 
@@ -447,7 +436,7 @@ public static partial class ScreenRenderer
     /// null when the window keeps its configured size.</summary>
     private static (double W, double H)? WindowToScreenSize(JsonObject p)
     {
-        if (TreeBuilder.Str(p["Adaption"]) != "WindowToScreen" || _faceplateDepth > 3 || WindowScreen(p) is not { } s
+        if (JsonValues.Str(p["Adaption"]) != "WindowToScreen" || _faceplateDepth > 3 || WindowScreen(p) is not { } s
             || Num(s["width"]) is not { } sw || Num(s["height"]) is not { } sh) return null;
         var (frame, caption) = WindowFrameOf(p);
         return (sw + 2 * frame, sh + caption + 2 * frame);
@@ -459,7 +448,7 @@ public static partial class ScreenRenderer
     private static void ScrollBars(Canvas area, JsonObject p, double sw, double sh, double w, double h)
     {
         const double t = 17;
-        bool Show(string prop, bool over) => (TreeBuilder.Str(p[prop]) ?? "Automatic") switch
+        bool Show(string prop, bool over) => (JsonValues.Str(p[prop]) ?? "Automatic") switch
         {
             "Visible" => true,
             "Hidden" or "Disabled" or "None" => false,
@@ -497,7 +486,7 @@ public static partial class ScreenRenderer
     /// already sized to the screen. Scroll position 0; nested screen windows up to 4 levels.</summary>
     private static FrameworkElement? ScreenWindowContent(JsonObject p, double w, double h)
     {
-        if (_faceplateDepth > 3 || WindowScreen(p) is not { } screen || TreeBuilder.Str(screen["name"]) is not { } sn) return null;
+        if (_faceplateDepth > 3 || WindowScreen(p) is not { } screen || JsonValues.Str(screen["name"]) is not { } sn) return null;
         var saved = (_screenName, _style);
         _faceplateDepth++;
         _windowDepth++;
@@ -508,14 +497,14 @@ public static partial class ScreenRenderer
             // also for a screen with BackColor white; TIA screen editor: no style grey)
             var shown = screen.DeepClone().AsObject();
             shown["backColor"] = "0x00000000";
-            FrameworkElement c = Render(shown, TreeBuilder.Arr(screen["items"]));
-            if (TreeBuilder.Str(p["Adaption"]) == "ScreenToWindow" && c.Width > 0 && c.Height > 0 && w > 0 && h > 0)
+            FrameworkElement c = Render(shown, JsonValues.Arr(screen["items"]));
+            if (JsonValues.Str(p["Adaption"]) == "ScreenToWindow" && c.Width > 0 && c.Height > 0 && w > 0 && h > 0)
             {
                 var f = Math.Min(w / c.Width, h / c.Height);
                 c.RenderTransform = new ScaleTransform(f, f);
             }
             var area = new Canvas { Width = w, Height = h, ClipToBounds = true, Children = { c } };
-            if (TreeBuilder.Str(p["Adaption"]) != "ScreenToWindow") ScrollBars(area, p, c.Width, c.Height, w, h);
+            if (JsonValues.Str(p["Adaption"]) != "ScreenToWindow") ScrollBars(area, p, c.Width, c.Height, w, h);
             return area;
         }
         finally

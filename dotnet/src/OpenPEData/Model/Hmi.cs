@@ -991,6 +991,24 @@ internal sealed class Hmi
     /// IPropertyDynamicExpandoAttributes entries (Type Tag, Script, ResourceList, Expression, Flashing, FaceplateInterface).</summary>
     public List<object?> Dynamizations(string k, List<PyDict> scripts)
     {
+        var outl = DynamicEntries(k, scripts);
+        // a trigger script (kind *.Trigger, name <property>Trigger) that no dynamization entry refers to is listed as a
+        // script dynamization of its property, so that every script of the object is in the output
+        var listed = outl.Cast<PyDict>().Where(d => Py.Eq(d.Get("type"), "Script")).Select(d => Py.Str(d.Get("property"))).ToHashSet();
+        foreach (var s in scripts)
+        {
+            var name = Py.Str(s.Get("name"));
+            if (!IsTrigger(s) || !name.EndsWith("Trigger", StringComparison.Ordinal))
+                continue;
+            var prop = name[..^"Trigger".Length];
+            if (listed.Add(prop))
+                outl.Add(PyDict.Of("property", prop, "type", "Script", "code", s.Get("code"), "trigger", null));
+        }
+        return outl;
+    }
+
+    List<object?> DynamicEntries(string k, List<PyDict> scripts)
+    {
         var a = p.Sets(k);
         var raw = a.Set("IPropertyExpandoAttributes").Get("_#Dynamics");
         if (raw is not byte[] rawb)
@@ -1028,16 +1046,61 @@ internal sealed class Hmi
                 var typ = ver is not null ? m.Rel1(ver, "VersionObjectToTypeObject") : null;
                 return typ is not null ? p.Name(typ) : null;
             }
-            while (t is not null && Short(t) == "HmiStructureMemberTagData")
-            {
-                parts.Add(p.Name(t));
-                t = m.Rel1(t, "MembersInverse");
-            }
+            if (t is not null && Short(t) is "HmiStructureMemberTagData" or "HmiArrayMemberTagData")
+                return ScriptRefName(t);
             if (t is not null)
                 parts.Add(p.Name(t));
-            parts.Reverse();
             var s = string.Join(".", parts.Select(x => x ?? throw new PyTypeError("sequence item: expected str instance, NoneType found")));
             return s.Length > 0 ? s : null;
+        }
+
+        // trigger of a script dynamization: Triggers = array of {TriggerType, Tag | Cycle}; TriggerType Tag (one entry per
+        // tag), AutomaticTag (tags found in the script) or Cyclic (a cycle of the HMI); named as Openness Trigger.Type
+        PyDict? Trigger(byte[] arr)
+        {
+            try
+            {
+                return TriggerOf(arr);
+            }
+            catch (Exception e) when (Attrs.IsDecodeError(e) || e is PyValueError)
+            {
+                return null;
+            }
+        }
+
+        PyDict? TriggerOf(byte[] arr)
+        {
+            if (arr.Length < 8)
+                return null;
+            var cnt = Bin.U32(arr, 4);
+            var offs = Bin.U32s(arr, 8, cnt).Select(x => (long)x).Append(arr.Length).ToList();
+            string? type = null;
+            var tags = new List<object?>();
+            string? cycle = null;
+            for (var i = 0; i < cnt; i++)
+            {
+                var f = FieldsOf(Py.Slice(arr, offs[i], offs[i + 1]));
+                var tt = NestedStr(FieldBytes(f, "TriggerType"));
+                type ??= tt;
+                if (FieldBytes(f, "Tag") is { Length: > 0 } tb)
+                    tags.Add(Name(tb));
+                if (FieldBytes(f, "Cycle") is { Length: > 0 } cb)
+                    cycle = Name(cb);
+            }
+            var openness = type switch
+            {
+                "Tag" => "Tags",
+                "AutomaticTag" => "AutomaticTags",
+                "Cyclic" => cycle is "T100ms" or "T250ms" or "T500ms" or "T1s" or "T2s" or "T5s" or "T10s" ? cycle : "CustomCycle",
+                null => "Disabled",
+                _ => type,
+            };
+            var d = PyDict.Of("type", openness);
+            if (tags.Count > 0)
+                d["tags"] = tags;
+            if (cycle is not null)
+                d["cycle"] = cycle;
+            return d;
         }
 
         var outl = new List<object?>();
@@ -1086,6 +1149,7 @@ internal sealed class Hmi
                 var t = Target(FieldBytes(fields, "Script"));
                 var code = t is not null ? Script(t).Get("code") : null;
                 d["code"] = code ?? scripts.FirstOrDefault(s => Py.Eq(s.Get("name"), prop + "Trigger"))?.Get("code");
+                d["trigger"] = FieldBytes(fields, "Triggers") is { } triggers ? Trigger(triggers) : null;
             }
             else if (kind == "Flashing")
             {
@@ -1374,8 +1438,10 @@ internal sealed class Hmi
         {
             var props = ScreenProperties(k);
             var layers = Layers(k);
+            var (events, dyn) = OwnScripts(k);
             outl.Add(PyDict.Of("name", Core(k).Get("Name"), "group", m.FolderPath(k), "width", props.Get("Width"), "height", props.Get("Height"),
-                "backColor", props.Get("BackColor"), "layers", layers, "items", L(Items(k, layers)), "key", k));
+                "backColor", props.Get("BackColor"), "layers", layers, "items", L(Items(k, layers)), "events", events,
+                "dynamizations", dyn, "scriptModule", ScriptModuleOf(k), "key", k));
         }
         return L(Py.Sorted(outl, x => Py.T(x["group"], Py.Or(x["name"], ""))));
     }
@@ -1452,12 +1518,7 @@ internal sealed class Hmi
             foreach (var (pname, pval) in ItemPartsOf(p, k))
                 props[pname] = pval;
             PartTexts(k, refs, props);
-            var scripts = p.Targets(k, "EmbeddedScriptChildren").Select(e =>
-            {
-                var s = new PyDict(Script(e));
-                s["name"] = Core(e).Get("Name");
-                return s;
-            }).ToList();
+            var scripts = EmbeddedScripts(k);
             var dyn = Dynamizations(k, scripts);
             dyn.AddRange(PartDynamizations(k));
             if (dyn.Any(x => Py.Eq(((PyDict)x!).Get("property"), "ProcessValue")))
@@ -1465,7 +1526,7 @@ internal sealed class Hmi
                 props.Pop("ProcessValue");
                 props.Pop("ProcessValueRaw");
             }
-            var events = scripts.Where(s => !Py.Eq(s.Get("kind"), "Screen.Trigger")).Cast<object?>().ToList();
+            var events = scripts.Where(s => !IsTrigger(s)).Cast<object?>().ToList();
             var parent = m.Rel1(k, "ContainerParent");
             outl.Add(PyDict.Of("name", c.Get("Name"), "type", c.Get("Subtype"), "left", props.Get("Left", 0L),
                 "width", props.Get("Width"), "height", props.Get("Height"), "backColor", props.Get("BackColor"),
@@ -1551,37 +1612,181 @@ internal sealed class Hmi
     public PyDict Script(string k)
     {
         var sa = p.Sets(k).Set("IScriptAttributes");
-        var b = sa.Get("Code");
         var refsOut = new PyDict();
-        var res = PyDict.Of("language", sa.Get("Language"), "kind", sa.Get("Scope"), "code", null, "references", refsOut);
-        var refs = p.Links(k, "ExpandoReferences").Select(l => l.Key).ToList();
+        foreach (var (name, target) in ScriptLinks(k))
+            if (ScriptRefName(target) is { } rn)
+                refsOut[name] = rn;
+        return PyDict.Of("language", sa.Get("Language"), "kind", sa.Get("Scope"), "code", CodeText(k, sa.Get("Code")),
+            "references", refsOut);
+    }
+
+    /// <summary>Script links of an object (IScriptLinkExpandoAttributes): link name -> referenced object. The value is the
+    /// index into ExpandoReferences (big endian), or into ExpandoChildren when bit 0x80 of its fifth byte is set.</summary>
+    public List<(string Name, string? Target)> ScriptLinks(string k)
+    {
+        var outl = new List<(string, string?)>();
+        List<string>? refs = null, children = null;
         foreach (var (name, v) in p.Sets(k).Set("IScriptLinkExpandoAttributes"))
         {
+            string? t = null;
             if (v is byte[] vb && vb.Length >= 4)
             {
                 var idx = (long)Bin.FromBe(vb, 0, 4);
-                if (idx < refs.Count && p.Objects.ContainsKey(refs[(int)idx]))
-                    refsOut[name] = p.Name(refs[(int)idx]);
+                var list = vb.Length >= 5 && (vb[4] & 0x80) != 0
+                    ? children ??= p.Links(k, "ExpandoChildren").Select(l => l.Key).ToList()
+                    : refs ??= p.Links(k, "ExpandoReferences").Select(l => l.Key).ToList();
+                if (idx < list.Count && p.Objects.ContainsKey(list[(int)idx]))
+                    t = list[(int)idx];
             }
+            outl.Add((Py.Str(name), t));
         }
-        if (b is not byte[] bb)
-            return res;
+        return outl;
+    }
+
+    static readonly Regex LinkToken = new(@"^#(\d+):\d(.*)$", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+    const string FunctionResolver = "#_ScriptModuleLibraryVersionFunctionResolver_";
+
+    /// <summary>Text of a script token table (IScriptAttributes.Code, *_GlobalSectionCode of a script module container) in
+    /// the form of the TIA script editor. A token that names a script link of the owner k is replaced by the name of the
+    /// referenced object (an HMI tag with its structure and array path). A link token '#link:N text' stands for an object
+    /// of a global script module: 'Module@GlobalAlias' (import alias), 'Module#id@GlobalReference' (the module in code),
+    /// 'guid#Function#_ScriptModuleLibraryVersionFunctionResolver_' (a function of a module from a library).</summary>
+    public string? CodeText(string k, object? code)
+    {
+        if (code is not byte[] b)
+            return code as string;
+        Dictionary<string, string?>? links = null;
+        string? Resolve(string key)
+        {
+            links ??= ScriptLinks(k).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First().Target);
+            return links.TryGetValue(key, out var t) ? ScriptRefName(t) : null;
+        }
         try
         {
-            var cnt = Bin.U32(bb, 4);
-            var offs = Bin.U32s(bb, 8, cnt);
-            var toks = new List<string>();
-            foreach (var off in offs)
+            var cnt = Bin.U32(b, 4);
+            var sb = new System.Text.StringBuilder();
+            foreach (var off in Bin.U32s(b, 8, cnt))
             {
-                var (t, _) = Attrs.ReadVar(bb, off + 9L);
-                toks.Add(t is { Length: > 0 } ? Py.Utf8(t) : "");
+                var (tb, _) = Attrs.ReadVar(b, off + 9L);
+                var t = tb is { Length: > 0 } ? Py.Utf8(tb) : "";
+                var mo = LinkToken.Match(t);
+                if (mo.Success)
+                    sb.Append(LinkText(mo.Groups[2].Value) ?? Resolve(mo.Groups[1].Value) ?? t);
+                else
+                    sb.Append(t.Length > 0 && char.IsAsciiDigit(t[0]) ? Resolve(t) ?? t : t);
             }
-            res["code"] = string.Concat(toks.Select(t => refsOut.TryGetValue(t, out var r) ? Py.Str(r) : t));
+            return sb.ToString();
         }
         catch (Exception e) when (Attrs.IsDecodeError(e))
         {
+            return null;
         }
-        return res;
+    }
+
+    /// <summary>Editor text of the display part of a link token; null if it has none of the known forms.</summary>
+    internal static string? LinkText(string display)
+    {
+        if (display.EndsWith("@GlobalAlias", StringComparison.Ordinal))
+            return display[..^"@GlobalAlias".Length];
+        var g = display.IndexOf("@GlobalReference", StringComparison.Ordinal);
+        if (g > 0)
+        {
+            var h = display.IndexOf('#');
+            return display[..(h > 0 && h < g ? h : g)];
+        }
+        if (display.EndsWith(FunctionResolver, StringComparison.Ordinal))
+        {
+            var parts = display[..^FunctionResolver.Length].Split('#');
+            return parts.Length >= 2 && parts[^1].Length > 0 ? parts[^1] : null;
+        }
+        return null;
+    }
+
+    /// <summary>Name of an object referenced by a script, as in the TIA script editor: for an HMI tag member the full path
+    /// (structure members joined with '.', array elements appended as [i]: Motor.list[2]); for a faceplate type used by a
+    /// script (FaceplateInstanceMediatorData) Type_V_1_2_3.</summary>
+    public string? ScriptRefName(string? t)
+    {
+        if (t is null)
+            return null;
+        var kind = Short(t);
+        if (kind == "FaceplateInstanceMediatorData")
+        {
+            var v = m.Rel1(t, "IsInstanceOf");
+            var type = v is not null ? m.Rel1(v, "VersionObjectToTypeObject") : null;
+            var ver = v is not null ? Faceplates.DecodeVersionText(p.Attr(v, "IVersionInfo", "Version")) : null;
+            return type is not null && ver is { Length: > 0 } ? $"{p.Name(type)}_V_{ver.Replace(".", "_")}" : null;
+        }
+        if (kind is not ("HmiStructureMemberTagData" or "HmiArrayMemberTagData"))
+            return p.Name(t);
+        var parts = new List<string>();
+        for (var depth = 0; t is not null && depth < 64; depth++)
+        {
+            kind = Short(t);
+            var name = p.Name(t) ?? "";
+            if (kind == "HmiStructureMemberTagData")
+            {
+                parts.Add("." + name);
+                t = m.Rel1(t, "MembersInverse");
+            }
+            else if (kind == "HmiArrayMemberTagData")
+            {
+                parts.Add(name.StartsWith('[') ? name : "[" + name + "]");
+                t = m.Rel1(t, "ArrayElementsInverse");
+            }
+            else
+            {
+                parts.Add(name);
+                break;
+            }
+        }
+        parts.Reverse();
+        return string.Concat(parts).TrimStart('.');
+    }
+
+    /// <summary>Embedded scripts of a screen, item or faceplate content (EmbeddedScriptChildren), each with its name.</summary>
+    public List<PyDict> EmbeddedScripts(string k) => p.Targets(k, "EmbeddedScriptChildren").Select(e =>
+    {
+        var s = new PyDict(Script(e));
+        s["name"] = Core(e).Get("Name");
+        return s;
+    }).ToList();
+
+    /// <summary>Events and dynamizations of a screen or of the content of a faceplate type (the scripts and dynamics stored
+    /// on the object itself, not on its items).</summary>
+    public (List<object?> Events, List<object?> Dynamizations) OwnScripts(string k)
+    {
+        var scripts = EmbeddedScripts(k);
+        return (scripts.Where(s => !IsTrigger(s)).Cast<object?>().ToList(), Dynamizations(k, scripts));
+    }
+
+    /// <summary>" (trigger T1s)" / " (trigger Tags a, b)" for the text output; empty without a trigger.</summary>
+    public static string TriggerText(object? trigger) => trigger is PyDict t
+        ? " (trigger " + Py.Str(t.Get("type")) + (t.Get("tags") is List<object?> tags ? " " + string.Join(", ", tags.Select(Py.Str)) : "") + ")"
+        : "";
+
+    /// <summary>True if a global definition area holds more than the comments TIA puts into an empty one.</summary>
+    public static bool HasDefinitions(object? code) => code is string cs && Py.SplitLines(cs).Any(l =>
+    {
+        var t = l.Trim();
+        return t.Length > 0 && !(t.StartsWith("//Insert definitions", StringComparison.Ordinal)
+            || t.StartsWith("//Note: The definitions in this global definition area", StringComparison.Ordinal) || t == "// [FunctionListModule]");
+    });
+
+    static bool IsTrigger(PyDict s) => Py.Str(s.Get("kind")).EndsWith(".Trigger", StringComparison.Ordinal);
+
+    /// <summary>Script module container of a screen or faceplate content: scope, language and the global definition areas
+    /// of events, dynamizations and function lists.</summary>
+    public PyDict? ScriptModuleOf(string k)
+    {
+        var c = m.Rel1(k, "ScriptModuleContainer");
+        if (c is null)
+            return null;
+        var a = p.Sets(c).Set("IScriptModuleContainerAttributes");
+        return PyDict.Of("scope", a.Get("Scope"), "language", a.Get("Language"),
+            "globalDefinitions", PyDict.Of("events", CodeText(c, a.Get("Event_GlobalSectionCode")),
+                "dynamizations", CodeText(c, a.Get("Trigger_GlobalSectionCode")),
+                "functionList", CodeText(c, a.Get("FunctionList_GlobalSectionCode"))));
     }
 
     // --- text output ----------------------------------------------------------------------------------
@@ -1653,9 +1858,16 @@ internal sealed class Hmi
                         what = $"{Py.Str(d.Get("color"))}/{Py.Str(d.Get("alternateColor"))} {Py.Str(d.Get("flashingRate"))} {Py.Str(d.Get("flashingCondition"))}";
                     else
                         what = Py.Str(d.Get("code"));
-                    o.Add($"{pad}      dyn {Py.Str(d["property"])} <- {Py.Str(d["type"])} {what}");
+                    o.Add($"{pad}      dyn {Py.Str(d["property"])} <- {Py.Str(d["type"])}{TriggerText(d.Get("trigger"))} {what}");
                 }
             }
+            foreach (PyDict ev in (List<object?>)s.Get("events", new List<object?>())!)
+                o.Add($"{pad}    screen event {Py.Str(ev["name"])} [{Py.Str(ev.Get("language"))}]: {Py.Str(ev.Get("code"))}");
+            foreach (PyDict d in (List<object?>)s.Get("dynamizations", new List<object?>())!)
+                o.Add($"{pad}    screen dyn {Py.Str(d["property"])} <- {Py.Str(d["type"])}{TriggerText(d.Get("trigger"))} {Py.Str(Py.Eq(d["type"], "Tag") ? d.Get("tag") : d.Get("code"))}");
+            foreach (var (area, code) in (s.Get("scriptModule") as PyDict)?.Get("globalDefinitions") as PyDict ?? new PyDict())
+                if (HasDefinitions(code))
+                    o.Add($"{pad}    screen global definitions ({Py.Str(area)}): {Py.Str(code)}");
         }
         return o;
     }

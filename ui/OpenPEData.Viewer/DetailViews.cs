@@ -56,9 +56,9 @@ public static class DetailViews
                 : $"<!-- Network {i + 1} -->\n{TreeBuilder.Str(x)}").Where(x => x is not null)), mono: true)));
 
         if (node.Kind == NodeKind.Screen)
-            tabs.Add(("Preview", () => ScreenRenderer.Preview(obj, Arr(obj["items"]))));
+            tabs.Add(("Preview", () => ScreenPreview.Preview(obj, Arr(obj["items"]))));
         if (node.Kind == NodeKind.LibVersion && obj["content"] is JsonObject content && Arr(content["items"]).Any())
-            tabs.Add(("Preview", () => ScreenRenderer.Preview(content, Arr(content["items"]))));
+            tabs.Add(("Preview", () => ScreenPreview.Preview(content, Arr(content["items"]))));
         // library image types: the image of the version, on the type that of its default version
         if (node.Kind == NodeKind.LibVersion && obj["image"] is JsonObject image)
             tabs.Add(("Preview", () => ScreenRenderer.GraphicPreview(image)));

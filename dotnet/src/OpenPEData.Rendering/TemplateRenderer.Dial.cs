@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Xml.Linq;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>hmi-element:arcDial and hmi-element:straightDial (scales of gauge, clock, bar, slider) expanded into plain
 /// SVG: hmi-feature:scale (begin/end value, maximum-sections, type: scaling type, extend both), range (begin/end
@@ -371,7 +371,7 @@ public static partial class TemplateRenderer
         return raw;
     }
 
-    /// <summary>Label text: {I} integer, {F<n>} fixed point; otherwise the shortest form.</summary>
+    /// <summary>Label text: {I} integer, {F&lt;n&gt;} fixed point; otherwise the shortest form.</summary>
     private static string Format(double v, string fmt)
     {
         if (fmt.Contains("{I}")) return Math.Round(v).ToString(CultureInfo.InvariantCulture);
