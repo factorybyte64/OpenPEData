@@ -1,0 +1,55 @@
+<Network Lang="LAD_CLASSIC" ProgrammingContext="Plain" Mnemonic="International" RefID="8" NetPos="7"><FlgNet xmlns="http://www.siemens.com/automation/2015/FunctionLadderDiagram" Version="14.0.0.2" Lang="LAD_CLASSIC" Routed="true">
+  <Parts>
+    <Part UId="21" Gate="Contact" />
+    <Part UId="23" Gate="Contact" />
+    <Part UId="25" Gate="Coil" />
+    <Part UId="27" Gate="Contact">
+      <Negated PinName="operand" />
+    </Part>
+    <Part UId="29" Gate="Coil" />
+    <ORef UId="22" RefId="2" />
+    <ORef UId="24" RefId="3" />
+    <ORef UId="26" RefId="4" />
+    <ORef UId="28" RefId="7" />
+    <ORef UId="30" RefId="6" />
+  </Parts>
+  <Wires>
+    <Wire UId="31">
+      <Powerrail />
+      <PCon UId="21" PinName="in" />
+    </Wire>
+    <Wire UId="32">
+      <OCon UId="22" />
+      <PCon UId="21" PinName="operand" />
+    </Wire>
+    <Wire UId="33">
+      <OCon UId="24" />
+      <PCon UId="23" PinName="operand" />
+    </Wire>
+    <Wire UId="34">
+      <PCon UId="23" PinName="out" />
+      <PCon UId="25" PinName="in" />
+    </Wire>
+    <Wire UId="35">
+      <OCon UId="26" />
+      <PCon UId="25" PinName="operand" />
+    </Wire>
+    <Wire UId="36">
+      <OCon UId="28" />
+      <PCon UId="27" PinName="operand" />
+    </Wire>
+    <Wire UId="37">
+      <PCon UId="27" PinName="out" />
+      <PCon UId="29" PinName="in" />
+    </Wire>
+    <Wire UId="38">
+      <OCon UId="30" />
+      <PCon UId="29" PinName="operand" />
+    </Wire>
+    <Wire UId="39">
+      <PCon UId="21" PinName="out" />
+      <PCon UId="23" PinName="in" />
+      <PCon UId="27" PinName="in" />
+    </Wire>
+  </Wires>
+</FlgNet><ExtensionDataBags><StandardDataBag pluginId="cd1444a7-b0b6-4440-b81f-ab5147867ff1" behavior="1" pluginName="IECPL" pluginPackage="IECPLEditor" systemId="a398e71d-34e6-4cc1-9767-39a95e34ef41"><AttributeSet name="Siemens.Simatic.Lang.Model.DataBags.IStandardDataBagData"><Attribute name="Data">77u/PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4NCjxFeHBhbmRvPg0KICA8UzdfTmV0d29ya1RpdGxlPk1MQ19ORVQxPC9TN19OZXR3b3JrVGl0bGU+DQo8L0V4cGFuZG8+</Attribute></AttributeSet><AttributeSet name="Siemens.Simatic.Lang.Model.DataBags.IDataBagConsistencyData"><Attribute name="LastModified">639312806869630281</Attribute></AttributeSet></StandardDataBag></ExtensionDataBags></Network>
