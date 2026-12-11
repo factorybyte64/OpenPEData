@@ -97,8 +97,16 @@ public sealed partial class PlcConnection
             if (block.Type is not ("OB" or "FB" or "FC"))
                 throw new PlcConnectionException($"{block.Type}{block.Number} is not a code block.", Host);
             var source = await BlockSource.LoadAsync(_client, block, _dictionaries, ct).ConfigureAwait(false);
-            var networks = source.Networks.Select((x, i) => new OnlineNetwork(i + 1, (string?)x.Attribute("Lang") ?? "",
-                x.ToString(System.Xml.Linq.SaveOptions.DisableFormatting))).ToList();
+            var texts = await NetworkTexts.ReadAsync(_client, block, _dictionaries, null, ct).ConfigureAwait(false);
+            var networks = source.Networks.Select((x, i) =>
+            {
+                var text = (string?)x.Attribute("RefID") is { } id ? texts.GetValueOrDefault(id) : null;
+                return new OnlineNetwork(i + 1, (string?)x.Attribute("Lang") ?? "", x.ToString(System.Xml.Linq.SaveOptions.DisableFormatting))
+                {
+                    Title = string.IsNullOrWhiteSpace(text?.Title) ? null : text.Title,
+                    Comment = string.IsNullOrWhiteSpace(text?.Comment) ? null : text.Comment,
+                };
+            }).ToList();
             var operands = source.Operands.ToDictionary(o => o.Key, o => new NetworkOperand(o.Value.Name, o.Value.Address?.Text,
                 o.Value.Size.Bytes, o.Value.IsBool, o.Value.Constant));
             return new OnlineBlockNetworks(ToPublic(block), networks, operands);

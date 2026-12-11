@@ -13,7 +13,14 @@ public sealed record NetworkOperand(string Name, string? Address, int Bytes, boo
 /// <param name="Language">Programming language of the network as the CPU names it, e.g. LAD_CLASSIC, FBD_CLASSIC, STL, SCL.</param>
 /// <param name="Xml">Description of the network; for LAD and FBD the parts and wires. Operands are named by the keys of
 /// <see cref="OnlineBlockNetworks.Operands"/>.</param>
-public sealed record OnlineNetwork(int Number, string Language, string Xml);
+public sealed record OnlineNetwork(int Number, string Language, string Xml)
+{
+    /// <summary>Network title; null when the network has none.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>Network comment; null when the network has none.</summary>
+    public string? Comment { get; init; }
+}
 
 /// <summary>The networks of a code block and the operands they use.</summary>
 /// <param name="Block">The block.</param>

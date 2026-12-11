@@ -59,7 +59,11 @@ public sealed class NetworkDiagrams
 
     private static UIElement Header(OnlineNetwork network, MonitoredNetwork? state)
     {
-        var text = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Text = $"Network {network.Number}" };
+        var text = new TextBlock
+        {
+            FontSize = 12, FontWeight = FontWeights.SemiBold,
+            Text = $"Network {network.Number}:" + (network.Title is { } title ? " " + title : ""),
+        };
         var language = new TextBlock
         {
             FontSize = 11, Margin = new Thickness(10, 1, 0, 0), Foreground = LadDiagram.MutedInk,
@@ -68,7 +72,12 @@ public sealed class NetworkDiagrams
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(text);
         row.Children.Add(language);
-        return new Border { Background = LadDiagram.Fill("#E6E8EC"), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 8, 0, 0), Child = row };
+        var band = new Border { Background = LadDiagram.Fill("#E6E8EC"), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 8, 0, 0), Child = row };
+        if (network.Comment is not { } comment) return band;
+        var head = new StackPanel();
+        head.Children.Add(band);
+        head.Children.Add(new TextBlock { Text = comment, FontSize = 12, Margin = new Thickness(14, 5, 8, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 700, HorizontalAlignment = HorizontalAlignment.Left });
+        return head;
     }
 
     private UIElement Body(OnlineNetwork network, XElement? xml, MonitoredNetwork? state, Dictionary<string, string> current)

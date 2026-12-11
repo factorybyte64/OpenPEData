@@ -484,12 +484,13 @@ public static class Program
         };
         var block = new OpenPEData.Online.OnlineBlock("FC", 2, "Logic", null);
         var networks = new OpenPEData.Online.OnlineBlockNetworks(block,
-            [new(1, "LAD_CLASSIC", lad), new(2, "SCL", "<Network Lang=\"SCL\" />"), new(3, "LAD_CLASSIC", "<Network")], operands);
+            [new(1, "LAD_CLASSIC", lad) { Title = "Start", Comment = "Latch" }, new(2, "SCL", "<Network Lang=\"SCL\" />"), new(3, "LAD_CLASSIC", "<Network")], operands);
         var diagrams = new NetworkDiagrams(networks);
         Eq(true, diagrams.HasDiagrams, "online diagrams: a LAD network is drawn");
         var list = (StackPanel)diagrams.View.Content;
         Eq(6, list.Children.Count, "online diagrams: a header and a body per network");
         Eq(true, list.Children[1] is LadDiagram, "online diagrams: LAD diagram");
+        Eq(true, list.Children[0] is StackPanel { Children.Count: 2 }, "online diagrams: title band and comment");
         Eq(true, list.Children[3] is TextBlock && list.Children[5] is TextBlock, "online diagrams: other networks as a note");
         var status = new List<OpenPEData.Online.MonitoredNetwork>
         {
