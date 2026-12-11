@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>OpenPEData.Rendering</RootNamespace>
+    <AssemblyName>OpenPEData.Rendering</AssemblyName>
+    <Version>0.0.1</Version>
+    <Product>OpenPEData</Product>
+    <Description>Draws WinCC Unified and WinCC Classic screens and faceplate types read by OpenPEData as PNG or SVG (Windows, WPF).</Description>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>OpenPEData.Rendering</PackageId>
+    <Title>OpenPEData.Rendering</Title>
+    <Authors>factorybyte64</Authors>
+    <Company>factorybyte64</Company>
+    <Copyright>Copyright (c) 2026 factorybyte64</Copyright>
+    <PackageDescription>Draws the screens and faceplate types of TIA Portal projects read by OpenPEData as PNG or SVG, without
+TIA Portal. Windows only (WPF). Not affiliated with Siemens AG.</PackageDescription>
+    <PackageTags>TIA-Portal;SIMATIC;WinCC-Unified;HMI;screen;render;png</PackageTags>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/factorybyte64/OpenPEData</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/factorybyte64/OpenPEData.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="PACKAGE.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\..\NOTICE" Pack="true" PackagePath="\" Link="NOTICE" />
+    <!-- Openness default values of the screen item types, only for drawing screens, generated from Openness exports of the test projects -->
+    <EmbeddedResource Include="HmiDefaults.json" LogicalName="HmiDefaults.json" />
+    <EmbeddedResource Include="HmiClassicDefaults.json" LogicalName="HmiClassicDefaults.json" />
+    <InternalsVisibleTo Include="OpenPEData.Viewer" />
+    <InternalsVisibleTo Include="OpenPEData.Viewer.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenPEData\OpenPEData.csproj" />
+  </ItemGroup>
+
+</Project>

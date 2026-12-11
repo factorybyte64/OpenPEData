@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Media;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>Expressions of the WinCC Unified rendering templates (hmi-bind, docs\spec\hmi-styles.md): "{{ expr }}" or
 /// "{ path }". Values are double, bool, string, JsonNode (objects such as Font) or null. Names: HmiProps.* (item or

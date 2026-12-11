@@ -19,18 +19,21 @@
 
   <ItemGroup>
     <Resource Include="Assets\app_icon.png" />
-    <!-- Openness default values of the screen item types, only for drawing screens, generated from Openness exports of the test projects -->
-    <EmbeddedResource Include="HmiDefaults.json" LogicalName="HmiDefaults.json" />
-    <EmbeddedResource Include="HmiClassicDefaults.json" LogicalName="HmiClassicDefaults.json" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Velopack" Version="1.2.0" />
   </ItemGroup>
 
-  <!-- The parser runs in process: the library OpenPEData.dll (dotnet\src\OpenPEData). -->
+  <!-- The parser runs in process: the library OpenPEData.dll (dotnet\src\OpenPEData); screens are drawn by
+       OpenPEData.Rendering.dll (dotnet\src\OpenPEData.Rendering). -->
   <ItemGroup>
     <ProjectReference Include="..\..\dotnet\src\OpenPEData\OpenPEData.csproj" />
+    <ProjectReference Include="..\..\dotnet\src\OpenPEData.Rendering\OpenPEData.Rendering.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="OpenPEData.Rendering" />
   </ItemGroup>
 
   <!-- Release builds in Visual Studio also create the Velopack setup via ui\scripts\Pack-OpenPEData.ps1.

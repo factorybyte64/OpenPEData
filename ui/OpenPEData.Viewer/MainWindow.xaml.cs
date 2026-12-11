@@ -88,8 +88,9 @@ public partial class MainWindow : Window
             var settingsPng = Opt("--settings-snapshot");  // file.png or file.png:Page (documentation of the settings dialog)
             ScreenRenderer.Language = Opt("--lang");
             ScreenRenderer.RuntimeVisibility = args.Remove("--runtime-visibility") || ViewerSettings.Current.RuntimeVisibility;
+            ScreenRenderer.InScreenWindows = ViewerSettings.Current.ScreensInWindows;
             // the switch "Like runtime" sits on the screen preview: draw the current screen again
-            ScreenRenderer.RuntimeVisibilityChanged = () => { if (Tree.SelectedItem is TreeNode n) ShowNode(n); };
+            ScreenPreview.RuntimeVisibilityChanged = () => { if (Tree.SelectedItem is TreeNode n) ShowNode(n); };
             var verify = args.Remove("--verify");
             var xref = args.Remove("--xref");
             var proginfo = args.Remove("--proginfo");

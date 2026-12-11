@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>The small part of JavaScript that WinCC Unified property scripts use for Visible:
 /// let / var / const, assignment, if / else, return; literals, ! &amp;&amp; || == != === !== &lt; &gt; &lt;= &gt;= + -,

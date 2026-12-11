@@ -6,7 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>Draws a screen of a classic WinCC device (Comfort Panel, WinCC Runtime Advanced; parser screens with
 /// platform "Classic") as the runtime shows it. Effective properties of an item:
@@ -31,18 +31,18 @@ public static class ClassicScreenRenderer
     [ThreadStatic] private static JsonObject? _firstButton;
 
     /// <summary>Comfort Panel (true) or PC with WinCC Runtime Advanced (false), from the parser style.deviceType.</summary>
-    private static bool IsPanel => TreeBuilder.Str(_style?["deviceType"]) is not { } t
+    private static bool IsPanel => JsonValues.Str(_style?["deviceType"]) is not { } t
         || t.Contains("Comfort", StringComparison.OrdinalIgnoreCase) || t.Contains("Panel", StringComparison.OrdinalIgnoreCase)
         || t.StartsWith("TP", StringComparison.OrdinalIgnoreCase) || t.StartsWith("KP", StringComparison.OrdinalIgnoreCase) || t.StartsWith("KTP", StringComparison.OrdinalIgnoreCase);
 
-    public static bool IsClassic(JsonNode? screen) => TreeBuilder.Str(screen?["platform"]) == "Classic";
+    public static bool IsClassic(JsonNode? screen) => JsonValues.Str(screen?["platform"]) == "Classic";
 
     public static void Register(JsonNode screen, JsonObject? style)
     {
         if (style == null || screen is not JsonObject so) return;
         StyleOf.AddOrUpdate(screen, style);
         var d = ScreensByStyle.GetValue(style, _ => new Dictionary<string, JsonObject>());
-        if (TreeBuilder.Str(so["name"]) is { } n) d[n] = so;
+        if (JsonValues.Str(so["name"]) is { } n) d[n] = so;
     }
 
     public static Canvas Render(JsonObject screen, IEnumerable<JsonNode> items)
@@ -59,14 +59,14 @@ public static class ClassicScreenRenderer
         {
             Width = w,
             Height = h,
-            Background = Brush(TreeBuilder.Str(screen["backColor"]) ?? TreeBuilder.Str(sd?["BackColor"])) ?? Brushes.Silver,
+            Background = Brush(JsonValues.Str(screen["backColor"]) ?? JsonValues.Str(sd?["BackColor"])) ?? Brushes.Silver,
             ClipToBounds = true,
             SnapsToDevicePixels = true,
         };
         // template items lie below the items of the screen (runtime: the template is the background layer)
-        if (TreeBuilder.Str(screen["template"]) is { } tn && _style != null && ScreensByStyle.TryGetValue(_style, out var all)
+        if (JsonValues.Str(screen["template"]) is { } tn && _style != null && ScreensByStyle.TryGetValue(_style, out var all)
             && all.TryGetValue(tn, out var tpl) && !ReferenceEquals(tpl, screen))
-            AddItems(canvas, TreeBuilder.Arr(tpl["items"]));
+            AddItems(canvas, JsonValues.Arr(tpl["items"]));
         AddItems(canvas, items);
         // without an input field the runtime puts the focus on the first button: a light blue double frame
         if ((!_focusTaken || FocusItem != null) && _firstButton is { } fb)
@@ -113,17 +113,17 @@ public static class ClassicScreenRenderer
             var p = Props(it);
             ApplyDynamics(it, p);
             if (p["Visible"] is JsonValue vv && vv.TryGetValue<bool>(out var vis) && !vis) continue;
-            if (TreeBuilder.Str(it["type"]) == "FaceplateInstance")
+            if (JsonValues.Str(it["type"]) == "FaceplateInstance")
             {
                 AddItems(canvas, FaceplateItems(it, p));
                 continue;
             }
             FrameworkElement? el;
-            try { el = Item(TreeBuilder.Str(it["type"]) ?? "", p); }
-            catch (Exception e) { el = Placeholder(p, TreeBuilder.Str(it["name"]) + ": " + e.GetType().Name); }
+            try { el = Item(JsonValues.Str(it["type"]) ?? "", p); }
+            catch (Exception e) { el = Placeholder(p, JsonValues.Str(it["name"]) + ": " + e.GetType().Name); }
             if (el == null) continue;
-            if (FocusItem != null ? TreeBuilder.Str(it["name"]) == FocusItem
-                : _firstButton == null && TreeBuilder.Str(it["type"]) == "Button" && Bool(p["Enabled"], true)) _firstButton = p;
+            if (FocusItem != null ? JsonValues.Str(it["name"]) == FocusItem
+                : _firstButton == null && JsonValues.Str(it["type"]) == "Button" && Bool(p["Enabled"], true)) _firstButton = p;
             Canvas.SetLeft(el, Num(p["Left"]) ?? 0);
             Canvas.SetTop(el, Num(p["Top"]) ?? 0);
             canvas.Children.Add(el);
@@ -146,9 +146,9 @@ public static class ClassicScreenRenderer
         var byTag = new Dictionary<string, (JsonObject Def, JsonObject? Val)>();
         foreach (var def in defs)
         {
-            var name = TreeBuilder.Str(def["name"]) ?? "";
+            var name = JsonValues.Str(def["name"]) ?? "";
             var val = iface[name] as JsonObject;
-            byTag[TreeBuilder.Str(def["tag"]) ?? name] = (def, val);
+            byTag[JsonValues.Str(def["tag"]) ?? name] = (def, val);
         }
         var outl = new List<JsonNode>();
         foreach (var src in inner.OfType<JsonObject>())
@@ -161,9 +161,9 @@ public static class ClassicScreenRenderer
             c["top"] = t;
             props["Left"] = l;
             props["Top"] = t;
-            if (TreeBuilder.Str(c["styleItem"]) == null && TreeBuilder.Str(props["StyleItemString_ModuleDevice"]) is { } si) c["styleItem"] = si;
+            if (JsonValues.Str(c["styleItem"]) == null && JsonValues.Str(props["StyleItemString_ModuleDevice"]) is { } si) c["styleItem"] = si;
             c["layerIndex"] = it["layerIndex"]?.DeepClone();
-            var itemName = TreeBuilder.Str(c["name"]);
+            var itemName = JsonValues.Str(c["name"]);
             if (itemName != null && it["itemOverrides"]?[itemName] is JsonObject ov)
                 foreach (var (k, v) in ov)
                 {
@@ -172,10 +172,10 @@ public static class ClassicScreenRenderer
                 }
             foreach (var def in defs)
             {
-                if (iface[TreeBuilder.Str(def["name"]) ?? ""] is not JsonObject val) continue;
+                if (iface[JsonValues.Str(def["name"]) ?? ""] is not JsonObject val) continue;
                 foreach (var cn in (def["connections"] as JsonArray ?? []).OfType<JsonObject>())
                 {
-                    if (TreeBuilder.Str(cn["item"]) != itemName || TreeBuilder.Str(cn["property"]) is not { } prop) continue;
+                    if (JsonValues.Str(cn["item"]) != itemName || JsonValues.Str(cn["property"]) is not { } prop) continue;
                     if (val["text"] is JsonObject txt)
                     {
                         props[prop] = txt.DeepClone();
@@ -190,10 +190,10 @@ public static class ClassicScreenRenderer
                 var keep = new JsonArray();
                 foreach (var d in dyns.OfType<JsonObject>())
                 {
-                    if (TreeBuilder.Str(d["tag"]) is { } tag && byTag.TryGetValue(tag, out var b))
+                    if (JsonValues.Str(d["tag"]) is { } tag && byTag.TryGetValue(tag, out var b))
                     {
-                        if (TreeBuilder.Str(b.Val?["tag"]) is { } real) d["tag"] = real;
-                        else if (b.Val?["value"] is { } sv && TreeBuilder.Str(b.Def["type"]) != null) d["constant"] = sv.DeepClone();
+                        if (JsonValues.Str(b.Val?["tag"]) is { } real) d["tag"] = real;
+                        else if (b.Val?["value"] is { } sv && JsonValues.Str(b.Def["type"]) != null) d["constant"] = sv.DeepClone();
                         else continue;
                     }
                     keep.Add(d.DeepClone());
@@ -208,11 +208,11 @@ public static class ClassicScreenRenderer
     /// <summary>Effective properties: type defaults, stored values, style item values (items linked to a style item).</summary>
     internal static JsonObject Props(JsonNode it)
     {
-        var type = TreeBuilder.Str(it["type"]) ?? "";
+        var type = JsonValues.Str(it["type"]) ?? "";
         var res = (Defaults.Value["items"]?[type] as JsonObject)?.DeepClone() as JsonObject ?? new JsonObject();
         if (it["properties"] is JsonObject stored)
             foreach (var (k, v) in stored) res[k] = v?.DeepClone();
-        var useStyle = TreeBuilder.Str(it["styleItem"]) != null && !(res["UseDesignColorSchema"] is JsonValue u && u.TryGetValue<bool>(out var ub) && !ub);
+        var useStyle = JsonValues.Str(it["styleItem"]) != null && !(res["UseDesignColorSchema"] is JsonValue u && u.TryGetValue<bool>(out var ub) && !ub);
         if (useStyle && _style?["values"]?[type] is JsonObject sv)
             foreach (var (k, v) in sv)
                 if (k != "StyleItemName") res[k] = v?.DeepClone();
@@ -314,23 +314,23 @@ public static class ClassicScreenRenderer
     private static void ApplyDynamics(JsonNode it, JsonObject p)
     {
         if (it["dynamizations"] is not JsonArray dyns || dyns.Count == 0) return;
-        var type = TreeBuilder.Str(it["type"]) ?? "";
+        var type = JsonValues.Str(it["type"]) ?? "";
         static long F(JsonNode? n) => (long)(Num(n) ?? 0);
-        static bool Cond(JsonObject dd, double x) => TreeBuilder.Str(dd["mode"]) == "Bit"
+        static bool Cond(JsonObject dd, double x) => JsonValues.Str(dd["mode"]) == "Bit"
             ? (((long)x >> (int)F(dd["from"])) & 1) == 1
             : x >= F(dd["from"]) && x <= F(dd["to"]);
         foreach (var d in dyns.OfType<JsonObject>())
         {
-            var tag = TreeBuilder.Str(d["tag"]);
+            var tag = JsonValues.Str(d["tag"]);
             var constant = d["constant"];
             var v = constant != null ? Num(constant) ?? 0 : TagNum(tag);
-            switch (TreeBuilder.Str(d["type"]))
+            switch (JsonValues.Str(d["type"]))
             {
                 case "Appearance":
                 {
                     var entries = (d["entries"] as JsonArray ?? []).OfType<JsonObject>().ToList();
                     JsonObject? hit = null;
-                    switch (TreeBuilder.Str(d["mode"]))
+                    switch (JsonValues.Str(d["mode"]))
                     {
                         case "Bit":
                             var state = ((long)v >> (int)F(d["bit"])) & 1;
@@ -380,14 +380,14 @@ public static class ClassicScreenRenderer
                     // the slider's thumb lies right of the item and stays on the screen too
                     if (type == "Slider" && Bool(p["ShowThumb"], true))
                         w += Math.Max(Math.Round((Num((p["Font"] as JsonObject)?["Size"]) ?? 11) * 8 / 3), 32) + 2;
-                    var x = (Num(p["Left"]) ?? 0) + TagNum(TreeBuilder.Str(d["tagX"]));
-                    var y = (Num(p["Top"]) ?? 0) + TagNum(TreeBuilder.Str(d["tagY"]));
+                    var x = (Num(p["Left"]) ?? 0) + TagNum(JsonValues.Str(d["tagX"]));
+                    var y = (Num(p["Top"]) ?? 0) + TagNum(JsonValues.Str(d["tagY"]));
                     p["Left"] = Math.Max(0, Math.Min(x, _screenWidth - w));
                     p["Top"] = Math.Max(0, Math.Min(y, _screenHeight - h));
                     break;
                 }
                 case "Tag":
-                    if (TreeBuilder.Str(d["property"]) is { } prop) p[prop] = constant?.DeepClone() ?? TagNode(tag);
+                    if (JsonValues.Str(d["property"]) is { } prop) p[prop] = constant?.DeepClone() ?? TagNode(tag);
                     break;
             }
         }
@@ -402,7 +402,7 @@ public static class ClassicScreenRenderer
 
     internal static Color? Col(JsonNode? n)
     {
-        var s = TreeBuilder.Str(n);
+        var s = JsonValues.Str(n);
         if (s == null || !s.StartsWith("0x") || s.Length != 10 || !uint.TryParse(s[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v)) return null;
         return Color.FromArgb((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v);
     }
@@ -419,7 +419,7 @@ public static class ClassicScreenRenderer
             var i = (int)d;
             return i >= 0 && i < names.Length ? names[i] : i.ToString(CultureInfo.InvariantCulture);
         }
-        return TreeBuilder.Str(n) ?? (names.Length > 0 ? names[0] : "");
+        return JsonValues.Str(n) ?? (names.Length > 0 ? names[0] : "");
     }
 
     /// <summary>BackFillStyle: Solid (0), Transparent (0x10000 / "Transparent"), gradient (0x100001 and others with bit 20).</summary>
@@ -434,7 +434,7 @@ public static class ClassicScreenRenderer
             if (i == 1) return "Transparent";
             return "Solid";
         }
-        var s = TreeBuilder.Str(n) ?? "Solid";
+        var s = JsonValues.Str(n) ?? "Solid";
         return s.Contains("Transparent", StringComparison.Ordinal) ? "Transparent" : s.Contains("Gradient", StringComparison.Ordinal) ? "Gradient" : "Solid";
     }
 
@@ -462,7 +462,7 @@ public static class ClassicScreenRenderer
     /// BorderBackColor), "None"/transparent: none.</summary>
     private static bool DoubleEdge(JsonObject p) => p["EdgeStyle"] is JsonValue v && v.TryGetValue<double>(out var d) && (int)d == 6;
 
-    private static bool NoEdge(JsonObject p) => TreeBuilder.Str(p["EdgeStyle"]) is "None" or "Transparent"
+    private static bool NoEdge(JsonObject p) => JsonValues.Str(p["EdgeStyle"]) is "None" or "Transparent"
         || (p["EdgeStyle"] is JsonValue v && v.TryGetValue<double>(out var d) && (int)d == 1);
 
     // ---------- shapes ----------
@@ -556,7 +556,7 @@ public static class ClassicScreenRenderer
     /// <summary>Classic font sizes are pixel heights of the em (runtime: Tahoma 15 has 11 px high digits).</summary>
     internal static void ApplyFont(TextBlock tb, JsonObject? f)
     {
-        var name = TreeBuilder.Str(f?["Name"]) ?? "Tahoma";
+        var name = JsonValues.Str(f?["Name"]) ?? "Tahoma";
         tb.FontFamily = new FontFamily(name + ", Tahoma, Segoe UI");
         tb.FontSize = Num(f?["Size"]) ?? 11;
         if (Bool(f?["Bold"])) tb.FontWeight = FontWeights.Bold;
@@ -619,7 +619,7 @@ public static class ClassicScreenRenderer
             for (var i = 0; i + 1 < a.Count; i += 2)
                 pts.Add(new Point(Num(a[i]) ?? 0, Num(a[i + 1]) ?? 0));
         }
-        else if (TreeBuilder.Str(p["Points"]) is { } s)
+        else if (JsonValues.Str(p["Points"]) is { } s)
         {
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(s, @"(-?\d+),\s*(-?\d+)"))
                 pts.Add(new Point(double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)));
@@ -655,13 +655,13 @@ public static class ClassicScreenRenderer
     {
         var pv = p["ProcessValue"];
         // DataFormat: the parser emits the stored integer (2 = String, sample C02), the Openness defaults the name
-        if (Num(p["DataFormat"]) == 2 || TreeBuilder.Str(p["DataFormat"]) == "String")
+        if (Num(p["DataFormat"]) == 2 || JsonValues.Str(p["DataFormat"]) == "String")
         {
             var str = pv is JsonValue sv && sv.TryGetValue<string>(out var t) ? t : "";
             var len = (int)(Num(p["FieldLength"]) ?? 10);
             return str.Length > len ? new string('#', len) : str;
         }
-        var fmt = TreeBuilder.Str(p["FormatPattern"]) ?? Num(p["FormatPattern"])?.ToString(CultureInfo.InvariantCulture) ?? "999.999";
+        var fmt = JsonValues.Str(p["FormatPattern"]) ?? Num(p["FormatPattern"])?.ToString(CultureInfo.InvariantCulture) ?? "999.999";
         var signed = fmt.StartsWith('s');
         var body = signed ? fmt[1..] : fmt;
         var dot = body.IndexOf('.');
@@ -765,8 +765,8 @@ public static class ClassicScreenRenderer
         var hit = ListEntry(p["TextList"], p, ScreenRenderer.TextListByName);
         return hit?["text"] switch
         {
-            JsonObject t => t.Select(kv => TreeBuilder.Str(kv.Value)).FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? "",
-            var t => TreeBuilder.Str(t) ?? "",
+            JsonObject t => t.Select(kv => JsonValues.Str(kv.Value)).FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? "",
+            var t => JsonValues.Str(t) ?? "",
         };
     }
 
@@ -778,8 +778,8 @@ public static class ClassicScreenRenderer
         if (RefName(list) is not { } ln || byName(ln) is not { } tl)
             return null;
         var v = Num(p["ProcessValue"]) ?? 0;
-        var entries = TreeBuilder.Arr(tl["entries"]).OfType<JsonObject>().ToList();
-        switch (TreeBuilder.Str(tl["listRange"]))
+        var entries = JsonValues.Arr(tl["entries"]).OfType<JsonObject>().ToList();
+        switch (JsonValues.Str(tl["listRange"]))
         {
             case "Binary":
                 var bits = (ulong)(long)v;
@@ -824,14 +824,14 @@ public static class ClassicScreenRenderer
         return image;
     }
 
-    private static string? RefName(JsonNode? n) => n is JsonObject o ? TreeBuilder.Str(o["name"]) : TreeBuilder.Str(n);
+    private static string? RefName(JsonNode? n) => n is JsonObject o ? JsonValues.Str(o["name"]) : JsonValues.Str(n);
 
     /// <summary>Project graphic as the classic runtime draws it: a gif without its transparency (the transparent pixels
     /// in their palette color), with a transparent color the pixels of that color transparent.</summary>
     private static ImageSource? ClassicGraphic(string name, Color? transparent)
     {
         if (ScreenRenderer.Graphic(name) is not { } img) return null;
-        var gif = string.Equals(TreeBuilder.Str(ScreenRenderer.GraphicInfo(name)?["extension"]), ".gif", StringComparison.OrdinalIgnoreCase);
+        var gif = string.Equals(JsonValues.Str(ScreenRenderer.GraphicInfo(name)?["extension"]), ".gif", StringComparison.OrdinalIgnoreCase);
         if (!gif && transparent == null || img is not BitmapSource bs) return img;
         var src = new FormatConvertedBitmap(bs, gif ? PixelFormats.Bgr32 : PixelFormats.Bgra32, null, 0);
         var (pw, ph) = (src.PixelWidth, src.PixelHeight);
@@ -865,7 +865,7 @@ public static class ClassicScreenRenderer
         var pic = mode switch
         {
             "Graphic" or "GraphicAndText" => RefName(p["PictureOff"]),
-            "GraphicList" => TreeBuilder.Str(ListEntry(p["PictureList"], p, ScreenRenderer.GraphicListByName)?["graphic"]),
+            "GraphicList" => JsonValues.Str(ListEntry(p["PictureList"], p, ScreenRenderer.GraphicListByName)?["graphic"]),
             _ => null,
         };
         if (pic != null && ClassicGraphic(pic, null) is { } img)
@@ -992,7 +992,7 @@ public static class ClassicScreenRenderer
     /// the graphic I/O field its own picture without a frame.</summary>
     private static FrameworkElement GraphicBox(JsonObject p, double w, double h, bool io)
     {
-        var gname = io ? TreeBuilder.Str(ListEntry(p["PictureList"], p, ScreenRenderer.GraphicListByName)?["graphic"])
+        var gname = io ? JsonValues.Str(ListEntry(p["PictureList"], p, ScreenRenderer.GraphicListByName)?["graphic"])
             : RefName(p["Picture"]) ?? RefName(p["Graphic"]);
         if (gname != null && ClassicGraphic(gname, Bool(p["UseTransparentColor"]) ? Col(p["TransparentColor"]) : null) is { } img)
         {
@@ -1435,7 +1435,7 @@ public static class ClassicScreenRenderer
         {
             var lw = Num(p[wk]) ?? 2;
             if (lw <= 0) continue;
-            var style = TreeBuilder.Str(p[sk]) ?? (wk.StartsWith("BorderOuter", StringComparison.Ordinal) ? "Raised" : "Recessed");
+            var style = JsonValues.Str(p[sk]) ?? (wk.StartsWith("BorderOuter", StringComparison.Ordinal) ? "Raised" : "Recessed");
             if (style is "None" or "0") continue;
             var raised = !(style.StartsWith("Recess", StringComparison.Ordinal) || style == "2");
             var (tl, br) = raised ? (bright, shade) : (shade, bright);
@@ -1594,7 +1594,7 @@ public static class ClassicScreenRenderer
         var classic = !DesignColors(p);
         if (classic) r *= 0.933;
         var td = (Num(p["TickDistance"]) ?? 90) / 100.0 * r;
-        var circles = classic && TreeBuilder.Str(p["TickStyle"]) is "Circle" or "1";
+        var circles = classic && JsonValues.Str(p["TickStyle"]) is "Circle" or "1";
         if (Bool(p["ShowTicks"], true) && circles)
             for (var i = 0; i < 60; i++)
             {
@@ -1698,7 +1698,7 @@ public static class ClassicScreenRenderer
     private static int[] Ints32(JsonNode? n)
     {
         if (n is JsonArray arr) return [.. arr.Select(v => (int)(Num(v) ?? 0))];
-        if (TreeBuilder.Str(n) is not { Length: >= 16 } hex || hex.Length % 2 != 0) return [];
+        if (JsonValues.Str(n) is not { Length: >= 16 } hex || hex.Length % 2 != 0) return [];
         byte[] b;
         try { b = Convert.FromHexString(hex); } catch (FormatException) { return []; }
         var res = new int[(b.Length - 8) / 4];
@@ -1710,7 +1710,7 @@ public static class ClassicScreenRenderer
     private static int[] Ints16(JsonNode? n)
     {
         if (n is JsonArray arr) return [.. arr.Select(v => (int)(Num(v) ?? 0))];
-        if (TreeBuilder.Str(n) is not { Length: >= 16 } hex || hex.Length % 2 != 0) return [];
+        if (JsonValues.Str(n) is not { Length: >= 16 } hex || hex.Length % 2 != 0) return [];
         byte[] b;
         try { b = Convert.FromHexString(hex); } catch (FormatException) { return []; }
         var count = BitConverter.ToInt32(b, 4);
@@ -1816,19 +1816,19 @@ public static class ClassicScreenRenderer
         var active = new List<(JsonObject A, bool Analog)>();
         foreach (var a in ScreenRenderer.Alarms)
         {
-            var v = TagNum(TreeBuilder.Str(a["triggerTag"]));
+            var v = TagNum(JsonValues.Str(a["triggerTag"]));
             if (a["triggerBit"] is JsonNode bit)
             {
                 if ((((long)v >> (int)(Num(bit) ?? 0)) & 1) == 1) active.Add((a, false));
             }
             else if (Num(a["limit"]) is { } lim)
             {
-                var upper = TreeBuilder.Str(a["condition"]) != "LowerLimit";
+                var upper = JsonValues.Str(a["condition"]) != "LowerLimit";
                 if (upper ? v > lim : v < lim) active.Add((a, true));
             }
         }
         var now = DateTime.Now;
-        var rows = active.OrderBy(x => TreeBuilder.Str(x.A["alarmClass"]) == "Errors" ? 0 : 1)
+        var rows = active.OrderBy(x => JsonValues.Str(x.A["alarmClass"]) == "Errors" ? 0 : 1)
             .ThenBy(x => Num(x.A["id"]) ?? 0).ThenBy(x => x.Analog ? 1 : 0).ToList();
         const double rh = 16;
         for (var r = 0; r < rows.Count && top + r * rh < top + height; r++)
@@ -1848,7 +1848,7 @@ public static class ClassicScreenRenderer
                     2 => "I",
                     3 => Text(a["text"]),
                     4 => now.ToString("M/d/yyyy", CultureInfo.InvariantCulture),
-                    5 => TreeBuilder.Str(a["alarmClass"]) == "Errors" ? "!" : "",
+                    5 => JsonValues.Str(a["alarmClass"]) == "Errors" ? "!" : "",
                     6 => "0",
                     _ => "",
                 };
@@ -2077,7 +2077,7 @@ public static class ClassicScreenRenderer
         for (var r = 0; r < trends.Count; r++)
         {
             var tr = trends[r];
-            var tag = TreeBuilder.Str(tr["tag"]);
+            var tag = JsonValues.Str(tr["tag"]);
             var color = SB(tr["color"], Colors.Red);
             var val = TagValue(tag);
             if (TagValues != null)
@@ -2092,7 +2092,7 @@ public static class ClassicScreenRenderer
             {
                 var text = cname switch
                 {
-                    "Trend" => TreeBuilder.Str(tr["name"]) ?? "",
+                    "Trend" => JsonValues.Str(tr["name"]) ?? "",
                     "Tag connection" => tag ?? "",
                     "Value" => TagValues == null ? "" : val is double d && d != Math.Floor(d) ? d.ToString("F6", CultureInfo.InvariantCulture) : Fmt(TagNum(tag)),
                     "Date/time" => TagValues == null ? "" : DateTime.Now.ToString("M/d/yyyy h:mm:ss.fff tt", CultureInfo.InvariantCulture),
@@ -2210,9 +2210,9 @@ public static class ClassicScreenRenderer
             root.Children.Add(At(tb, x, y));
         }
         // the recipe of the view (C03b): its first data record is selected; the recipe name is gray (fixed recipe)
-        var recipe = p.Select(kv => kv.Value).OfType<JsonObject>().Where(o => TreeBuilder.Str(o["kind"]) == "HmiRecipeCoreData")
-            .Select(o => TreeBuilder.Str(o["name"])).Where(n => n != null).Select(n => ScreenRenderer.RecipeByName(n!)).FirstOrDefault(r => r != null);
-        var record = recipe != null ? TreeBuilder.Arr(recipe["records"]).FirstOrDefault() : null;
+        var recipe = p.Select(kv => kv.Value).OfType<JsonObject>().Where(o => JsonValues.Str(o["kind"]) == "HmiRecipeCoreData")
+            .Select(o => JsonValues.Str(o["name"])).Where(n => n != null).Select(n => ScreenRenderer.RecipeByName(n!)).FirstOrDefault(r => r != null);
+        var record = recipe != null ? JsonValues.Arr(recipe["records"]).FirstOrDefault() : null;
         foreach (var (label, y) in new[] { ("Recipe Name:", 14.0), ("Data Record Name:", 65.0) })
         {
             Label(label, ll, y);
@@ -2240,11 +2240,11 @@ public static class ClassicScreenRenderer
                 root.Children.Add(At(clip, x, y));
             }
             var tbw = Num(p["TextualObjectsBorderWidth"]) ?? 4;
-            Value(TreeBuilder.Str(recipe["displayName"]) is { Length: > 0 } rd ? rd : TreeBuilder.Str(recipe["name"]) ?? "", ll + tbw + 2, 14 + 17 + 3, numX - ll - 11 - 2 * tbw - 30, new SolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xA0)), true);
+            Value(JsonValues.Str(recipe["displayName"]) is { Length: > 0 } rd ? rd : JsonValues.Str(recipe["name"]) ?? "", ll + tbw + 2, 14 + 17 + 3, numX - ll - 11 - 2 * tbw - 30, new SolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xA0)), true);
             Value(Fmt(Num(recipe["number"]) ?? 0), numX + tbw + 2, 14 + 17 + 3, 73 - 2 * tbw - 4, fore, true);
             if (record != null)
             {
-                Value(TreeBuilder.Str(record["displayName"]) is { Length: > 0 } dd ? dd : TreeBuilder.Str(record["name"]) ?? "", ll + tbw + 2, 65 + 17 + 3, numX - ll - 11 - 2 * tbw - 30, fore, true);
+                Value(JsonValues.Str(record["displayName"]) is { Length: > 0 } dd ? dd : JsonValues.Str(record["name"]) ?? "", ll + tbw + 2, 65 + 17 + 3, numX - ll - 11 - 2 * tbw - 30, fore, true);
                 Value(Fmt(Num(record["number"]) ?? 0), numX + tbw + 2, 65 + 17 + 3, 73 - 2 * tbw - 4, fore, true);
             }
         }
@@ -2263,15 +2263,15 @@ public static class ClassicScreenRenderer
             var rowH = 19.0;
             var rows = new Canvas { Width = lw - 2, Height = lh, ClipToBounds = true };
             var i = 0;
-            foreach (var e in TreeBuilder.Arr(recipe["elements"]))
+            foreach (var e in JsonValues.Arr(recipe["elements"]))
             {
                 var y = i * rowH;
                 if (i % 2 == 1) rows.Children.Add(At(new Rectangle { Width = nameW + valueW, Height = rowH, Fill = new SolidColorBrush(Color.FromRgb(0xE6, 0xE6, 0xE6)) }, 0, y));
                 if (i == 0) rows.Children.Add(At(new Rectangle { Width = valueW, Height = rowH, Fill = new SolidColorBrush(Color.FromRgb(0x99, 0xB4, 0xE0)) }, nameW, y));
-                var name = TextBlockOf(p, TreeBuilder.Str(e["displayName"]) is { Length: > 0 } en ? en : TreeBuilder.Str(e["name"]) ?? "", "Font", "ForeColor");
+                var name = TextBlockOf(p, JsonValues.Str(e["displayName"]) is { Length: > 0 } en ? en : JsonValues.Str(e["name"]) ?? "", "Font", "ForeColor");
                 name.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 rows.Children.Add(At(name, 2, y + (rowH - name.DesiredSize.Height) / 2));
-                var raw = record?["values"]?[TreeBuilder.Str(e["index"]) ?? ""] is { } rv ? TreeBuilder.Str(rv) : TreeBuilder.Str(e["default"]);
+                var raw = record?["values"]?[JsonValues.Str(e["index"]) ?? ""] is { } rv ? JsonValues.Str(rv) : JsonValues.Str(e["default"]);
                 var dp = (int)(Num(e["decimalPlaces"]) ?? 0);
                 var text = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var dv)
                     ? Math.Round(dv, dp, MidpointRounding.AwayFromZero).ToString("F" + dp, CultureInfo.InvariantCulture) : raw ?? "";
@@ -2459,25 +2459,29 @@ public static class ClassicScreenRenderer
     {
         Width = w,
         Height = h,
-        Background = Brush(TreeBuilder.Str(p["BackColor"])),
+        Background = Brush(JsonValues.Str(p["BackColor"])),
         BorderBrush = Brushes.Gray,
         BorderThickness = new Thickness(0),
     };
 
-    private static FrameworkElement Placeholder(JsonObject p, string name) => new Border
+    private static FrameworkElement Placeholder(JsonObject p, string name)
     {
-        Width = Math.Max(Num(p["Width"]) ?? 60, 1),
-        Height = Math.Max(Num(p["Height"]) ?? 24, 1),
-        Background = new SolidColorBrush(Color.FromArgb(0x30, 0x4A, 0x90, 0xD9)),
-        BorderBrush = new SolidColorBrush(Color.FromRgb(0x2B, 0x5C, 0x9E)),
-        BorderThickness = new Thickness(1),
-        Child = new TextBlock { Text = name, FontSize = 11, Margin = new Thickness(3, 1, 3, 1) },
-    };
+        ScreenRenderer.NotRendered?.Add(name);
+        return new Border
+        {
+            Width = Math.Max(Num(p["Width"]) ?? 60, 1),
+            Height = Math.Max(Num(p["Height"]) ?? 24, 1),
+            Background = new SolidColorBrush(Color.FromArgb(0x30, 0x4A, 0x90, 0xD9)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x2B, 0x5C, 0x9E)),
+            BorderThickness = new Thickness(1),
+            Child = new TextBlock { Text = name, FontSize = 11, Margin = new Thickness(3, 1, 3, 1) },
+        };
+    }
 
     private static string Text(JsonNode? t) => t switch
     {
-        JsonObject o when ScreenRenderer.Language != null && o.ContainsKey(ScreenRenderer.Language) => TreeBuilder.Str(o[ScreenRenderer.Language]) ?? "",
-        JsonObject o => o.Select(kv => TreeBuilder.Str(kv.Value)).FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? "",
+        JsonObject o when ScreenRenderer.Language != null && o.ContainsKey(ScreenRenderer.Language) => JsonValues.Str(o[ScreenRenderer.Language]) ?? "",
+        JsonObject o => o.Select(kv => JsonValues.Str(kv.Value)).FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? "",
         JsonValue v => v.ToString(),
         _ => "",
     };

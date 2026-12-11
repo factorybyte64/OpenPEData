@@ -564,7 +564,7 @@ public static class AnalysisViews
         var win = new CheckBox { Content = $"Draw screens inside the screen window they are loaded into ({found})",
             IsChecked = ScreenRenderer.InScreenWindows, Margin = new Thickness(80, 2, 0, 0),
             ToolTip = "Static Screen of a screen window or ChangeScreen in an event script (WinCC Unified)." };
-        win.Click += (_, _) => ScreenRenderer.SetInScreenWindows(win.IsChecked == true);
+        win.Click += (_, _) => ScreenPreview.SetInScreenWindows(win.IsChecked == true);
         panel.Children.Add(win);
         get = () =>
         {

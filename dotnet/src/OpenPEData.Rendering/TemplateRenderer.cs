@@ -6,7 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Xml.Linq;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>Draws a screen item with the rendering template of the selected style (parser hmi style templates, SVG with
 /// hmi-bind; docs\spec\hmi-styles.md), in the resting state: no hover, not pressed, no focus. The template is expanded

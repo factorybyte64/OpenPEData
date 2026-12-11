@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Xml.Linq;
 
-namespace OpenPEData.Viewer;
+namespace OpenPEData.Rendering;
 
 /// <summary>Minimal SVG reader for the project graphics of WinCC Unified (Z1.5 R3), without external libraries: svg
 /// (viewBox), g, path, rect, circle, ellipse, line, polyline, polygon; fill, stroke, stroke-width, stroke-linecap/-join,
