@@ -25,7 +25,12 @@ public sealed record BlockMonitorOptions
 /// <param name="Number">Running number, from 1.</param>
 /// <param name="Timestamp">Local time the sample was received.</param>
 /// <param name="Text">The networks with signal flow and values (LAD, FBD, STL, SCL) or the steps and transitions (GRAPH).</param>
-public sealed record BlockMonitorSample(int Number, DateTime Timestamp, string Text);
+public sealed record BlockMonitorSample(int Number, DateTime Timestamp, string Text)
+{
+    /// <summary>The networks with the status of their elements, for a graphic view together with
+    /// <see cref="PlcConnection.ReadBlockNetworksAsync"/>. Empty for GRAPH blocks.</summary>
+    public IReadOnlyList<MonitoredNetwork> Networks { get; init; } = [];
+}
 
 public sealed partial class PlcConnection
 {
@@ -67,9 +72,37 @@ public sealed partial class PlcConnection
             string text = snapshot.Networks is { } networks
                 ? BlockMonitor.Render(networks)
                 : GraphMonitor.Render((snapshot.Steps!.ToList(), snapshot.Transitions!.ToList()), prepared.Graph!.PositionNotes());
-            yield return new BlockMonitorSample(snapshot.Number, snapshot.Time, text);
+            yield return new BlockMonitorSample(snapshot.Number, snapshot.Time, text)
+            {
+                Networks = snapshot.Networks is { } status ? [.. status.Select(ToPublic)] : [],
+            };
         }
     }
+
+    private static MonitoredNetwork ToPublic(NetworkStatus n) => new(n.Number, n.Language, n.Executed,
+        [.. n.Elements.Select(e => new NetworkElementStatus(e.Uid, e.Kind, e.Text, e.PowerIn, e.PowerOut,
+            [.. e.Operands.Select(o => new NetworkPinValue(o.Pin, o.Name, o.Value))]))]);
+
+    /// <summary>Reads the networks of a code block and the operands they use, for a graphic view of LAD and FBD.
+    /// Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>
+    /// <param name="type">"OB", "FB" or "FC".</param>
+    /// <param name="number">Block number.</param>
+    public Task<OnlineBlockNetworks> ReadBlockNetworksAsync(string type, int number, CancellationToken cancellationToken = default) =>
+        RunAsync("read the networks", async ct =>
+        {
+            var blocks = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
+            var block = Find(blocks, type, number);
+            if (_dictionaries.DictionaryCount == 0)
+                throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to read networks.", Host);
+            if (block.Type is not ("OB" or "FB" or "FC"))
+                throw new PlcConnectionException($"{block.Type}{block.Number} is not a code block.", Host);
+            var source = await BlockSource.LoadAsync(_client, block, _dictionaries, ct).ConfigureAwait(false);
+            var networks = source.Networks.Select((x, i) => new OnlineNetwork(i + 1, (string?)x.Attribute("Lang") ?? "",
+                x.ToString(System.Xml.Linq.SaveOptions.DisableFormatting))).ToList();
+            var operands = source.Operands.ToDictionary(o => o.Key, o => new NetworkOperand(o.Value.Name, o.Value.Address?.Text,
+                o.Value.Size.Bytes, o.Value.IsBool, o.Value.Constant));
+            return new OnlineBlockNetworks(ToPublic(block), networks, operands);
+        }, cancellationToken);
 
     private async Task<(S7CommPlusClient Client, PreparedMonitor Prepared)> PrepareMonitorAsync(string type, int number,
         BlockMonitorOptions options, string cacheRoot, CancellationToken ct)

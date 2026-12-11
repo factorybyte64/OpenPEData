@@ -7,7 +7,7 @@ Windows viewer (WPF, .NET 10) for TIA Portal projects and global libraries. It u
 - **Overview**: key figures, devices, integrity check, cross references
 - **Export**: project report (HTML), all lists as CSV, parser result as JSON, HMI screens as PNG
 - **Connect to CPU**: status, blocks with source and current values, PLC tags, diagnostic buffer and program status of
-  an S7-1200 or S7-1500 CPU. The viewer only reads from the CPU. Block sources and program status need a dictionary
+  an S7-1200 or S7-1500 CPU. LAD and FBD networks are drawn as diagrams, in the program status with signal flow and values. The viewer only reads from the CPU. Block sources and program status need a dictionary
   folder (**Settings › Online**); the dictionary files are not part of the viewer.
 
 ## Run

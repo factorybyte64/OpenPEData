@@ -165,6 +165,13 @@ public partial class MainWindow
             case NodeKind.OnlineBlock when node.Tag is OnlineBlock block:
                 if (block.Type == "DB")
                     yield return ("Values", () => FromCpu(async () => OnlineViews.DbValues(await plc.ReadDbValuesAsync(block.Number, stop), () => Refresh(node))));
+                if (block.Type is "OB" or "FB" or "FC" && _onlineDictionaries)
+                    yield return ("Networks", () => FromCpu(async () =>
+                    {
+                        var diagrams = new NetworkDiagrams(await plc.ReadBlockNetworksAsync(block.Type, block.Number, stop));
+                        // a block without LAD or FBD networks: its source text
+                        return diagrams.HasDiagrams ? diagrams.View : OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop));
+                    }));
                 yield return ("Source", () => _onlineDictionaries
                     ? FromCpu(async () => OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop)))
                     : OnlineViews.NeedsDictionaries("Block sources"));
@@ -229,10 +236,21 @@ public partial class MainWindow
         DockPanel.SetDock(start, Dock.Left);
         bar.Children.Add(start);
         bar.Children.Add(note);
+        var graphic = new CheckBox
+        {
+            Content = "Diagrams", IsChecked = true, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed, ToolTip = "LAD and FBD networks as diagrams; off: all networks as text",
+        };
+        DockPanel.SetDock(graphic, Dock.Right);
+        bar.Children.Insert(1, graphic);
+        var content = new ContentControl { Content = text };
         var panel = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
         panel.Children.Add(bar);
-        panel.Children.Add(text);
+        panel.Children.Add(content);
+        NetworkDiagrams? diagrams = null;
+        void ShowContent() => content.Content = diagrams is { HasDiagrams: true } && graphic.IsChecked == true ? diagrams.View : text;
+        graphic.Click += (_, _) => ShowContent();
 
         CancellationTokenSource? own = null;
         void Stop()
@@ -260,12 +278,20 @@ public partial class MainWindow
             text.Text = "";
             try
             {
+                if (diagrams == null)
+                {
+                    try { diagrams = new NetworkDiagrams(await plc.ReadBlockNetworksAsync(block.Type, block.Number, mine.Token)); }
+                    catch (PlcConnectionException) { /* text only */ }
+                    graphic.Visibility = diagrams is { HasDiagrams: true } ? Visibility.Visible : Visibility.Collapsed;
+                }
+                ShowContent();
                 var options = new BlockMonitorOptions { Progress = new Progress<string>(line => note.Text = line) };
                 var samples = 0;
                 await foreach (var sample in plc.MonitorBlockAsync(block.Type, block.Number, options, mine.Token))
                 {
                     samples++;
                     text.Text = sample.Text;
+                    if (sample.Networks.Count > 0) diagrams?.Show(sample.Networks);
                     note.Text = $"Sample {sample.Number}, {sample.Timestamp:HH:mm:ss.fff}";
                 }
                 note.Text = mine.IsCancellationRequested ? "Stopped." : samples == 0
@@ -279,11 +305,13 @@ public partial class MainWindow
             {
                 note.Text = "Not started.";
                 text.Text = "Monitoring was refused:\n\n" + ex.Message;
+                content.Content = text;
             }
             catch (Exception ex)
             {
                 note.Text = "Error.";
                 text.Text = ex.Message;
+                content.Content = text;
             }
             finally
             {

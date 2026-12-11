@@ -616,7 +616,7 @@ public partial class MainWindow : Window
         NodeKind.Verify => ["Properties"],
         NodeKind.CrossRefs => ["Usages"],
         NodeKind.ProgramInfo => ["Resources"],
-        NodeKind.OnlineBlock => ["Values", "Source"],
+        NodeKind.OnlineBlock => ["Values", "Networks", "Source"],
         _ => [],
     };
 

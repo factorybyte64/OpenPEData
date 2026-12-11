@@ -93,7 +93,7 @@ await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellatio
 - A connection only reads. `WriteValuesAsync` needs `OnlineOptions.AllowWrite`, `SetOperatingStateAsync` needs
   `OnlineOptions.AllowStateChange`; otherwise they throw `PlcOperationNotAllowedException`. Writing to a fail-safe CPU
   is refused unless it is a simulation.
-- `ReadBlockSourceAsync` and `MonitorBlockAsync` need dictionary files (`OnlineOptions.DictionaryPath`).
+- `ReadBlockSourceAsync`, `ReadBlockNetworksAsync` and `MonitorBlockAsync` need dictionary files (`OnlineOptions.DictionaryPath`).
   `MonitorBlockAsync` is refused unless CPU type, firmware and block are among those it was verified with.
 - Only the types in the namespace `OpenPEData.Online` are public.
 

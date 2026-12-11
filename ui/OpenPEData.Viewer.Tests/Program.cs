@@ -464,6 +464,50 @@ public static class Program
         Eq(null, settings.OnlineDictionaryFolder, "online: no dictionary folder by default");
     }
 
+    /// <summary>LAD and FBD networks read from a CPU are drawn as diagrams, with and without a sample of the program
+    /// status; other networks are not.</summary>
+    static void OnlineDiagrams()
+    {
+        const string ns = "http://www.siemens.com/automation/2015/FunctionLadderDiagram";
+        string lad = $"<Network Lang=\"LAD_CLASSIC\"><FlgNet xmlns=\"{ns}\" Lang=\"LAD_CLASSIC\"><Parts>" +
+            "<Part UId=\"21\" Gate=\"Contact\" /><Part UId=\"23\" Gate=\"Contact\"><Negated PinName=\"operand\" /></Part><Part UId=\"25\" Gate=\"Coil\" />" +
+            "<ORef UId=\"22\" RefId=\"2\" /><ORef UId=\"24\" RefId=\"3\" /><ORef UId=\"26\" RefId=\"4\" /></Parts><Wires>" +
+            "<Wire UId=\"27\"><Powerrail /><PCon UId=\"21\" PinName=\"in\" /></Wire>" +
+            "<Wire UId=\"28\"><OCon UId=\"22\" /><PCon UId=\"21\" PinName=\"operand\" /></Wire>" +
+            "<Wire UId=\"29\"><PCon UId=\"21\" PinName=\"out\" /><PCon UId=\"23\" PinName=\"in\" /></Wire>" +
+            "<Wire UId=\"30\"><OCon UId=\"24\" /><PCon UId=\"23\" PinName=\"operand\" /></Wire>" +
+            "<Wire UId=\"31\"><PCon UId=\"23\" PinName=\"out\" /><PCon UId=\"25\" PinName=\"in\" /></Wire>" +
+            "<Wire UId=\"32\"><OCon UId=\"26\" /><PCon UId=\"25\" PinName=\"operand\" /></Wire></Wires></FlgNet></Network>";
+        var operands = new Dictionary<string, OpenPEData.Online.NetworkOperand>
+        {
+            ["2"] = new("\"Data\".a", null, 1, true, null), ["3"] = new("%M10.3", "%M10.3", 1, true, null), ["4"] = new("\"Data\".q", null, 1, true, null),
+        };
+        var block = new OpenPEData.Online.OnlineBlock("FC", 2, "Logic", null);
+        var networks = new OpenPEData.Online.OnlineBlockNetworks(block,
+            [new(1, "LAD_CLASSIC", lad), new(2, "SCL", "<Network Lang=\"SCL\" />"), new(3, "LAD_CLASSIC", "<Network")], operands);
+        var diagrams = new NetworkDiagrams(networks);
+        Eq(true, diagrams.HasDiagrams, "online diagrams: a LAD network is drawn");
+        var list = (StackPanel)diagrams.View.Content;
+        Eq(6, list.Children.Count, "online diagrams: a header and a body per network");
+        Eq(true, list.Children[1] is LadDiagram, "online diagrams: LAD diagram");
+        Eq(true, list.Children[3] is TextBlock && list.Children[5] is TextBlock, "online diagrams: other networks as a note");
+        var status = new List<OpenPEData.Online.MonitoredNetwork>
+        {
+            new(1, "LAD_CLASSIC", true,
+            [
+                new("21", "Contact", "", true, true, [new("operand", "\"Data\".a", "TRUE")]),
+                new("23", "Contact", "", true, false, [new("operand", "%M10.3", "TRUE")]),
+                new("25", "Coil", "", false, false, [new("operand", "\"Data\".q", "FALSE")]),
+            ]),
+        };
+        diagrams.Show(status);
+        var drawn = ((StackPanel)diagrams.View.Content).Children[1] as LadDiagram;
+        Eq(true, drawn != null, "online diagrams: LAD diagram with status");
+        drawn!.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Eq(true, drawn.DesiredSize is { Width: > 100, Height: > 40 }, "online diagrams: size of the diagram");
+        Eq(false, new NetworkDiagrams(new(block, [new(1, "SCL", "<Network Lang=\"SCL\" />")], operands)).HasDiagrams, "online diagrams: SCL only");
+    }
+
     [STAThread]
     public static int Main()
     {
@@ -487,6 +531,7 @@ public static class Program
         AnalysisLists();
         ProjectRendererApi();
         OnlineNodes();
+        OnlineDiagrams();
         Console.WriteLine($"OpenPEData viewer tests: {_checks - Failures.Count}/{_checks} checks passed");
         foreach (var f in Failures) Console.WriteLine("  FAIL " + f);
         return Failures.Count == 0 ? 0 : 1;
