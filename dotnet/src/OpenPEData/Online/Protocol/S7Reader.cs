@@ -69,36 +69,26 @@ internal sealed class S7Reader
         return v;
     }
 
-    /// <summary>Signed VLQ (zig-zag-less, sign extended from the first group's 0x40 bit), 32-bit.</summary>
-    public int ReadVlqI32()
-    {
-        int val = 0;
-        for (int counter = 1; counter <= 5; counter++)
-        {
-            byte octet = _data[Pos++];
-            if (counter == 1 && (octet & 0x40) != 0) { octet &= 0xBF; val = -64; }
-            else val <<= 7;
-            int cont = octet & 0x80;
-            val += octet & 0x7F;
-            if (cont == 0) break;
-        }
-        return val;
-    }
+    /// <summary>Signed VLQ, 32-bit.</summary>
+    public int ReadVlqI32() => unchecked((int)ReadSignedVlq(5));
 
     /// <summary>Signed VLQ, 64-bit.</summary>
-    public long ReadVlqI64()
+    public long ReadVlqI64() => ReadSignedVlq(9);
+
+    /// <summary>Most significant group first; bit 7 of a byte announces another byte, bit 6 of the first byte is the
+    /// sign. A ninth byte carries a full 8 bits.</summary>
+    private long ReadSignedVlq(int maxBytes)
     {
-        long val = 0;
-        for (int counter = 1; counter <= 9; counter++)
+        byte first = _data[Pos++];
+        long value = (first & 0x40) != 0 ? (first & 0x3F) - 64 : first & 0x3F;
+        bool more = (first & 0x80) != 0;
+        for (int n = 2; more && n <= maxBytes; n++)
         {
-            byte octet = _data[Pos++];
-            if (counter == 9) { val = (val << 8) | octet; break; } // 9th byte: full 8 bits
-            if (counter == 1 && (octet & 0x40) != 0) { octet &= 0xBF; val = -64; }
-            else val <<= 7;
-            int cont = octet & 0x80;
-            val += octet & 0x7F;
-            if (cont == 0) break;
+            byte next = _data[Pos++];
+            if (n == 9) return (value << 8) | next;
+            value = (value << 7) | (long)(next & 0x7F);
+            more = (next & 0x80) != 0;
         }
-        return val;
+        return value;
     }
 }

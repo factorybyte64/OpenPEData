@@ -158,6 +158,39 @@ internal sealed partial class S7CommPlusClient : IDisposable
         return (returnValue, PValue.Deserialize(r));
     }
 
+    /// <summary>True when the firmware named in the session identity ("1;6ES7 511-1AK02-0AB0;V2.9") takes the
+    /// password with the legacy legitimation: S7-1500 before V3.1, S7-1200 before V4.7.</summary>
+    internal static bool UsesLegacyLegitimation(string? identity)
+    {
+        var fields = (identity ?? "").Split(';');
+        if (fields.Length < 3) return false;
+        string order = fields[1].Replace(" ", "");
+        string version = fields[^1].Trim();
+        if (version.Length < 2 || version[0] is not ('V' or 'S')) return false;
+        var numbers = version[1..].Split('.');
+        var style = System.Globalization.NumberStyles.None;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        if (numbers.Length != 2 || !int.TryParse(numbers[0], style, culture, out int major)
+            || !int.TryParse(numbers[1], style, culture, out int minor)) return false;
+        var firmware = (major, minor);
+        return FamilyDigit(order) switch
+        {
+            '5' => firmware.CompareTo((3, 1)) < 0,
+            '2' => !order.Contains("50-0XB0", StringComparison.Ordinal) && firmware.CompareTo((4, 7)) < 0,
+            '6' => true,
+            _ => false,
+        };
+    }
+
+    /// <summary>First digit of the type in an order number: "6ES7512-1DM03-0AB0" gives 5, the simulator's
+    /// "6ES7SIM-01500-APLC" gives 5 as well.</summary>
+    private static char FamilyDigit(string order)
+    {
+        if (order.Length > 4 && char.IsAsciiDigit(order[4])) return order[4];
+        int sim = order.IndexOf("SIM-01", StringComparison.Ordinal);
+        return sim >= 0 && sim + 6 < order.Length ? order[sim + 6] : '\0';
+    }
+
     /// <summary>The PAOM string of the server session version (e.g. "1;6ES7 511-1AK02-0AB0 ;V2.9"), if present.</summary>
     public string? SessionPaomString =>
         ServerSessionVersion?.Members is { } m && m.TryGetValue(319, out var v) ? v.Scalar as string : null;
@@ -173,18 +206,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         var (_, before) = await GetVarSubStreamedAsync(SessionId, (ushort)S7Ids.EffectiveProtectionLevel, ct).ConfigureAwait(false);
         _protectionBeforeLegitimation = before.Scalar is uint b ? b : 4;
-        bool legacy = false;
-        string paom = SessionPaomString ?? "";
-        var m = System.Text.RegularExpressions.Regex.Match(paom, @"^[^;]*;[^;]*[17]\s?(\d{3}).*;[VS](\d{1,2})\.(\d+)$");
-        if (m.Success)
-        {
-            string dev = m.Groups[1].Value;
-            int fw = int.Parse(m.Groups[2].Value) * 100 + int.Parse(m.Groups[3].Value);
-            if (dev.StartsWith('5')) legacy = fw < 301;
-            else if (paom.Contains("50-0XB0") && dev.StartsWith('2')) legacy = false;
-            else if (dev.StartsWith('2')) legacy = fw < 407;
-            else if (dev.StartsWith('6')) legacy = true;
-        }
+        bool legacy = UsesLegacyLegitimation(SessionPaomString);
         string mode;
         if (legacy && username.Length == 0) { await LegitimateAsync(password, ct).ConfigureAwait(false); mode = "legacy"; }
         else { await LegitimateNewAsync(password, username, ct).ConfigureAwait(false); mode = "new"; }
@@ -242,15 +264,9 @@ internal sealed partial class S7CommPlusClient : IDisposable
         byte[] iv = challenge.AsSpan(0, 16).ToArray();
         byte[] payload = BuildLegitimationPayload(password, username);
 
-        byte[] cipher;
-        using (var aes = System.Security.Cryptography.Aes.Create())
-        {
-            aes.Key = key; aes.IV = iv;
-            aes.Mode = System.Security.Cryptography.CipherMode.CBC;
-            aes.Padding = System.Security.Cryptography.PaddingMode.PKCS7;
-            using var enc = aes.CreateEncryptor();
-            cipher = enc.TransformFinalBlock(payload, 0, payload.Length);
-        }
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = key;
+        byte[] cipher = aes.EncryptCbc(payload, iv, System.Security.Cryptography.PaddingMode.PKCS7);
 
         ulong rv = await SetVariableBlobAsync(SessionId, (ushort)S7Ids.Legitimate, cipher, ct).ConfigureAwait(false);
         if (unchecked((short)rv) < 0)

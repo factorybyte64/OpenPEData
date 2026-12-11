@@ -42,6 +42,28 @@ public static class OnlineLegacyTests
 
     static byte[] Seq(int n, int start) => [.. Enumerable.Range(0, n).Select(i => (byte)(start + i))];
 
+    /// <summary>Which firmware takes the password with the legacy legitimation.</summary>
+    [Test]
+    public static void LegitimationByFirmware()
+    {
+        var c = new Check("legitimation by firmware");
+        bool Legacy(string identity) => OpenPEData.Online.S7CommPlusClient.UsesLegacyLegitimation(identity);
+        c.True(Legacy("1;6ES7 511-1AK02-0AB0;V2.5"), "S7-1500 V2.5");
+        c.True(Legacy("1;6ES7 511-1AK02-0AB0;V2.9"), "S7-1500 V2.9");
+        c.True(Legacy("1;6ES7 511-1AK02-0AB0;V3.0"), "S7-1500 V3.0");
+        c.True(!Legacy("1;6ES7 512-1DM03-0AB0;V3.1"), "S7-1500 V3.1");
+        c.True(!Legacy("1;6ES7 512-1DM03-0AB0;V4.1"), "S7-1500 V4.1");
+        c.True(Legacy("1;6AG1 512-1DK01-2AB0;V2.8"), "other order number prefix");
+        c.True(Legacy("1;6ES7 211-1AE40-0XB0 ;V4.6"), "S7-1200 V4.6");
+        c.True(!Legacy("1;6ES7 211-1AE40-0XB0 ;V4.7"), "S7-1200 V4.7");
+        c.True(!Legacy("1;6ES7 212-1AG50-0XB0;V1.0"), "S7-1200 of the newer series");
+        c.True(Legacy("1;6ES7 SIM-01500-APLC;S2.9"), "simulated S7-1500 V2.9");
+        c.True(!Legacy("1;6ES7 SIM-01500-APLC;S4.1"), "simulated S7-1500 V4.1");
+        c.True(!Legacy(""), "no identity");
+        c.True(!Legacy("1;6ES7 511-1AK02-0AB0;x"), "no version");
+        c.Done();
+    }
+
     [Test]
     public static void FragmentReassembly()
     {

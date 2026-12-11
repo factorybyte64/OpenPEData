@@ -172,24 +172,19 @@ internal static class DbReader
             else if (oi.IsMDim)
             {
                 int dims = oi.Dimensions;
-                var xx = new int[6];
+                var index = new int[dims];      // index[0] counts the innermost dimension
+                // Bool rows of the innermost dimension start on a byte boundary.
+                int rowGap = vte.Softdatatype is 1 or BBool && oi.MdimCount[0] % 8 != 0 ? 8 - (int)(oi.MdimCount[0] % 8) : 0;
                 int elemId = 0;
-                for (int n = 1; n <= oi.ArrayElementCount; n++)
+                for (uint n = 0; n < oi.ArrayElementCount; n++)
                 {
-                    var sb = new StringBuilder("[");
-                    for (int j = dims - 1; j >= 0; j--)
-                    {
-                        sb.Append(xx[j] + oi.MdimLower[j]);
-                        sb.Append(j > 0 ? "," : "]");
-                    }
-                    AddElement(sub, vte, sb.ToString(), elemId, types, problems);
-                    xx[0]++;
-                    // Bool rows of the innermost dimension start on a byte boundary.
-                    if (vte.Softdatatype is 1 or BBool && xx[0] >= oi.MdimCount[0] && oi.MdimCount[0] % 8 != 0)
-                        elemId += 8 - (int)(xx[0] % 8);
-                    for (int dim = 0; dim < 5; dim++)
-                        if (xx[dim] >= oi.MdimCount[dim]) { xx[dim] = 0; xx[dim + 1]++; }
-                    elemId++;
+                    var bounds = new string[dims];
+                    for (int d = 0; d < dims; d++)
+                        bounds[dims - 1 - d] = (index[d] + oi.MdimLower[d]).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    AddElement(sub, vte, "[" + string.Join(",", bounds) + "]", elemId++, types, problems);
+                    int carried = 0;
+                    while (carried < dims && ++index[carried] >= oi.MdimCount[carried]) index[carried++] = 0;
+                    if (carried > 0) elemId += rowGap;
                 }
             }
             else if (IsStructLike(vte))

@@ -29,21 +29,6 @@ internal sealed class S7Writer
         for (int j = i + 1; j <= 4; j++) { _ms.WriteByte(tmp[j]); count++; }
     }
 
-    /// <summary>Signed VLQ, 32-bit (matches the reference encodeInt32Vlq).</summary>
-    public void WriteVlqI32(int value)
-    {
-        Span<byte> b = stackalloc byte[5];
-        long absV = value == int.MinValue ? 2147483648L : Math.Abs((long)value);
-        b[0] = (byte)(value & 0x7F);
-        int length = 1;
-        for (int i = 1; i < 5; i++)
-        {
-            if (absV >= 0x40) { length++; absV >>= 7; value >>= 7; b[i] = (byte)((value & 0x7F) + 0x80); }
-            else break;
-        }
-        for (int i = length - 1; i >= 0; i--) _ms.WriteByte(b[i]);
-    }
-
     /// <summary>Unsigned VLQ, 64-bit: at most 9 bytes, the last of nine carries a full 8 bits.</summary>
     public void WriteVlqU64(ulong value)
     {
@@ -64,23 +49,27 @@ internal sealed class S7Writer
         for (int j = i + 1; j <= 8; j++) _ms.WriteByte(tmp[j]);
     }
 
-    /// <summary>Signed VLQ, 64-bit (matches the reference EncodeInt64Vlq).</summary>
-    public void WriteVlqI64(long value)
+    /// <summary>Signed VLQ, 32-bit: at most 5 bytes.</summary>
+    public void WriteVlqI32(int value) => WriteSignedVlq(value, 5);
+
+    /// <summary>Signed VLQ, 64-bit: at most 9 bytes, the last of nine carries a full 8 bits.</summary>
+    public void WriteVlqI64(long value) => WriteSignedVlq(value, 9);
+
+    /// <summary>Most significant group first; bit 7 of a byte announces another byte, bit 6 of the first byte is the
+    /// sign. The length follows the magnitude: n bytes hold a magnitude below 2^(7n-1).</summary>
+    private void WriteSignedVlq(long value, int maxBytes)
     {
-        Span<byte> b = stackalloc byte[9];
-        ulong absV = value == long.MinValue ? 9223372036854775808UL : (ulong)Math.Abs(value);
-        bool special = absV > 0x007FFFFFFFFFFFFFUL;
-        b[0] = special ? (byte)(value & 0xFF) : (byte)(value & 0x7F);
-        int length = 1;
-        for (int i = 1; i < 9; i++)
+        ulong magnitude = value < 0 ? (ulong)(-(value + 1)) + 1 : (ulong)value;
+        int n = 1;
+        while (n < maxBytes && magnitude >> (7 * n - 1) != 0) n++;
+        if (n == 9)
         {
-            if (absV < 0x40) break;
-            length++;
-            if (i == 1 && special) { absV >>= 8; value >>= 8; }
-            else { absV >>= 7; value >>= 7; }
-            b[i] = (byte)((value & 0x7F) + 0x80);
+            for (int group = 7; group >= 0; group--) _ms.WriteByte((byte)((value >> (8 + 7 * group)) & 0x7F | 0x80));
+            _ms.WriteByte((byte)value);
+            return;
         }
-        for (int i = length - 1; i >= 0; i--) _ms.WriteByte(b[i]);
+        for (int group = n - 1; group > 0; group--) _ms.WriteByte((byte)((value >> (7 * group)) & 0x7F | 0x80));
+        _ms.WriteByte((byte)(value & 0x7F));
     }
 
     public byte[] ToArray() => _ms.ToArray();

@@ -17,7 +17,8 @@ public static class OnlineCodecTests
         c.Eq(9, r.Pos, "9-byte VLQ length");
         c.True(v == 13742989349005999553UL, "9-byte VLQ value");
 
-        foreach (var x in new[] { 0L, -1L, 63L, -64L, 1234567890123456789L, long.MaxValue, long.MinValue })
+        foreach (var x in new[] { 0L, -1L, 63L, -64L, 64L, -65L, 8191L, -8192L, (1L << 55) - 1, 1L << 55, -(1L << 55), (1L << 56) - 1,
+                     -(1L << 56), 1234567890123456789L, long.MaxValue, long.MinValue })
         {
             var w = new S7Writer();
             w.WriteVlqI64(x);
@@ -25,6 +26,21 @@ public static class OnlineCodecTests
             c.True(rr.ReadVlqI64() == x, "signed VLQ " + x);
             c.Eq(w.Length, rr.Pos, "signed VLQ length " + x);
         }
+        foreach (var x in new[] { 0, -1, 63, -64, 64, -65, 1 << 27, -(1 << 27), int.MaxValue, int.MinValue })
+        {
+            var w = new S7Writer();
+            w.WriteVlqI32(x);
+            var rr = new S7Reader(w.ToArray());
+            c.True(rr.ReadVlqI32() == x, "signed VLQ 32 " + x);
+            c.Eq(w.Length, rr.Pos, "signed VLQ 32 length " + x);
+        }
+        string Signed(long x) { var w = new S7Writer(); w.WriteVlqI64(x); return Convert.ToHexString(w.ToArray()); }
+        c.Eq("7F", Signed(-1), "signed VLQ of -1");
+        c.Eq("8040", Signed(64), "signed VLQ of 64");
+        c.Eq("FF3F", Signed(-65), "signed VLQ of -65");
+        c.Eq(8, Signed((1L << 55) - 1).Length / 2, "signed VLQ: 8 bytes below 2^55");
+        c.Eq(9, Signed(1L << 55).Length / 2, "signed VLQ: 9 bytes from 2^55");
+        c.True(new S7Reader(H.Bytes("40")).ReadVlqI64() == -64, "signed VLQ: shortest form of -64");
         foreach (var x in new[] { 0UL, 127UL, 128UL, 0x00FFFFFFFFFFFFFFUL, 0x0100000000000000UL, ulong.MaxValue })
         {
             var w = new S7Writer();
