@@ -425,6 +425,90 @@ public static class Program
         }
     }
 
+    /// <summary>The "Online" part of the tree and the rows of its lists, built from results as a CPU delivers them
+    /// (no connection).</summary>
+    static void OnlineNodes()
+    {
+        var blocks = new List<OpenPEData.Online.OnlineBlock>
+        {
+            new("OB", 1, "Main", null), new("FB", 1, "FB_Motor", "Motor control"), new("DB", 1, "DB_Data", null),
+        };
+        var online = MainWindow.BuildOnlineNode("192.168.0.1", blocks);
+        Eq("Online", online.Name, "online: root name");
+        Eq("192.168.0.1", online.Suffix, "online: address after the name");
+        Eq("Status|Program blocks|PLC tags|Diagnostic buffer", string.Join("|", online.Children.Select(c => c.Name)), "online: children");
+        var folder = online.Children[1];
+        Eq("3", folder.Suffix, "online: block count");
+        Eq("Main OB1|FB_Motor FB1|DB_Data DB1", string.Join("|", folder.Children.Select(c => c.Name + " " + c.Suffix)), "online: blocks");
+        Eq(true, folder.Children.All(c => c.Kind == NodeKind.OnlineBlock && c.Tag is OpenPEData.Online.OnlineBlock), "online: block nodes");
+        Eq(true, online.Children.Concat(folder.Children).Append(online).All(c => MainWindow.IsOnline(c.Kind)), "online: kinds");
+        Eq(false, MainWindow.IsOnline(NodeKind.Block), "online: a project block is not an online node");
+        Eq(true, online.ApplyFilter("motor") && folder.Children[1].IsVisible && !folder.Children[0].IsVisible, "online: search filter");
+
+        var rows = OnlineViews.BlockRows(blocks);
+        Eq("FB|1|FB_Motor|Motor control", string.Join("|", rows[1].Values), "online: block row");
+        var status = new OpenPEData.Online.PlcStatus("RUN", "6ES7 512-1DM03-0AB0", "S C-A1B2C3D40000", "V4.1.0", 3, 1,
+            TimeSpan.FromMilliseconds(1.1), TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(2));
+        var s = OnlineViews.StatusRows(status, "192.168.0.1", true).ToDictionary(r => r.Label, r => r.Value);
+        Eq("RUN", s["Operating state"], "online: operating state");
+        Eq("1.1 ms (shortest 1.0 ms, longest 2.0 ms)", s["Cycle time"], "online: cycle time");
+        Eq("encrypted (TLS)", s["Connection"], "online: connection");
+        Eq("read-only", s["Access"], "online: access");
+        Eq("", OnlineViews.StatusRows(status with { LastCycle = null }, "h", false).First(r => r.Label == "Cycle time").Value, "online: no cycle time");
+        var tags = OnlineViews.VariableRows([new("Tag_1", "Bool", "%I0.0", "FALSE")]);
+        Eq("Tag_1|Bool|%I0.0|FALSE", string.Join("|", tags[0].Values), "online: tag row");
+        var diag = OnlineViews.DiagnosticRows([new(1, new DateTime(2026, 1, 2, 3, 4, 5, 678, DateTimeKind.Utc), 0x400E, true, "Info", "CPU info:\n  WARM RESTART", [])]);
+        Eq("1|2026-01-02 03:04:05.678|16#400E|incoming|Info|CPU info: WARM RESTART", string.Join("|", diag[0].Values), "online: diagnostic row");
+        var settings = new ViewerSettings();
+        Eq(30, settings.OnlineTimeoutSeconds, "online: default time limit");
+        Eq(null, settings.OnlineDictionaryFolder, "online: no dictionary folder by default");
+    }
+
+    /// <summary>LAD and FBD networks read from a CPU are drawn as diagrams, with and without a sample of the program
+    /// status; other networks are not.</summary>
+    static void OnlineDiagrams()
+    {
+        const string ns = "http://www.siemens.com/automation/2015/FunctionLadderDiagram";
+        string lad = $"<Network Lang=\"LAD_CLASSIC\"><FlgNet xmlns=\"{ns}\" Lang=\"LAD_CLASSIC\"><Parts>" +
+            "<Part UId=\"21\" Gate=\"Contact\" /><Part UId=\"23\" Gate=\"Contact\"><Negated PinName=\"operand\" /></Part><Part UId=\"25\" Gate=\"Coil\" />" +
+            "<ORef UId=\"22\" RefId=\"2\" /><ORef UId=\"24\" RefId=\"3\" /><ORef UId=\"26\" RefId=\"4\" /></Parts><Wires>" +
+            "<Wire UId=\"27\"><Powerrail /><PCon UId=\"21\" PinName=\"in\" /></Wire>" +
+            "<Wire UId=\"28\"><OCon UId=\"22\" /><PCon UId=\"21\" PinName=\"operand\" /></Wire>" +
+            "<Wire UId=\"29\"><PCon UId=\"21\" PinName=\"out\" /><PCon UId=\"23\" PinName=\"in\" /></Wire>" +
+            "<Wire UId=\"30\"><OCon UId=\"24\" /><PCon UId=\"23\" PinName=\"operand\" /></Wire>" +
+            "<Wire UId=\"31\"><PCon UId=\"23\" PinName=\"out\" /><PCon UId=\"25\" PinName=\"in\" /></Wire>" +
+            "<Wire UId=\"32\"><OCon UId=\"26\" /><PCon UId=\"25\" PinName=\"operand\" /></Wire></Wires></FlgNet></Network>";
+        var operands = new Dictionary<string, OpenPEData.Online.NetworkOperand>
+        {
+            ["2"] = new("\"Data\".a", null, 1, true, null), ["3"] = new("%M10.3", "%M10.3", 1, true, null), ["4"] = new("\"Data\".q", null, 1, true, null),
+        };
+        var block = new OpenPEData.Online.OnlineBlock("FC", 2, "Logic", null);
+        var networks = new OpenPEData.Online.OnlineBlockNetworks(block,
+            [new(1, "LAD_CLASSIC", lad) { Title = "Start", Comment = "Latch" }, new(2, "SCL", "<Network Lang=\"SCL\" />"), new(3, "LAD_CLASSIC", "<Network")], operands);
+        var diagrams = new NetworkDiagrams(networks);
+        Eq(true, diagrams.HasDiagrams, "online diagrams: a LAD network is drawn");
+        var list = (StackPanel)diagrams.View.Content;
+        Eq(6, list.Children.Count, "online diagrams: a header and a body per network");
+        Eq(true, list.Children[1] is LadDiagram, "online diagrams: LAD diagram");
+        Eq(true, list.Children[0] is StackPanel { Children.Count: 2 }, "online diagrams: title band and comment");
+        Eq(true, list.Children[3] is TextBlock && list.Children[5] is TextBlock, "online diagrams: other networks as a note");
+        var status = new List<OpenPEData.Online.MonitoredNetwork>
+        {
+            new(1, "LAD_CLASSIC", true,
+            [
+                new("21", "Contact", "", true, true, [new("operand", "\"Data\".a", "TRUE")]),
+                new("23", "Contact", "", true, false, [new("operand", "%M10.3", "TRUE")]),
+                new("25", "Coil", "", false, false, [new("operand", "\"Data\".q", "FALSE")]),
+            ]),
+        };
+        diagrams.Show(status);
+        var drawn = ((StackPanel)diagrams.View.Content).Children[1] as LadDiagram;
+        Eq(true, drawn != null, "online diagrams: LAD diagram with status");
+        drawn!.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Eq(true, drawn.DesiredSize is { Width: > 100, Height: > 40 }, "online diagrams: size of the diagram");
+        Eq(false, new NetworkDiagrams(new(block, [new(1, "SCL", "<Network Lang=\"SCL\" />")], operands)).HasDiagrams, "online diagrams: SCL only");
+    }
+
     [STAThread]
     public static int Main()
     {
@@ -447,6 +531,8 @@ public static class Program
         ClassicRenderCompare();
         AnalysisLists();
         ProjectRendererApi();
+        OnlineNodes();
+        OnlineDiagrams();
         Console.WriteLine($"OpenPEData viewer tests: {_checks - Failures.Count}/{_checks} checks passed");
         foreach (var f in Failures) Console.WriteLine("  FAIL " + f);
         return Failures.Count == 0 ? 0 : 1;

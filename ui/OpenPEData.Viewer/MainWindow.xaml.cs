@@ -86,6 +86,8 @@ public partial class MainWindow : Window
             var screenWindows = Opt("--screen-windows");  // file.txt: which screen is shown in which screen window
             var compare = Opt("--compare");
             var settingsPng = Opt("--settings-snapshot");  // file.png or file.png:Page (documentation of the settings dialog)
+            var connect = Opt("--connect");            // address of a CPU to connect to at start (no password)
+            _dictionaryOverride = Opt("--dict");     // dictionary folder for this run instead of the one in the settings
             ScreenRenderer.Language = Opt("--lang");
             ScreenRenderer.RuntimeVisibility = args.Remove("--runtime-visibility") || ViewerSettings.Current.RuntimeVisibility;
             ScreenRenderer.InScreenWindows = ViewerSettings.Current.ScreensInWindows;
@@ -97,6 +99,7 @@ public partial class MainWindow : Window
             if (args.Count > 0) await LoadAsync(args[0]);
             else if (ViewerSettings.Current is { ReopenLastProject: true, LastProject: { } last } && (File.Exists(last) || Directory.Exists(last)))
                 await LoadAsync(last);
+            if (connect != null) await ConnectAsync(connect, null);
             // --xref, --proginfo, --verify: run at once; without --select the node is selected
             async Task RunOption(TreeNode? node, Func<Task> run)
             {
@@ -160,6 +163,7 @@ public partial class MainWindow : Window
             {
                 await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 await Task.Delay(400);
+                await OnlineIdleAsync();
                 Snapshot.Save(this, snapshot);
                 Close();
             }
@@ -323,6 +327,7 @@ public partial class MainWindow : Window
             if (TreeBuilder.PlantObjectsNode(res.Json) is { } plant) _top.Add(plant);
             foreach (var v in AnalysisViews.ViewNodes(_analysis)) _top.Add(v);
             _top.Add(AnalysisViews.ExportNode());
+            if (_onlineNode != null) _top.Add(_onlineNode);
             if (!Environment.GetCommandLineArgs().Any(a => a is "--dump" or "--snapshot" or "--screen-png"))
             {
                 var settings = ViewerSettings.Current.Clone();
@@ -611,6 +616,7 @@ public partial class MainWindow : Window
         NodeKind.Verify => ["Properties"],
         NodeKind.CrossRefs => ["Usages"],
         NodeKind.ProgramInfo => ["Resources"],
+        NodeKind.OnlineBlock => ["Values", "Networks", "Source"],
         _ => [],
     };
 
@@ -658,7 +664,10 @@ public partial class MainWindow : Window
         wanted.AddRange(DefaultTabs(node.Kind));
         DetailTabs.Items.Clear();
         TabItem? select = null;
-        if (node.Kind == NodeKind.ProgramInfo) ShowProgInfo(node);
+        if (IsOnline(node.Kind))
+            foreach (var (header, create) in OnlineTabs(node))
+                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
+        else if (node.Kind == NodeKind.ProgramInfo) ShowProgInfo(node);
         else if (AnalysisViews.IsView(node.Kind))
         {
             foreach (var (header, create) in AnalysisViews.Tabs(node, _analysis))
