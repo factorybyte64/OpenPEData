@@ -30,6 +30,7 @@ public partial class SettingsWindow : Window
             ("", "General", PageGeneral),
             ("", "Display", PageDisplay),
             ("", "Export", PageExport),
+            ("\uE839", "Online", PageOnline),
             ("", "Updates", PageUpdates),
             ("", "About", PageAbout),
         ];
@@ -52,6 +53,8 @@ public partial class SettingsWindow : Window
         SeparatorBox.SelectedItem = SeparatorBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _settings.CsvSeparator)
                                     ?? SeparatorBox.Items[0];
         BomBox.IsChecked = _settings.CsvByteOrderMark;
+        DictionaryBox.Text = _settings.OnlineDictionaryFolder ?? "";
+        OnlineTimeoutBox.Text = _settings.OnlineTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         AutoCheckBox.IsChecked = _updates.AutoCheck;
         PrereleaseBox.IsChecked = _updates.IncludePrereleases;
@@ -83,11 +86,20 @@ public partial class SettingsWindow : Window
         _settings.SoftwareRendering = SoftwareRenderBox.IsChecked == true;
         _settings.CsvSeparator = (SeparatorBox.SelectedItem as ComboBoxItem)?.Tag as string ?? ";";
         _settings.CsvByteOrderMark = BomBox.IsChecked == true;
+        _settings.OnlineDictionaryFolder = string.IsNullOrWhiteSpace(DictionaryBox.Text) ? null : DictionaryBox.Text.Trim();
+        if (int.TryParse(OnlineTimeoutBox.Text.Trim(), out var seconds) && seconds is >= 1 and <= 600) _settings.OnlineTimeoutSeconds = seconds;
         _settings.Save();
 
         _updates.AutoCheck = AutoCheckBox.IsChecked == true;
         _updates.IncludePrereleases = PrereleaseBox.IsChecked == true;
         _updates.Save();
+    }
+
+    private void OnBrowseDictionaries(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Dictionary folder" };
+        if (System.IO.Directory.Exists(DictionaryBox.Text)) dialog.InitialDirectory = DictionaryBox.Text;
+        if (dialog.ShowDialog(this) == true) DictionaryBox.Text = dialog.FolderName;
     }
 
     private void OnOk(object sender, RoutedEventArgs e)

@@ -134,6 +134,27 @@
                     </Border>
                 </StackPanel>
 
+                <!-- Online -->
+                <StackPanel x:Name="PageOnline" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Online"/>
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Connection to a CPU (&quot;Connect to CPU&quot;). The viewer only reads from the CPU."/>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock Text="Dictionary folder" VerticalAlignment="Center" Width="140"/>
+                                <Button DockPanel.Dock="Right" Padding="10,3" Margin="6,0,0,0" Click="OnBrowseDictionaries">Browse…</Button>
+                                <TextBox x:Name="DictionaryBox" Padding="4,3" VerticalContentAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}" Text="Folder with the dictionary files (&lt;id&gt;.bin). Needed for block sources and program status; they are not part of the viewer."/>
+                            <DockPanel Margin="0,12,0,0">
+                                <TextBlock Text="Time limit" VerticalAlignment="Center" Width="140"/>
+                                <TextBox x:Name="OnlineTimeoutBox" Width="60" Padding="4,3" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
+                                <TextBlock Text="seconds per request" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{StaticResource Muted}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
                 <!-- Updates -->
                 <StackPanel x:Name="PageUpdates" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="Updates"/>

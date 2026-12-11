@@ -107,11 +107,11 @@ public sealed partial class PlcConnection : IAsyncDisposable, IDisposable
         {
             var all = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
             var blk = Find(all, type, number);
+            if (_dictionaries.DictionaryCount == 0)
+                return new OnlineBlockSource(ToPublic(blk), null, "No dictionaries: set OnlineOptions.DictionaryPath to read block sources.", false);
             var src = await BlockSourceReader.ReadAsync(_client, blk, all, _dictionaries, ct).ConfigureAwait(false);
             string? error = src.SourceError;
-            if (src.Source is null && _dictionaries.DictionaryCount == 0)
-                error = "No dictionaries: set OnlineOptions.DictionaryPath to read block sources.";
-            else if (src.Source is null && src.Attributes.FirstOrDefault(a => a.Error is not null) is { } failed)
+            if (src.Source is null && src.Attributes.FirstOrDefault(a => a.Error is not null) is { } failed)
                 error = failed.Error;
             return new OnlineBlockSource(ToPublic(blk), src.Source, src.Source is null ? error ?? "The source could not be created." : null,
                 src.IsKnowHowProtected);

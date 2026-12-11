@@ -45,6 +45,9 @@
                     <Button x:Name="ReloadButton" Style="{StaticResource ToolButton}" Click="OnReload" IsEnabled="False" ToolTip="Reload (F5)">
                         <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE72C;"/><TextBlock Text="Reload"/></StackPanel>
                     </Button>
+                    <Button x:Name="ConnectButton" Style="{StaticResource ToolButton}" Click="OnConnectCpu" ToolTip="Connect to an S7-1200 or S7-1500 CPU; the viewer only reads from it">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE839;"/><TextBlock x:Name="ConnectText" Text="Connect to CPU"/></StackPanel>
+                    </Button>
                     <Button x:Name="UpdateNotice" Style="{StaticResource ToolButton}" Click="OnUpdates" Visibility="Collapsed"
                             Background="{StaticResource Accent}" Foreground="White" BorderBrush="{StaticResource Accent}"/>
                     <Border Width="1" Background="{StaticResource Line}" Margin="4,2,10,2"/>
@@ -108,6 +111,9 @@
                             <Style.Triggers>
                                 <!-- a gap between the project and the OpenPEData views -->
                                 <DataTrigger Binding="{Binding Kind}" Value="Overview">
+                                    <Setter Property="Margin" Value="0,10,0,0"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Kind}" Value="Online">
                                     <Setter Property="Margin" Value="0,10,0,0"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsVisible}" Value="False">

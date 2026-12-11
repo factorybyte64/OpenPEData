@@ -14,6 +14,8 @@ public enum NodeKind
     Hardware, HwItem, Safety, Network, Umac, PlcSection, WatchTable,
     // OpenPEData views at the top level of the tree
     Overview, BlockList, TagList, AlarmList, Export,
+    // a connected CPU, next to the project
+    Online, OnlineStatus, OnlineBlocks, OnlineBlock, OnlineTags, OnlineDiagnostics,
 }
 
 public sealed class TreeNode : INotifyPropertyChanged
@@ -43,6 +45,8 @@ public sealed class TreeNode : INotifyPropertyChanged
     public JsonNode? Data { get; set; }
     /// <summary>List properties of <see cref="Data"/> that are already children in the tree (no extra table tab).</summary>
     public HashSet<string> ListsInTree { get; } = [];
+    /// <summary>An object the node stands for that is not JSON (a block of a connected CPU).</summary>
+    public object? Tag { get; init; }
     public ObservableCollection<TreeNode> Children { get; } = [];
     public TreeNode? Parent { get; private set; }
 
@@ -73,6 +77,12 @@ public sealed class TreeNode : INotifyPropertyChanged
         NodeKind.BlockList => "",
         NodeKind.TagList => "",
         NodeKind.AlarmList => "",
+        NodeKind.Online => "\uE839",
+        NodeKind.OnlineStatus => "\uE9D9",
+        NodeKind.OnlineBlocks => "\uE8B7",
+        NodeKind.OnlineBlock => "\uE943",
+        NodeKind.OnlineTags => "\uE8EC",
+        NodeKind.OnlineDiagnostics => "\uE7BA",
         NodeKind.Export => "",
         NodeKind.CrossRefs or NodeKind.ProgramInfo => "",
         _ => "",

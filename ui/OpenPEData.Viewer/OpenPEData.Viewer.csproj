@@ -32,6 +32,10 @@
     <Using Include="OpenPEData.Rendering" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPEData.Viewer.Tests" />
+  </ItemGroup>
+
   <!-- Release builds in Visual Studio also create the Velopack setup via ui\scripts\Pack-OpenPEData.ps1.
        Command-line builds skip it unless -p:PackSetup=true is passed; the pack script publishes with PackSetup=false. -->
   <PropertyGroup>

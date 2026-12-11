@@ -1,0 +1,298 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using OpenPEData.Online;
+
+namespace OpenPEData.Viewer;
+
+/// <summary>A connected CPU as a node next to the project: status, blocks with source and values, tags, diagnostic
+/// buffer, program status. The viewer never writes to the CPU and never changes its operating state.</summary>
+public partial class MainWindow
+{
+    private PlcConnection? _plc;
+    private TreeNode? _onlineNode;
+    /// <summary>Canceled when the connection is closed: ends running requests and the program status.</summary>
+    private CancellationTokenSource? _onlineCts;
+    /// <summary>The running program status; one at a time.</summary>
+    private CancellationTokenSource? _monitorCts;
+
+    internal static bool IsOnline(NodeKind kind) => kind is NodeKind.Online or NodeKind.OnlineStatus or NodeKind.OnlineBlocks
+        or NodeKind.OnlineBlock or NodeKind.OnlineTags or NodeKind.OnlineDiagnostics;
+
+    /// <summary>The nodes of a connected CPU, in the order of the "Online" part of the tree.</summary>
+    internal static TreeNode BuildOnlineNode(string host, IReadOnlyList<OnlineBlock> blocks)
+    {
+        var online = new TreeNode("Online", NodeKind.Online, null, host) { IsExpanded = true };
+        online.Add(new TreeNode("Status", NodeKind.OnlineStatus));
+        var folder = online.Add(new TreeNode("Program blocks", NodeKind.OnlineBlocks, null,
+            blocks.Count.ToString(CultureInfo.InvariantCulture)) { Tag = blocks });
+        foreach (var b in blocks)
+            folder.Add(new TreeNode(b.Name, NodeKind.OnlineBlock, null, b.Type + b.Number.ToString(CultureInfo.InvariantCulture)) { Tag = b });
+        online.Add(new TreeNode("PLC tags", NodeKind.OnlineTags));
+        online.Add(new TreeNode("Diagnostic buffer", NodeKind.OnlineDiagnostics));
+        return online;
+    }
+
+    private async void OnConnectCpu(object sender, RoutedEventArgs e)
+    {
+        if (_plc != null)
+        {
+            Disconnect("Disconnected.");
+            return;
+        }
+        var dialog = new ConnectDialog(ViewerSettings.Current.LastOnlineHost) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        await ConnectAsync(dialog.Host, dialog.Password.Length == 0 ? null : dialog.Password);
+    }
+
+    /// <summary>Dictionary folder of this run (start option --dict); null: the folder in the settings.</summary>
+    private string? _dictionaryOverride;
+
+    /// <summary>The connection was opened with a dictionary folder.</summary>
+    private bool _onlineDictionaries;
+
+    /// <summary>Requests to the CPU that fill a tab and have not ended yet.</summary>
+    private static int _onlineRequests;
+
+    /// <summary>Waits until the tabs that read from the CPU are filled (for --snapshot).</summary>
+    private async Task OnlineIdleAsync()
+    {
+        for (var i = 0; i < 300 && _onlineRequests > 0; i++) await Task.Delay(100);
+        await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+    }
+
+    private async Task ConnectAsync(string host, string? password)
+    {
+        if (_plc != null) Disconnect("Disconnected.");
+        var settings = ViewerSettings.Current;
+        var dictionaries = _dictionaryOverride ?? settings.OnlineDictionaryFolder;
+        var options = new OnlineOptions
+        {
+            Password = password,
+            Timeout = TimeSpan.FromSeconds(Math.Clamp(settings.OnlineTimeoutSeconds, 1, 600)),
+            DictionaryPath = System.IO.Directory.Exists(dictionaries) ? dictionaries : null,
+        };
+        ConnectButton.IsEnabled = false;
+        SetBusy(true, $"Connecting to {host} …");
+        PlcConnection? plc = null;
+        try
+        {
+            plc = await PlcConnection.ConnectAsync(host, options);
+            var blocks = await plc.GetBlocksAsync();
+            _plc = plc;
+            _onlineDictionaries = options.DictionaryPath != null;
+            _onlineCts = new CancellationTokenSource();
+            _onlineNode = BuildOnlineNode(host, blocks);
+            _top.Add(_onlineNode);
+            ConnectText.Text = "Disconnect";
+            if (!App.Batch)
+            {
+                var changed = settings.Clone();
+                changed.LastOnlineHost = host;
+                changed.Save();
+            }
+            SetBusy(false, $"Connected to {host}  ·  {(plc.IsEncrypted ? "encrypted" : "not encrypted")}  ·  read-only" +
+                           (options.DictionaryPath == null ? "  ·  no dictionary folder (Settings, Online): block sources are not available" : ""));
+            _onlineNode.Children[0].IsSelected = true;
+        }
+        catch (Exception ex)
+        {
+            plc?.Dispose();
+            SetBusy(false, "Not connected.");
+            ShowError(ex is PlcAccessDeniedException ? "The CPU refused the password." : ex.Message, "");
+        }
+        finally
+        {
+            ConnectButton.IsEnabled = true;
+        }
+    }
+
+    private void Disconnect(string status)
+    {
+        _monitorCts?.Cancel();
+        _monitorCts = null;
+        _onlineCts?.Cancel();
+        _onlineCts = null;
+        var plc = _plc;
+        _plc = null;
+        if (_onlineNode != null)
+        {
+            var shown = Tree.SelectedItem as TreeNode;
+            while (shown?.Parent != null) shown = shown.Parent;
+            _top.Remove(_onlineNode);
+            if (ReferenceEquals(shown, _onlineNode))
+            {
+                DetailTabs.Items.Clear();
+                DetailPath.Text = "";
+                DetailTitle.Text = "";
+                if (_root != null) _root.IsSelected = true;
+            }
+            _onlineNode = null;
+        }
+        ConnectText.Text = "Connect to CPU";
+        // closing ends the session; it waits for a request in progress, so not on the UI thread
+        if (plc != null) Task.Run(plc.Dispose);
+        SetBusy(false, status);
+    }
+
+    /// <summary>Closing the window ends the session with the CPU.</summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        _monitorCts?.Cancel();
+        _onlineCts?.Cancel();
+        _plc?.Dispose();
+        _plc = null;
+        base.OnClosed(e);
+    }
+
+    private IEnumerable<(string Header, Func<UIElement> Create)> OnlineTabs(TreeNode node)
+    {
+        if (_plc is not { } plc || _onlineCts is not { } cts) yield break;
+        var stop = cts.Token;
+        switch (node.Kind)
+        {
+            case NodeKind.Online or NodeKind.OnlineStatus:
+                yield return ("CPU", () => FromCpu(async () =>
+                {
+                    var s = await plc.GetStatusAsync(stop);
+                    return OnlineViews.Status(s, plc, () => Refresh(node), () => Disconnect("Disconnected."));
+                }));
+                break;
+            case NodeKind.OnlineBlocks when node.Tag is IReadOnlyList<OnlineBlock> blocks:
+                yield return ("Blocks", () => OnlineViews.Blocks(blocks));
+                break;
+            case NodeKind.OnlineBlock when node.Tag is OnlineBlock block:
+                if (block.Type == "DB")
+                    yield return ("Values", () => FromCpu(async () => OnlineViews.DbValues(await plc.ReadDbValuesAsync(block.Number, stop), () => Refresh(node))));
+                yield return ("Source", () => _onlineDictionaries
+                    ? FromCpu(async () => OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop)))
+                    : OnlineViews.NeedsDictionaries("Block sources"));
+                if (block.Type is "OB" or "FB" or "FC")
+                    yield return ("Program status", () => _onlineDictionaries ? ProgramStatus(plc, block) : OnlineViews.NeedsDictionaries("Program status"));
+                break;
+            case NodeKind.OnlineTags:
+                yield return ("Tags", () => FromCpu(async () => OnlineViews.Tags(await plc.ReadTagsAsync(true, stop), () => Refresh(node))));
+                break;
+            case NodeKind.OnlineDiagnostics:
+                yield return ("Diagnostic buffer", () => FromCpu(async () => OnlineViews.Diagnostics(await plc.GetDiagnosticsAsync(stop), () => Refresh(node))));
+                break;
+        }
+    }
+
+    /// <summary>A tab that is filled when the CPU has answered; an error is shown in its place.</summary>
+    private static UIElement FromCpu(Func<Task<UIElement>> load)
+    {
+        var host = new ContentControl { Content = StatePanel("Reading from the CPU …", true, null) };
+        async void Run()
+        {
+            _onlineRequests++;
+            try
+            {
+                host.Content = await load();
+            }
+            catch (OperationCanceledException)
+            {
+                host.Content = StatePanel("Canceled.", false, null);
+            }
+            catch (Exception ex)
+            {
+                host.Content = StatePanel(ex.Message, false, Run);
+            }
+            finally
+            {
+                _onlineRequests--;
+            }
+        }
+        Run();
+        return host;
+    }
+
+    /// <summary>Program status of a code block: started by the user after a confirmation, stopped with the button, by
+    /// leaving the tab or by disconnecting.</summary>
+    private UIElement ProgramStatus(PlcConnection plc, OnlineBlock block)
+    {
+        var start = new Button { Content = "Start monitoring", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left };
+        var note = new TextBlock
+        {
+            Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)FindResource("Muted"),
+            Text = "Sets measuring points in the running program. Started only if CPU type, firmware and block are verified for it.",
+        };
+        var text = new TextBox
+        {
+            IsReadOnly = true, BorderThickness = new Thickness(0), Padding = new Thickness(8), FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, AcceptsReturn = true,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        var bar = new DockPanel { Margin = new Thickness(10, 8, 10, 8) };
+        DockPanel.SetDock(start, Dock.Left);
+        bar.Children.Add(start);
+        bar.Children.Add(note);
+        var panel = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Top);
+        panel.Children.Add(bar);
+        panel.Children.Add(text);
+
+        CancellationTokenSource? own = null;
+        void Stop()
+        {
+            own?.Cancel();
+        }
+        panel.Unloaded += (_, _) => Stop();
+        start.Click += async (_, _) =>
+        {
+            if (own != null)
+            {
+                Stop();
+                return;
+            }
+            if (!ConfirmDialog.Ask(this, "Start monitoring",
+                    $"Program status of {block.Type}{block.Number} \"{block.Name}\" on {plc.Host}.\n\n" +
+                    "The viewer sets measuring points in the running program of the CPU and removes them when monitoring stops. " +
+                    "It does not write values and does not change the operating state.", "Start monitoring"))
+                return;
+            _monitorCts?.Cancel();
+            own = _monitorCts = CancellationTokenSource.CreateLinkedTokenSource(_onlineCts?.Token ?? CancellationToken.None);
+            var mine = own;
+            start.Content = "Stop monitoring";
+            note.Text = "Preparing …";
+            text.Text = "";
+            try
+            {
+                var options = new BlockMonitorOptions { Progress = new Progress<string>(line => note.Text = line) };
+                var samples = 0;
+                await foreach (var sample in plc.MonitorBlockAsync(block.Type, block.Number, options, mine.Token))
+                {
+                    samples++;
+                    text.Text = sample.Text;
+                    note.Text = $"Sample {sample.Number}, {sample.Timestamp:HH:mm:ss.fff}";
+                }
+                note.Text = mine.IsCancellationRequested ? "Stopped." : samples == 0
+                    ? "No sample: the block is not executed." : "Ended: the block is no longer executed.";
+            }
+            catch (OperationCanceledException)
+            {
+                note.Text = "Stopped.";
+            }
+            catch (PlcOperationNotAllowedException ex)
+            {
+                note.Text = "Not started.";
+                text.Text = "Monitoring was refused:\n\n" + ex.Message;
+            }
+            catch (Exception ex)
+            {
+                note.Text = "Error.";
+                text.Text = ex.Message;
+            }
+            finally
+            {
+                if (ReferenceEquals(_monitorCts, mine)) _monitorCts = null;
+                mine.Dispose();
+                own = null;
+                start.Content = "Start monitoring";
+            }
+        };
+        return panel;
+    }
+}
