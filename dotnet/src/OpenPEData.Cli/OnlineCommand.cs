@@ -20,6 +20,9 @@ static class OnlineCommand
           watch <variable>...       value changes until Ctrl+C (--cycle=<ms>, --count=<n> ends after n changes)
           write <variable>=<value>... writes values; refused without --allow-write (exit code 2)
           setstate run|stop         changes the operating state; refused without --allow-state-change (exit code 2)
+          monitor <type> <number>   program status of a code block until Ctrl+C (needs --dict; --count=<n> ends after
+                                    n samples, --instance=<DB18 | instance path>); refused (exit code 2) unless CPU,
+                                    firmware and block are verified for it
 
           --password=<text> | --password-file=<file>   access password of the CPU
           --user=<name>             user name (CPUs with user management)
@@ -39,7 +42,7 @@ static class OnlineCommand
     static string? Switch(string[] argv, string name) =>
         argv.FirstOrDefault(a => a.StartsWith("--" + name + "=", StringComparison.Ordinal))?[(name.Length + 3)..];
 
-    static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count"];
+    static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count", "instance"];
     static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change"];
 
     /// <param name="argv">Arguments after "online".</param>
@@ -76,7 +79,7 @@ static class OnlineCommand
         var argumentsOk = command switch
         {
             "status" or "blocks" or "tags" or "diag" => rest.Count == 0,
-            "block" => rest.Count == 2 && Int(rest[1], out _),
+            "block" or "monitor" => rest.Count == 2 && Int(rest[1], out _),
             "dbvalues" => rest.Count == 1 && Int(rest[0], out _),
             "watch" => rest.Count > 0,
             "write" => rest.Count > 0 && rest.All(a => a.IndexOf('=') > 0),
@@ -208,6 +211,33 @@ static class OnlineCommand
                     }
                     return 0;
                 }
+                case "monitor":
+                {
+                    var samples = 0;
+                    var monitorOptions = new BlockMonitorOptions
+                    {
+                        Instance = Switch(argv, "instance"),
+                        SampleTimeout = TimeSpan.FromSeconds(timeout),
+                        Progress = new Reporter(line => print(stderr, line)),
+                    };
+                    await foreach (var sample in plc.MonitorBlockAsync(rest[0].ToUpperInvariant(), int.Parse(rest[1], CultureInfo.InvariantCulture),
+                                       monitorOptions, cancel.Token))
+                    {
+                        samples++;
+                        if (json)
+                            print(stdout, JsonSerializer.Serialize(sample, new JsonSerializerOptions { Encoder = Json.Encoder }));
+                        else
+                            print(stdout, $"---- sample {sample.Number} ({sample.Timestamp:HH:mm:ss.fff})\n{sample.Text.TrimEnd()}");
+                        if (count > 0 && samples >= count)
+                            break;
+                    }
+                    if (samples == 0 && !cancel.IsCancellationRequested)
+                    {
+                        print(stderr, $"error: no sample within {timeout} s: the block (or the instance) is not executed.");
+                        return 1;
+                    }
+                    return 0;
+                }
                 case "write":
                 {
                     var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -227,6 +257,12 @@ static class OnlineCommand
                 }
             }
         }
+    }
+
+    /// <summary>Progress without a synchronization context: reports in the calling thread, in order.</summary>
+    sealed class Reporter(Action<string> action) : IProgress<string>
+    {
+        public void Report(string value) => action(value);
     }
 
     static string OneLine(string? text) => string.Join(" ", (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));

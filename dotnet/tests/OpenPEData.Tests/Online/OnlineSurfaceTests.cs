@@ -8,7 +8,7 @@ public static class OnlineSurfaceTests
 {
     static readonly string[] PublicTypes =
     [
-        "DiagnosticEntry", "OnlineBlock", "OnlineBlockSource", "OnlineDbValues", "OnlineOptions", "OnlineValueChange", "OnlineVariable",
+        "BlockMonitorOptions", "BlockMonitorSample", "DiagnosticEntry", "OnlineBlock", "OnlineBlockSource", "OnlineDbValues", "OnlineOptions", "OnlineValueChange", "OnlineVariable",
         "OnlineWriteResult", "PlcAccessDeniedException", "PlcConnection", "PlcConnectionException", "PlcOperatingState",
         "PlcOperationNotAllowedException", "PlcStatus",
     ];

@@ -10,7 +10,7 @@ namespace OpenPEData.Online;
 /// diagnostic buffer. Writing values and changing the operating state need <see cref="OnlineOptions.AllowWrite"/> and
 /// <see cref="OnlineOptions.AllowStateChange"/>. Requests of one connection run one after the other.
 /// </summary>
-public sealed class PlcConnection : IAsyncDisposable, IDisposable
+public sealed partial class PlcConnection : IAsyncDisposable, IDisposable
 {
     private const uint DbValueActual = 2550;
     private const ushort EffectiveProtectionLevel = 1842;
