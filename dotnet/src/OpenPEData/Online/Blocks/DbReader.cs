@@ -190,7 +190,7 @@ internal static class DbReader
             else if (IsStructLike(vte))
             {
                 if (types.TryGetValue(oi.RelationId, out var rel)) AddSubNodes(sub, rel, types, problems);
-                else problems.Add($"{sub.Name}: Typinfo 0x{oi.RelationId:X8} fehlt");
+                else problems.Add($"{sub.Name}: type info 0x{oi.RelationId:X8} missing");
             }
         }
     }
@@ -203,7 +203,7 @@ internal static class DbReader
             var el = new Node { Kind = NodeKind.StructArray, Name = name, AccessId = accessId, Vte = vte };
             arrayNode.Children.Add(el);
             if (types.TryGetValue(vte.Offset.RelationId, out var rel)) AddSubNodes(el, rel, types, problems);
-            else problems.Add($"{arrayNode.Name}{name}: Typinfo 0x{vte.Offset.RelationId:X8} fehlt");
+            else problems.Add($"{arrayNode.Name}{name}: type info 0x{vte.Offset.RelationId:X8} missing");
         }
         else
             arrayNode.Children.Add(new Node { Kind = NodeKind.Array, Name = name, AccessId = accessId, Vte = vte });

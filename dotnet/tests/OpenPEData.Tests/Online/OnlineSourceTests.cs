@@ -25,7 +25,7 @@ public static class OnlineSourceTests
         foreach (var part in new[]
         {
             "FUNCTION \"FC_SclCalc\" : Int", "LIMIT : Int := 100;", "#values[#i] := #i * 2;", "3..5:",
-            "#FC_SclCalc := MIN(IN1 := #a, IN2 := #b);", "END_CASE;", "(* Blockkommentar *)", "END_REGION",
+            "#FC_SclCalc := MIN(IN1 := #a, IN2 := #b);", "END_CASE;", "(* block comment *)", "END_REGION",
         })
             H.Contains(c, src, part);
         c.True(!src.Contains("/*?", StringComparison.Ordinal), "nothing unresolved");
