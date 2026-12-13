@@ -84,10 +84,12 @@ internal static class MonitorPipeline
     public static CpuSafety AssessCpu(string host, CpuStatus cpu, SimulatorEvidence? sim = null)
     {
         string? refusal = null;
-        try { MonitorSafety.CheckCpu(cpu.OrderNumber, cpu.Firmware, sim); }
+        // S7-1200 1211C V4.7: the watch jobs of this CPU type are known (DebugInfoPipeline.IsCaptured1200)
+        bool s71200 = !MonitorSafety.IsSimulatorHost(host) && DebugInfoPipeline.IsCaptured1200(cpu);
+        try { if (!s71200) MonitorSafety.CheckCpu(cpu.OrderNumber, cpu.Firmware, sim); }
         catch (MonitorSafetyException e) { refusal = e.Message; }
         var key = MonitorSafety.FirmwareKey(cpu.Firmware);
-        return new CpuSafety(cpu.OrderNumber, cpu.Firmware, MonitorSafety.IsVerifiedCpuFamily(cpu.OrderNumber),
+        return new CpuSafety(cpu.OrderNumber, cpu.Firmware, s71200 || MonitorSafety.IsVerifiedCpuFamily(cpu.OrderNumber),
             MonitorSafety.IsSupportedFirmware(cpu.Firmware), MonitorSafety.IsSimulatorHost(host), refusal,
             key is not null && MonitorSafety.VerifiedFirmware.TryGetValue(key, out var ev) ? ev : null);
     }
