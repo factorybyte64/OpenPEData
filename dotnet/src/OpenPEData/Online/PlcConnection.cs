@@ -375,11 +375,23 @@ public sealed partial class PlcConnection : IAsyncDisposable, IDisposable
         finally { _gate.Release(); }
     }
 
-    private async Task<T> GuardAsync<T>(string what, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
+    private Task<T> GuardAsync<T>(string what, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
+        GuardAsync(what, (ct, _) => action(ct), cancellationToken);
+
+    /// <summary>An operation of many steps: the time limit holds for one step, <c>nextStep</c> starts it anew.</summary>
+    private async Task<T> RunStepsAsync<T>(string what, Func<CancellationToken, Action, Task<T>> action, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await GuardAsync(what, action, cancellationToken).ConfigureAwait(false); }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<T> GuardAsync<T>(string what, Func<CancellationToken, Action, Task<T>> action, CancellationToken cancellationToken)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(_options.Timeout);
-        try { return await action(cts.Token).ConfigureAwait(false); }
+        try { return await action(cts.Token, () => cts.CancelAfter(_options.Timeout)).ConfigureAwait(false); }
         catch (PlcConnectionException) { throw; }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception e) { throw Wrap(e, Host, what); }

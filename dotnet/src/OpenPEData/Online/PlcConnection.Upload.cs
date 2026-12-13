@@ -28,7 +28,7 @@ public sealed partial class PlcConnection
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(folder);
-        return RunAsync("upload the program", async ct =>
+        return RunStepsAsync("upload the program", async (ct, nextStep) =>
         {
             var sw = Stopwatch.StartNew();
             var status = await _client.ReadCpuStatusAsync(ct).ConfigureAwait(false);
@@ -55,6 +55,7 @@ public sealed partial class PlcConnection
             foreach (var b in program)
             {
                 ct.ThrowIfCancellationRequested();
+                nextStep();   // the time limit holds for one block, not for the whole program
                 string safe = string.Concat(b.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
                 string dir = Path.Combine(folder, b.Type);
                 Directory.CreateDirectory(dir);
@@ -133,6 +134,7 @@ public sealed partial class PlcConnection
                 index.AppendLine($"| {b.Type}{b.Number} | {b.Name} | {lang} | {file.Replace('\\', '/')} | {note} |");
                 progress?.Report($"{b.Type}{b.Number,-5} {b.Name,-32} {lang,-26} {(note.Length > 0 ? "! " + note : "")}".TrimEnd());
             }
+            nextStep();
             try
             {
                 var tags = await TagReader.ReadAsync(_client, true, ct).ConfigureAwait(false);
