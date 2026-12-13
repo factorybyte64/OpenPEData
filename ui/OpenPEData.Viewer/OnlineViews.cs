@@ -130,6 +130,7 @@ internal static class OnlineViews
             ["Direction"] = e.IsIncoming ? "incoming" : "outgoing",
             ["Category"] = e.Category,
             ["Text"] = string.Join(" ", (e.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
+            ["Details"] = string.Join("; ", e.Details),
         }).ToList();
 
     public static UIElement Diagnostics(IReadOnlyList<DiagnosticEntry> entries, Action refresh) =>

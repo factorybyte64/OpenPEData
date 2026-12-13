@@ -138,14 +138,54 @@ public sealed partial class PlcConnection : IAsyncDisposable, IDisposable
                 .Select(t => new OnlineVariable(t.Name, t.TypeName, t.Address, t.Value)).ToList();
         }, cancellationToken);
 
-    /// <summary>Reads the diagnostic buffer, newest entry first.</summary>
+    /// <summary>
+    /// Reads the diagnostic buffer, newest entry first. The event texts come from the text lists of the CPU (English,
+    /// else German, else another language the CPU holds); an event the CPU holds no text for gets the built-in text.
+    /// </summary>
     public Task<IReadOnlyList<DiagnosticEntry>> GetDiagnosticsAsync(CancellationToken cancellationToken = default) =>
         RunAsync("read the diagnostic buffer", async ct =>
         {
             var (entries, _, _) = await _client.ReadDiagnosticBufferAsync(ct).ConfigureAwait(false);
-            return (IReadOnlyList<DiagnosticEntry>)entries.Select(e => new DiagnosticEntry(e.Index, e.TimestampUtc, e.EventId,
-                e.Incoming, e.ClassText, e.Text, e.Details().ToList())).ToList();
+            if (!_diagTextsRead)
+            {
+                foreach (uint language in DiagTextLanguages)
+                {
+                    try
+                    {
+                        if (await _client.ReadTextLibraryAsync(0x8A370000 | language, ct).ConfigureAwait(false) is { Lists.Count: > 0 } lib)
+                        {
+                            _diagTexts = new Diagnostics.DiagTextFormatter(lib);
+                            break;
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException and not IOException) { /* no text lists in this language */ }
+                }
+                _diagTextsRead = true;
+            }
+            return (IReadOnlyList<DiagnosticEntry>)entries.Select(e => ToPublic(e, _diagTexts)).ToList();
         }, cancellationToken);
+
+    /// <summary>A CPU holds the text lists of the project languages only: English and German first, then further languages.</summary>
+    private static readonly uint[] DiagTextLanguages = [0x0409, 0x0407, 0x0809, 0x040C, 0x0410, 0x0C0A, 0x0804];
+
+    private Diagnostics.DiagTextFormatter? _diagTexts;
+    private bool _diagTextsRead;
+
+    /// <summary>The first line of the event text is the text, further lines precede the decoded parameters.</summary>
+    internal static DiagnosticEntry ToPublic(Diagnostics.DiagBufferEntry e, Diagnostics.DiagTextFormatter? texts)
+    {
+        string[] lines = (texts?.Format(e) ?? e.Text).Replace("\r", "").Split('\n')
+            .Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        var details = lines.Skip(1).ToList();
+        foreach (string d in e.Details())
+        {
+            string label = d.Split(' ', ':')[0];
+            if (!lines.Any(l => l.Contains(d, StringComparison.OrdinalIgnoreCase) || (label == "SessionID" && l.Contains(label))))
+                details.Add(d);
+        }
+        return new DiagnosticEntry(e.Index, e.TimestampUtc, e.EventId, e.Incoming, e.ClassText,
+            lines.Length > 0 ? lines[0] : e.Text, details);
+    }
 
     /// <summary>
     /// Watches variables: reports all values once and then every change until <paramref name="cancellationToken"/> is

@@ -54,7 +54,7 @@ internal sealed class DiagBufferEntry
         0x0F => "Info",
         0x10 => "CPU error",
         0x13 => "Temporary CPU error",
-        0x5F => "Security",
+        0x5E or 0x5F => "Security",
         var c => $"class 0x{c:X2}",
     };
 

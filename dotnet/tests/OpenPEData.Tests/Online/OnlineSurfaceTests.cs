@@ -112,4 +112,26 @@ public static class OnlineSurfaceTests
         c.Eq(1, BlockFiles.Read(Path.Combine(AppContext.BaseDirectory, "Online", "Fixtures", "FC2")).Count, "a block folder itself");
         c.Done();
     }
+
+    [Test]
+    public static void DiagnosticTexts()
+    {
+        var c = new Check("diagnostic texts");
+        var raw = new byte[52];
+        raw[1] = 1; raw[3] = 0x5E; raw[12] = 0x44; raw[13] = 0x29;      // incoming, security, event 16#4429
+        raw[16] = 0x81; raw[17] = 0x05; raw[18] = 0x06; raw[19] = 0x00;  // session id
+        var entry = OpenPEData.Online.Diagnostics.DiagBufferEntry.Decode(1, raw)!;
+
+        var builtIn = PlcConnection.ToPublic(entry, null);
+        c.Eq("Security", builtIn.Category, "category of class 0x5E");
+        c.Eq("Event 16#4429", builtIn.Text, "no text list and not in the built-in table: the id");
+
+        var lib = new OpenPEData.Online.Diagnostics.CpuTextLibrary();
+        lib.Lists[0x0002] = new() { [0x4429] = "Session authentication not successful\n SessionID @3W%u@-@4W%u@" };
+        lib.Lists[0x00FF] = new() { [0x5E] = "Security event: @1W%t#2W@" };
+        var fromCpu = PlcConnection.ToPublic(entry, new OpenPEData.Online.Diagnostics.DiagTextFormatter(lib));
+        c.Eq("Security event: Session authentication not successful", fromCpu.Text, "text from the text lists of the CPU");
+        c.Eq(1, fromCpu.Details.Count(d => d.StartsWith("SessionID", StringComparison.Ordinal)), "session id once");
+        c.Done();
+    }
 }
