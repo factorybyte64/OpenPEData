@@ -438,6 +438,20 @@ public partial class MainWindow
         var panel = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
         panel.Children.Add(bar);
+        // shown when the monitoring ends by itself; the last values stay below it
+        var endedText = new TextBlock { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0x6B, 0x4A, 0x00)) };
+        var ended = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF1, 0xC2)), BorderBrush = new SolidColorBrush(Color.FromRgb(0xE0, 0xB0, 0x30)),
+            BorderThickness = new Thickness(0, 1, 0, 1), Padding = new Thickness(12, 8, 12, 8), Child = endedText, Visibility = Visibility.Collapsed,
+        };
+        DockPanel.SetDock(ended, Dock.Top);
+        panel.Children.Add(ended);
+        void Ended(string? message)
+        {
+            endedText.Text = message ?? "";
+            ended.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        }
         panel.Children.Add(content);
         NetworkDiagrams? diagrams = null;
         void ShowContent() => content.Content = diagrams != null && graphic.IsChecked == true ? diagrams.View : text;
@@ -461,6 +475,7 @@ public partial class MainWindow
             var mine = own;
             start.Content = "Stop monitoring";
             note.Text = "Preparing …";
+            Ended(null);
             text.TextWrapping = TextWrapping.NoWrap;
             text.Text = "";
             try
@@ -512,8 +527,18 @@ public partial class MainWindow
                     await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Input);   // pending input first
                 }
                 await pump;   // an error of the monitoring surfaces here
-                note.Text = mine.IsCancellationRequested ? "Stopped." : samples == 0
-                    ? "No sample: the block is not executed." : "Ended: the block is no longer executed.";
+                double waited = options.SampleTimeout.TotalSeconds;
+                if (mine.IsCancellationRequested) note.Text = "Stopped.";
+                else if (samples == 0)
+                {
+                    note.Text = "Ended.";
+                    Ended($"Monitoring ended: no sample within {waited:0} seconds, the block is not executed. The measuring points are removed.");
+                }
+                else
+                {
+                    note.Text = "Ended.";
+                    Ended($"Monitoring ended: no further sample for {waited:0} seconds, the block is no longer executed. The values below are the last ones read. The measuring points are removed.");
+                }
             }
             catch (OperationCanceledException)
             {
@@ -529,12 +554,11 @@ public partial class MainWindow
             catch (Exception ex)
             {
                 note.Text = "Error.";
-                text.Text = ex.Message;
-                content.Content = text;
+                Ended("Monitoring ended: " + ex.Message);
             }
             finally
             {
-                OnlineLog($"Monitoring {block.Type}{block.Number} ended: {note.Text}");
+                OnlineLog($"Monitoring {block.Type}{block.Number} ended: {(ended.Visibility == Visibility.Visible ? endedText.Text : note.Text)}");
                 if (ReferenceEquals(_monitorCts, mine)) _monitorCts = null;
                 mine.Dispose();
                 own = null;
