@@ -44,6 +44,13 @@ static class OnlineCommand
           assess [<type> <number>]  whether the program status of the code blocks can be shown, and the rules for
                                     this CPU; sets no measuring point (needs --dict)
 
+        Connection tests and raw access (reading only):
+          cotp | tls | session      connection without session, with TLS, with a session
+          legacyprobe | legacysession   the same for a CPU without TLS (legacysession: login with --password)
+          limits | probe            system limits; state attributes of the CPU
+          explore <object> [<attribute>...]   attributes of one object (relation id in hex; --rec with children)
+          attrscan <object> <from> <to>       reads the attributes <from> to <to> of one object one by one
+
           --password=<text> | --password-file=<file>   access password of the CPU
           --user=<name>             user name (CPUs with user management)
           --port=<n>                TCP port (default 102)
@@ -71,7 +78,9 @@ static class OnlineCommand
     {
         var args = argv.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         // commands with switches of their own
-        bool tool = args.Count >= 2 && (args[1].ToLowerInvariant() == "diag" && args.Count > 2);
+        bool tool = args.Count >= 2 && (args[1].ToLowerInvariant() == "diag" && args.Count > 2 ||
+                                        OnlineTools.RawCommands.Contains(args[1].ToLowerInvariant()) ||
+                                        OnlineTools.SessionCommands.Contains(args[1].ToLowerInvariant()));
         var unknown = tool ? [] : argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !Flags.Contains(a) &&
                                       !Switches.Any(s => a.StartsWith("--" + s + "=", StringComparison.Ordinal))).ToList();
         if (args.Count < 2 || unknown.Count > 0)
@@ -171,6 +180,12 @@ static class OnlineCommand
 
         async Task<int> RunAsync()
         {
+            if (OnlineTools.RawCommands.Contains(command))
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+                limit.CancelAfter(TimeSpan.FromSeconds(timeout));
+                return await OnlineTools.RawAsync(command, host, port, password, line => print(stdout, line), limit.Token);
+            }
             await using var plc = await PlcConnection.ConnectAsync(host, options, cancel.Token);
             if (tool)
             {
@@ -182,6 +197,8 @@ static class OnlineCommand
                 {
                     return command switch
                     {
+                        "limits" or "probe" or "explore" or "attrscan" =>
+                            await OnlineTools.SessionAsync(command, plc, toolArgs, line => print(stdout, line), cancel.Token),
                         _ => await OnlineDiagnostics.RunAsync(plc.Client, host, rest[0].ToLowerInvariant(), toolArgs, cancel.Token),
                     };
                 }

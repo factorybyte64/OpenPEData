@@ -2,6 +2,7 @@ using System.Text;
 using OpenPEData.Online;
 using OpenPEData.Online.Blocks;
 using OpenPEData.Online.Protocol;
+using OpenPEData.Online.Transport;
 
 namespace OpenPEData.Cli;
 
@@ -137,5 +138,185 @@ static class OnlineTools
             error("note: no source text: " + ex.Message);
         }
         return 0;
+    }
+    public static readonly string[] RawCommands = ["cotp", "tls", "session", "legacyprobe", "legacysession"];
+    public static readonly string[] SessionCommands = ["limits", "probe", "explore", "attrscan"];
+
+    /// <summary>Connection tests: every command opens the connection it tests itself.</summary>
+    public static async Task<int> RawAsync(string command, string host, int port, string? password, Action<string> output, CancellationToken ct)
+    {
+        switch (command)
+        {
+            case "cotp":
+            {
+                using var cotp = new TpktCotpClient();
+                await cotp.ConnectAsync(host, port, ct: ct);
+                output($"COTP connected to {host}:{port}, negotiated TPDU size = {cotp.TpduSize} bytes");
+                return 0;
+            }
+            case "tls":
+            {
+                using var client = new S7CommPlusClient();
+                await client.ConnectAsync(host, port, ct);
+                output($"TLS 1.3 established to {host}. Secure = {client.IsSecure}");
+                return 0;
+            }
+            case "session":
+            {
+                using var client = new S7CommPlusClient();
+                await client.ConnectAsync(host, port, ct);
+                await client.CreateSessionAsync(ct);
+                output($"Session created: SessionId=0x{client.SessionId:X8} SessionId2=0x{client.SessionId2:X8}");
+                if (client.ServerSessionObject is { } so)
+                    output($"  server session object: class=0x{so.ClassId:X} attributes={so.Attributes.Count} relations={so.Relations.Count}");
+                if (client.ServerSessionVersion is { } version)
+                    output($"  server session version: {version}  identification \"{client.SessionPaomString}\"");
+                return 0;
+            }
+            case "legacyprobe":
+            {
+                // a CPU without TLS: the answer to CreateObject over plain COTP, with fingerprint, challenge and identification
+                using var client = new S7CommPlusClient();
+                byte[] resp = await client.ProbeLegacyCreateObjectAsync(host, ct: ct);
+                output($"CreateObject response ({resp.Length} bytes):");
+                output(Convert.ToHexString(resp));
+                static bool IsHex(byte b) => b is >= (byte)'0' and <= (byte)'9' or >= (byte)'A' and <= (byte)'F' or >= (byte)'a' and <= (byte)'f';
+                for (int i = 0; i + 3 < resp.Length; i++)
+                    if (resp[i + 2] == (byte)':' && IsHex(resp[i]) && IsHex(resp[i + 1]))
+                    {
+                        int end = i + 3;
+                        while (end < resp.Length && IsHex(resp[end])) end++;
+                        if (end - i >= 10)
+                        {
+                            string fp = Encoding.ASCII.GetString(resp, i, end - i);
+                            output($"  fingerprint @0x{i:X}: \"{fp}\"  (family {fp[..2]})");
+                        }
+                    }
+                for (int i = 0; i + 6 < resp.Length; i++)
+                    if (resp[i] == 0xA3 && resp[i + 1] == 0x82 && resp[i + 2] == 0x2F)
+                    {
+                        int len = resp[i + 5], off = i + 6;
+                        if (off + len <= resp.Length) output($"  challenge ({len} bytes) @0x{off:X}: {Convert.ToHexString(resp, off, len)}");
+                    }
+                for (int i = 0; i + 6 < resp.Length; i++)
+                    if (resp[i] == 0xA3 && resp[i + 1] == 0x82 && resp[i + 2] == 0x3F && resp[i + 3] == 0x00 && resp[i + 4] == 0x15)
+                    {
+                        int len = resp[i + 5];
+                        if (i + 6 + len <= resp.Length) output($"  identification: \"{Encoding.ASCII.GetString(resp, i + 6, len)}\"");
+                    }
+                return 0;
+            }
+            default:
+            {
+                // a CPU without TLS: session with challenge authentication, optional login with --password
+                using var client = new S7CommPlusClient();
+                await client.ConnectLegacyAsync(host, ct: ct);
+                output($"Session without TLS established. SessionId=0x{client.SessionId:X8} fingerprint={client.LegacyFingerprint}");
+                await client.SessionSetupAsync(ct);
+                var (_, level) = await client.GetVarSubStreamedAsync(client.SessionId, 1842, ct);
+                var st = await client.ReadCpuStatusAsync(ct);
+                output($"  operating state : {st.OperatingState} (raw {st.OperatingStateRaw})");
+                output($"  protection level: {level}");
+                output($"  order number    : {st.OrderNumber}");
+                output($"  serial number   : {st.SerialNumber}");
+                output($"  firmware        : {st.Firmware} (hardware version {st.HardwareVersion})");
+                if (!string.IsNullOrEmpty(password))
+                {
+                    var lr = await client.LegitimateLegacyAsync(password, ct);
+                    output($"  login           : protection {lr.BeforeLevel} -> {lr.AfterLevel} (return value 0x{lr.SetReturnValue:X}) => {(lr.Succeeded ? "accepted" : "rejected")}");
+                }
+                await client.CloseSessionAsync(ct);
+                return 0;
+            }
+        }
+    }
+
+    /// <summary>Raw access to objects and attributes over the open session. Reads only.</summary>
+    public static async Task<int> SessionAsync(string command, PlcConnection plc, string[] args, Action<string> output, CancellationToken ct)
+    {
+        var client = plc.Client;
+        switch (command)
+        {
+            case "limits":
+            {
+                var limits = await client.ReadSystemLimitsAsync(ct);
+                output($"System limits ({limits.Count} items):");
+                string[] names = ["", "maxTagsPerRead", "maxTagsPerWrite", "maxSubscriptions", "maxAttributes", "subscriptionMemory"];
+                foreach (var kv in limits)
+                    output($"  item {kv.Key} ({(kv.Key < names.Length ? names[kv.Key] : "?")}): {kv.Value}");
+                return 0;
+            }
+            case "probe":
+            {
+                (uint Obj, ushort Attr, string Name)[] probes =
+                [
+                    (52, 2167, "CPUexecUnit.operatingStateReq"),
+                    (52, 2671, "CPUexecUnit.DAI_AllStatesInfo"),
+                    (52, 3474, "CPUexecUnit.AS_CGS_AllStatesInfo"),
+                    (client.SessionId, 2167, "Session.operatingStateReq"),
+                    (client.SessionId, 1842, "Session.EffectiveProtectionLevel"),
+                ];
+                foreach (var (obj, attr, name) in probes)
+                {
+                    try
+                    {
+                        var (rv, pv) = await client.GetVarSubStreamedAsync(obj, attr, ct);
+                        output($"  obj={obj} attr={attr} ({name}): returnValue=0x{rv:X} value={pv}");
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        output($"  obj={obj} attr={attr} ({name}): {ex.Message}");
+                    }
+                }
+                return 0;
+            }
+            case "explore":
+            {
+                // explore <relation id hex> [attribute ids...] [--rec]
+                if (args.Length == 0) throw new ArgumentException("explore needs the relation id of an object (hex)");
+                uint rid = Convert.ToUInt32(args[0], 16);
+                bool recursive = args.Contains("--rec");
+                var attrs = args.Skip(1).Where(a => !a.StartsWith("--", StringComparison.Ordinal)).Select(uint.Parse).ToArray();
+                var (rv, objs) = await client.ExploreAsync(rid, attrs, recursive, ct);
+                output($"returnValue=0x{rv:X}, {objs.Count} objects");
+                void Dump(PObject o, string ind)
+                {
+                    output($"{ind}obj relId=0x{o.RelationId:X8} class={o.ClassId} flags={o.ClassFlags} aid={o.AttributeId}");
+                    foreach (var a in o.Attributes) output($"{ind}  attr {a.Key} = {Describe(a.Value)}");
+                    foreach (var rl in o.Relations) output($"{ind}  rel {rl.Key} -> 0x{rl.Value:X8}");
+                    if (o.VarTypes is { } vts)
+                        for (int i = 0; i < vts.Count; i++)
+                        {
+                            var e = vts[i];
+                            string nm = o.VarNames is { } vn && i < vn.Count ? vn[i] : "?";
+                            output($"{ind}  var {nm,-24} lid={e.Lid} sdt={e.Softdatatype} oit={e.OffsetInfoType} flags=0x{e.AttributeFlags:X4} bit=0x{e.BitOffsetInfo:X2} opt={e.Offset.OptAddress} nonopt={e.Offset.NonOptAddress}");
+                        }
+                    foreach (var c in o.Children) Dump(c, ind + "  ");
+                }
+                foreach (var o in objs) Dump(o, "");
+                return 0;
+            }
+            default:
+            {
+                // attrscan <relation id hex> <from> <to>: reads the attributes of one object one by one
+                if (args.Length < 3) throw new ArgumentException("attrscan needs <relation id hex> <from> <to>");
+                uint rid = Convert.ToUInt32(args[0], 16);
+                ushort from = ushort.Parse(args[1]), to = ushort.Parse(args[2]);
+                for (int a = from; a <= to; a++)
+                {
+                    try
+                    {
+                        var (rv, pv) = await client.GetVarSubStreamedAsync(rid, (ushort)a, ct);
+                        if (unchecked((long)rv) >= 0) output($"  {a}: {Describe(pv)}");
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        output($"  {a}: {ex.GetType().Name} {ex.Message}");
+                        break;
+                    }
+                }
+                return 0;
+            }
+        }
     }
 }
