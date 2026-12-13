@@ -427,6 +427,12 @@ static class OnlineCommand
                     var state = rest[0].ToLowerInvariant() == "run" ? PlcOperatingState.Run : PlcOperatingState.Stop;
                     await plc.SetOperatingStateAsync(state, cancel.Token);
                     var s = await plc.GetStatusAsync(cancel.Token);
+                    // the CPU passes through STARTUP: wait for the requested state, at most 10 s
+                    for (int i = 0; i < 20 && !string.Equals(s.OperatingState, rest[0], StringComparison.OrdinalIgnoreCase); i++)
+                    {
+                        await Task.Delay(500, cancel.Token);
+                        s = await plc.GetStatusAsync(cancel.Token);
+                    }
                     Out(new JsonObject { ["state"] = s.OperatingState }, () => ["state: " + s.OperatingState]);
                     return 0;
                 }
