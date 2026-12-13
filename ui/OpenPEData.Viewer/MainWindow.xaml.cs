@@ -86,17 +86,23 @@ public partial class MainWindow : Window
             var screenWindows = Opt("--screen-windows");  // file.txt: which screen is shown in which screen window
             var compare = Opt("--compare");
             var settingsPng = Opt("--settings-snapshot");  // file.png or file.png:Page (documentation of the settings dialog)
+            var connect = Opt("--connect");            // address of a CPU to connect to at start (no password)
+            var blockFiles = Opt("--blocks");          // folder with block files to open at start
+            _dictionaryOverride = Opt("--dict");     // dictionary folder for this run instead of the one in the settings
             ScreenRenderer.Language = Opt("--lang");
             ScreenRenderer.RuntimeVisibility = args.Remove("--runtime-visibility") || ViewerSettings.Current.RuntimeVisibility;
             ScreenRenderer.InScreenWindows = ViewerSettings.Current.ScreensInWindows;
             // the switch "Like runtime" sits on the screen preview: draw the current screen again
             ScreenPreview.RuntimeVisibilityChanged = () => { if (Tree.SelectedItem is TreeNode n) ShowNode(n); };
+            var monitor = args.Remove("--monitor");    // start the program status of the block selected with --select
             var verify = args.Remove("--verify");
             var xref = args.Remove("--xref");
             var proginfo = args.Remove("--proginfo");
             if (args.Count > 0) await LoadAsync(args[0]);
             else if (ViewerSettings.Current is { ReopenLastProject: true, LastProject: { } last } && (File.Exists(last) || Directory.Exists(last)))
                 await LoadAsync(last);
+            if (connect != null) await ConnectAsync(connect, null);
+            if (blockFiles != null) OpenBlockFiles(blockFiles);
             // --xref, --proginfo, --verify: run at once; without --select the node is selected
             async Task RunOption(TreeNode? node, Func<Task> run)
             {
@@ -120,6 +126,13 @@ public partial class MainWindow : Window
                 foreach (var t in DetailTabs.Items.OfType<TabItem>())
                     if ((t.Header as string ?? "").StartsWith(tab, StringComparison.OrdinalIgnoreCase)) { t.IsSelected = true; break; }
             if (tab != null) await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            if (monitor)
+            {
+                foreach (var t in DetailTabs.Items.OfType<TabItem>())
+                    if (t.Header as string == "Program status") t.IsSelected = true;
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                _monitorStart?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            }
             // a command line run whose project could not be read has ended already (exit code 1): no output file
             if ((screenWindows ?? screenPng) != null && _root == null)
             {
@@ -160,6 +173,7 @@ public partial class MainWindow : Window
             {
                 await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 await Task.Delay(400);
+                await OnlineIdleAsync();
                 Snapshot.Save(this, snapshot);
                 Close();
             }
@@ -323,6 +337,7 @@ public partial class MainWindow : Window
             if (TreeBuilder.PlantObjectsNode(res.Json) is { } plant) _top.Add(plant);
             foreach (var v in AnalysisViews.ViewNodes(_analysis)) _top.Add(v);
             _top.Add(AnalysisViews.ExportNode());
+            if (_onlineNode != null) _top.Add(_onlineNode);
             if (!Environment.GetCommandLineArgs().Any(a => a is "--dump" or "--snapshot" or "--screen-png"))
             {
                 var settings = ViewerSettings.Current.Clone();
@@ -611,6 +626,8 @@ public partial class MainWindow : Window
         NodeKind.Verify => ["Properties"],
         NodeKind.CrossRefs => ["Usages"],
         NodeKind.ProgramInfo => ["Resources"],
+        NodeKind.OnlineBlock => ["Values", "Networks", "Source"],
+        NodeKind.BlockFile => ["Networks"],
         _ => [],
     };
 
@@ -658,7 +675,13 @@ public partial class MainWindow : Window
         wanted.AddRange(DefaultTabs(node.Kind));
         DetailTabs.Items.Clear();
         TabItem? select = null;
-        if (node.Kind == NodeKind.ProgramInfo) ShowProgInfo(node);
+        if (node.Kind is NodeKind.BlockFiles or NodeKind.BlockFile)
+            foreach (var (header, create) in BlockFileTabs(node))
+                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
+        else if (IsOnline(node.Kind))
+            foreach (var (header, create) in OnlineTabs(node))
+                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
+        else if (node.Kind == NodeKind.ProgramInfo) ShowProgInfo(node);
         else if (AnalysisViews.IsView(node.Kind))
         {
             foreach (var (header, create) in AnalysisViews.Tabs(node, _analysis))

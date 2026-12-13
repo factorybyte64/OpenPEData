@@ -1,0 +1,40 @@
+<Network Lang="LAD_CLASSIC" ProgrammingContext="Plain" Mnemonic="International" RefID="6" NetPos="5"><FlgNet xmlns="http://www.siemens.com/automation/2015/FunctionLadderDiagram" Version="14.0.0.2" Lang="LAD_CLASSIC" Routed="true">
+  <Parts>
+    <Part UId="21" Gate="Gt">
+      <TemplateValue Name="SrcType" Type="Type">Int</TemplateValue>
+    </Part>
+    <Part UId="24" Gate="Move" DisableENO="true">
+      <TemplateValue Name="Card" Type="Cardinality">1</TemplateValue>
+    </Part>
+    <ORef UId="22" RefId="10" />
+    <ORef UId="23" RefId="11" />
+    <ORef UId="25" RefId="10" />
+    <ORef UId="26" RefId="12" />
+  </Parts>
+  <Wires>
+    <Wire UId="27">
+      <Powerrail />
+      <PCon UId="21" PinName="pre" />
+    </Wire>
+    <Wire UId="28">
+      <OCon UId="22" />
+      <PCon UId="21" PinName="in1" />
+    </Wire>
+    <Wire UId="29">
+      <OCon UId="23" />
+      <PCon UId="21" PinName="in2" />
+    </Wire>
+    <Wire UId="30">
+      <PCon UId="21" PinName="out" />
+      <PCon UId="24" PinName="en" />
+    </Wire>
+    <Wire UId="31">
+      <OCon UId="25" />
+      <PCon UId="24" PinName="in" />
+    </Wire>
+    <Wire UId="32">
+      <PCon UId="24" PinName="out1" />
+      <OCon UId="26" />
+    </Wire>
+  </Wires>
+</FlgNet></Network>

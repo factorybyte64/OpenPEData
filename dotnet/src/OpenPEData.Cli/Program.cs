@@ -10,6 +10,7 @@ public static class Program
         OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal.
 
         Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--comm] [--state]
+               OpenPEData online <host> <command> ...   connects to a CPU; "OpenPEData online" lists the commands
           --json     JSON output (default: indented text tree)
           --keys     include record keys (typeLo:typeHi:oid) in the JSON output
           --verify   integrity check only (header, record hashes, hash chain and RSA signatures of the commits); exit code 1 if anything fails
@@ -41,6 +42,11 @@ public static class Program
         {
             return Run(argv);
         }
+        catch (OpenPEData.Online.PlcOperationNotAllowedException e)
+        {
+            WriteError("error: " + e.Message);
+            return 2;
+        }
         catch (ProjectLockedException e)
         {
             WriteError("error: " + e.Message + " Close the project in TIA Portal or try again.");
@@ -64,6 +70,8 @@ public static class Program
         var args = argv.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         using var stdout = Console.OpenStandardOutput();
         using var stderr = Console.OpenStandardError();
+        if (argv.Length > 0 && argv[0] == "online")
+            return OnlineCommand.Run(argv[1..], stdout, stderr, Print);
         if (args.Count != 1)
         {
             Print(stderr, Usage);

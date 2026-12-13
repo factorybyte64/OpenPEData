@@ -6,27 +6,24 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>OpenPEData</RootNamespace>
     <AssemblyName>OpenPEData</AssemblyName>
-    <Version>0.0.2</Version>
-    <Product>OpenPEData</Product>
-    <Description>Reads TIA Portal projects (project folder, .zapNN archive) and global libraries without TIA Portal; supported versions: TiaVersion.Supported.</Description>
+    <Version>0.1.0</Version>
+    <Description>Reads TIA Portal projects (project folder, .zapNN archive) and global libraries without TIA Portal; supported versions: TiaVersion.Supported. Online access to S7-1200 and S7-1500 CPUs: OpenPEData.Online.</Description>
     <!-- nullable warnings on; Model\*.cs files that iterate the dynamic value trees switch off CS8600/8602 per file -->
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;CS1572;CS1573;CS1574;CS0419</NoWarn>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
-  <!-- NuGet package (dotnet pack dotnet\src\OpenPEData -c Release): no dependencies, MPL-2.0, symbols as .snupkg,
+  <!-- NuGet package (dotnet pack dotnet\src\OpenPEData -c Release): one dependency (BouncyCastle.Cryptography), MPL-2.0, symbols as .snupkg,
        Source Link from the .NET SDK (commit and repository URL are embedded when built from a git checkout) -->
   <PropertyGroup>
     <PackageId>OpenPEData</PackageId>
     <Title>OpenPEData</Title>
-    <Authors>factorybyte64</Authors>
-    <Company>factorybyte64</Company>
-    <Copyright>Copyright (c) 2026 factorybyte64</Copyright>
     <PackageDescription>Open reader for TIA Portal project files without TIA Portal: opens project folders, .zapNN archives,
 global libraries and .zalNN archives and returns devices, PLC software (blocks, tags, data types, code), WinCC Unified
 HMI software (tags, screens, items), libraries, an integrity check of the signed records, cross references and program
-information, as typed results or as JSON. No dependencies. Not affiliated with Siemens AG.</PackageDescription>
-    <PackageTags>TIA-Portal;SIMATIC;STEP7;WinCC-Unified;PLC;S7-1500;parser;reader;automation</PackageTags>
+information, as typed results or as JSON. Online access to S7-1200 and S7-1500 CPUs (read-only by default).
+One dependency: BouncyCastle.Cryptography. Not affiliated with Siemens AG.</PackageDescription>
+    <PackageTags>TIA-Portal;SIMATIC;STEP7;WinCC-Unified;PLC;S7-1500;S7-1200;parser;reader;automation</PackageTags>
     <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
     <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/factorybyte64/OpenPEData</PackageProjectUrl>
@@ -45,6 +42,50 @@ information, as typed results or as JSON. No dependencies. Not affiliated with S
   <ItemGroup>
     <None Include="PACKAGE.md" Pack="true" PackagePath="\" />
     <None Include="..\..\..\NOTICE" Pack="true" PackagePath="\" Link="NOTICE" />
+    <None Include="..\..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Link="THIRD-PARTY-NOTICES.md" />
+  </ItemGroup>
+
+  <!-- Online: keys and data of the HarpoS7 sources (Online/ThirdParty/HarpoS7, MIT, see THIRD-PARTY-NOTICES.md) -->
+  <ItemGroup>
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/Family0/Data/Blobs/Transform12Metadata.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.Family0.Data.Blobs.Transform12Metadata.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/0448ACCBD5A0BFD2.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.0448ACCBD5A0BFD2.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/181B7B0847D11694.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.181B7B0847D11694.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/1B580465BB0551B2.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.1B580465BB0551B2.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/2C1DD211E529278D.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.2C1DD211E529278D.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/580B8A122D42D1C0.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.580B8A122D42D1C0.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/60CDAAA33E0B5D20.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.60CDAAA33E0B5D20.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/65227E2580029B7F.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.65227E2580029B7F.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/6BA412F7F1D965AA.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.6BA412F7F1D965AA.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/99E4632334CC7993.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.99E4632334CC7993.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/ACD68E9BF9901F8B.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.ACD68E9BF9901F8B.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/C4F47B876DA76D52.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.C4F47B876DA76D52.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/D3F9CD55A57FE4EB.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.D3F9CD55A57FE4EB.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/00/E69E7A996524AFAC.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._00.E69E7A996524AFAC.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/01/A95850575DF7B3DE.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._01.A95850575DF7B3DE.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/01/AC9BE476CB324E65.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._01.AC9BE476CB324E65.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/01/BD426B091F08731A.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._01.BD426B091F08731A.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/02/1CE2E82CFB24A8BD.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._02.1CE2E82CFB24A8BD.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/02/808425F90E46629B.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._02.808425F90E46629B.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/02/87FB093E8CE3E247.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._02.87FB093E8CE3E247.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/09013727CCBFBF3C.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.09013727CCBFBF3C.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/4964E2F77A386F64.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.4964E2F77A386F64.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/5A9B6B015F48D284.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.5A9B6B015F48D284.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/950840E428F7C7FA.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.950840E428F7C7FA.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/AE5147B429BBA96C.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.AE5147B429BBA96C.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/B07654AC9CAA4ACA.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.B07654AC9CAA4ACA.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/CE331E08538A26B9.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.CE331E08538A26B9.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/D61B355B59D711A9.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.D61B355B59D711A9.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/03/E90B455D3CC46013.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._03.E90B455D3CC46013.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/04/513606A547499DB4.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._04.513606A547499DB4.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/04/BDE5B1BE1699D79E.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._04.BDE5B1BE1699D79E.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/04/C8BDDA15DE2E3398.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._04.C8BDDA15DE2E3398.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/05/116BB7F9F5C2CEFD.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._05.116BB7F9F5C2CEFD.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/05/539C166302A7E72B.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._05.539C166302A7E72B.bin" />
+    <EmbeddedResource Include="Online/ThirdParty/HarpoS7/PublicKeys/Keys/05/620D50F326F60595.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Keys._05.620D50F326F60595.bin" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
   </ItemGroup>
 
   <ItemGroup>

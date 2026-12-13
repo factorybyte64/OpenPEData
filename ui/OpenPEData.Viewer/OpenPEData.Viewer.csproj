@@ -8,13 +8,9 @@
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <StartupObject>OpenPEData.Viewer.Program</StartupObject>
-    <Product>OpenPEData</Product>
-    <Authors>factorybyte64</Authors>
-    <Company>factorybyte64</Company>
-    <Copyright>Copyright (c) 2026 factorybyte64</Copyright>
-    <Version>0.0.3</Version>
-    <AssemblyVersion>0.0.3.0</AssemblyVersion>
-    <FileVersion>0.0.3.0</FileVersion>
+    <Version>0.0.4</Version>
+    <AssemblyVersion>0.0.4.0</AssemblyVersion>
+    <FileVersion>0.0.4.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Velopack" Version="1.2.0" />
+    <PackageReference Include="Velopack" />
   </ItemGroup>
 
   <!-- The parser runs in process: the library OpenPEData.dll (dotnet\src\OpenPEData); screens are drawn by
@@ -36,6 +32,10 @@
     <Using Include="OpenPEData.Rendering" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPEData.Viewer.Tests" />
+  </ItemGroup>
+
   <!-- Release builds in Visual Studio also create the Velopack setup via ui\scripts\Pack-OpenPEData.ps1.
        Command-line builds skip it unless -p:PackSetup=true is passed; the pack script publishes with PackSetup=false. -->
   <PropertyGroup>
@@ -45,5 +45,12 @@
   <Target Name="PackVelopackSetup" AfterTargets="Build" Condition="'$(PackSetup)' == 'true'">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\scripts\Pack-OpenPEData.ps1&quot; -Configuration $(Configuration)" />
   </Target>
+
+  <!-- license texts and third-party notices go with every copy of the viewer -->
+  <ItemGroup>
+    <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\NOTICE" Link="NOTICE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
 </Project>

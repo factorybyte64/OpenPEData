@@ -1,7 +1,8 @@
 # OpenPEData
 
 Reads TIA Portal V21 projects (project folder, `.apNN`, `.zapNN`) and global libraries (library folder, `.zalNN`)
-without TIA Portal. No dependencies.
+without TIA Portal. Connects to S7-1200 and S7-1500 CPUs (`OpenPEData.Online`). One dependency:
+BouncyCastle.Cryptography.
 
 ```csharp
 using OpenPEData;
@@ -21,7 +22,22 @@ TiaCommunicationInfo comm = project.GetCommunication();   // per PLC: interfaces
 
 Every typed object also has its JSON node (`Json`) with all details. Errors derive from `OpenPEDataException`.
 
+## Online
+
+```csharp
+using OpenPEData.Online;
+
+await using var plc = await PlcConnection.ConnectAsync("192.168.0.1", new OnlineOptions { Password = password });
+PlcStatus status = await plc.GetStatusAsync();
+IReadOnlyList<OnlineBlock> blocks = await plc.GetBlocksAsync();
+IReadOnlyList<OnlineVariable> tags = await plc.ReadTagsAsync();
+```
+
+A connection only reads. Writing values needs `OnlineOptions.AllowWrite`, changing the operating state
+`OnlineOptions.AllowStateChange`. Block sources and program status need dictionary files that are not part of the
+package (`OnlineOptions.DictionaryPath`).
+
 ## License
 
 Mozilla Public License 2.0. Not affiliated with Siemens AG. SIMATIC, STEP 7, TIA Portal and WinCC are trademarks of
-Siemens AG. Provided without warranty.
+Siemens AG. Provided without warranty. Third-party code: `THIRD-PARTY-NOTICES.md`.

@@ -1,6 +1,6 @@
 # OpenPEData for .NET
 
-Library `OpenPEData.dll`, command-line program and test program (.NET 10, no NuGet dependencies), and the library
+Library `OpenPEData.dll`, command-line program and test program (.NET 10; one NuGet dependency: BouncyCastle.Cryptography), and the library
 `OpenPEData.Rendering.dll` that draws screens and faceplate types (.NET 10, Windows).
 
 ## Build
@@ -30,6 +30,35 @@ OpenPEData.Cli.exe <project folder | .ap21 | .zap21 | library folder | .zal21> [
 
 Exit codes: 0 ok, 1 not readable or integrity check failed, 2 wrong arguments.
 
+### Online
+
+```
+OpenPEData.Cli.exe online <host> <command> [arguments] [switches]
+```
+
+| Command | Output |
+| --- | --- |
+| `status` | operating state, identification, cycle times |
+| `blocks` | blocks in the CPU |
+| `block <type> <number>` | source text of a block (needs `--dict`); `--out=<folder>` writes all its parts as files |
+| `dbvalues <number>` | current values of a data block; `--csv=<file>` |
+| `upload [<folder>]` | the whole program as files: external sources, SIMATIC SD documents, values, PLC tags, index |
+| `tags` | PLC tags with current values |
+| `diag` | diagnostic buffer |
+| `diag overview\|buffer\|hw\|alarms\|pn\|json\|follow\|texts` | state and memory, hardware tree, pending alarms, PROFINET interface, text lists |
+| `watch <variable>...` | value changes until Ctrl+C |
+| `monitor <type> <number>` | program status of a code block (needs `--dict`); `--instance=`, `--path=`, `--nw=` |
+| `callers <type> <number>` | call environments of a function or function block |
+| `assess [<type> <number>]` | whether the program status of the code blocks can be shown; sets no measuring point |
+| `write <variable>=<value>...` | writes values; only with `--allow-write` |
+| `setstate run\|stop` | changes the operating state; only with `--allow-state-change` |
+
+Switches: `--password=`, `--password-file=`, `--user=`, `--port=`, `--timeout=`, `--dict=<folder>`, `--json`.
+`OpenPEData.Cli.exe online` lists all of them, also the connection tests and the tools for the object model of a CPU.
+Exit codes: 0 ok, 1 error, 2 wrong arguments or command refused.
+
+The dictionary files for `--dict` are not part of this repository.
+
 ## Library
 
 ```csharp
@@ -52,6 +81,30 @@ TiaProjectInfo? what = TiaProject.Probe(path);       // version and kind without
 - All exceptions derive from `OpenPEDataException`.
 - One instance handles calls one after another; separate instances can run in parallel. Every method takes a
   `CancellationToken`.
+
+### Online
+
+```csharp
+using OpenPEData.Online;
+
+await using var plc = await PlcConnection.ConnectAsync("192.168.0.1", new OnlineOptions { Password = password });
+PlcStatus status = await plc.GetStatusAsync();
+IReadOnlyList<OnlineBlock> blocks = await plc.GetBlocksAsync();
+OnlineDbValues values = await plc.ReadDbValuesAsync(1);
+await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellationToken: stop)) { }
+```
+
+- S7-1200 and S7-1500, with TLS and, for older firmware (S7-1500 before V2.9, S7-1200 before V4.5), without.
+- A connection only reads. `WriteValuesAsync` needs `OnlineOptions.AllowWrite`, `SetOperatingStateAsync` needs
+  `OnlineOptions.AllowStateChange`; otherwise they throw `PlcOperationNotAllowedException`. Writing to a fail-safe CPU
+  is refused unless it is a simulation.
+- Also: `UploadProgramAsync` (whole program as files), `ReadAlarmsAsync`, `ReadHardwareAsync`,
+  `ReadProfinetInterfaceAsync`, `ReadCallEnvironmentsAsync`, `AssessBlockMonitoringAsync`, `ReadMonitorSafetyAsync`;
+  `BlockFiles.Read` reads code blocks from a folder with their XML parts.
+- Block sources, networks, upload of code blocks and program status need dictionary files (`OnlineOptions.DictionaryPath`).
+  `MonitorBlockAsync` supports S7-1500 standard CPUs with firmware V2.5 or later and uses the measuring points of the
+  debug information the CPU holds for the block.
+- Only the types in the namespace `OpenPEData.Online` are public.
 
 ## Screens and faceplate types as images (Windows)
 
@@ -79,3 +132,4 @@ dotnet\tests\OpenPEData.Tests\bin\Release\net10.0\OpenPEData.Tests.exe [name fil
 ```
 
 The tests run against the test projects in `samples\` and the expected results in `baseline.json` and `golden.json`.
+No test opens a network connection.
