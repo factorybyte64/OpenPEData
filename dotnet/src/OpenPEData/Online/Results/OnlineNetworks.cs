@@ -106,3 +106,50 @@ public sealed record MonitoredTransition(int Number, string Name, bool? Valid, b
 /// <param name="Path">The same path as accepted by <see cref="BlockMonitorOptions.Instance"/>.</param>
 /// <param name="InstancePath">Instance of a function block as a path from its global instance data block; null otherwise.</param>
 public sealed record OnlineCallEnvironment(string Label, string Path, string? InstancePath);
+
+/// <summary>Whether the program status of a block can be shown.</summary>
+public enum BlockMonitorVerdict
+{
+    /// <summary>The positions of the measuring points are verified.</summary>
+    Verified,
+    /// <summary>The positions of the measuring points are not verified: refused.</summary>
+    Unverified,
+    /// <summary>Refused to protect the CPU.</summary>
+    Refused,
+    /// <summary>The measuring points are not known yet: monitoring determines them first.</summary>
+    NeedsProbing,
+    /// <summary>GRAPH sequence.</summary>
+    Graph,
+    /// <summary>The measuring points come from the debug information the CPU holds for the block.</summary>
+    DebugInfo,
+}
+
+/// <summary>The assessment of one code block, made without setting a measuring point.</summary>
+/// <param name="Block">The block.</param>
+/// <param name="Verdict">The verdict.</param>
+/// <param name="Reason">Why.</param>
+/// <param name="Networks">Number of networks.</param>
+/// <param name="MeasuringPoints">How the measuring points map to the networks; null when not known.</param>
+/// <param name="HasDebugInfo">The CPU holds debug information for the block.</param>
+/// <param name="KnowHowProtected">The block is know-how protected.</param>
+public sealed record BlockMonitorAssessment(OnlineBlock Block, BlockMonitorVerdict Verdict, string Reason, int Networks,
+    string? MeasuringPoints, bool HasDebugInfo, bool KnowHowProtected)
+{
+    /// <summary>True when <see cref="PlcConnection.MonitorBlockAsync"/> accepts the block without
+    /// <see cref="BlockMonitorOptions.AllowRealCpu"/>.</summary>
+    public bool CanMonitor => Verdict is BlockMonitorVerdict.Verified or BlockMonitorVerdict.NeedsProbing or BlockMonitorVerdict.Graph
+        or BlockMonitorVerdict.DebugInfo;
+}
+
+/// <summary>One rule that protects the CPU while blocks are monitored.</summary>
+/// <param name="Name">What the rule is about.</param>
+/// <param name="State">Its state for this CPU.</param>
+/// <param name="Restricts">True when the rule restricts monitoring on this CPU.</param>
+public sealed record MonitorRule(string Name, string State, bool Restricts);
+
+/// <summary>The rules for monitoring blocks on the connected CPU.</summary>
+/// <param name="MonitoringAllowed">False when the CPU is not monitored at all.</param>
+/// <param name="Refusal">Why not; null when allowed.</param>
+/// <param name="Simulation">The CPU is a simulation.</param>
+/// <param name="Rules">The single rules.</param>
+public sealed record MonitorSafetyInfo(bool MonitoringAllowed, string? Refusal, bool Simulation, IReadOnlyList<MonitorRule> Rules);

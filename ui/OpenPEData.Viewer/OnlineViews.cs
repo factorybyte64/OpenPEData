@@ -135,6 +135,106 @@ internal static class OnlineViews
     public static UIElement Diagnostics(IReadOnlyList<DiagnosticEntry> entries, Action refresh) =>
         WithBar(Table(DiagnosticRows(entries), "The diagnostic buffer is empty."), refresh, Count(entries.Count, "entry").Replace("entrys", "entries"));
 
+    /// <summary>Colour, word and meaning of the verdicts (the same in the tree and in the tabs).</summary>
+    internal static Brush VerdictBrush(BlockMonitorVerdict verdict) => LadDiagram.Fill(verdict switch
+    {
+        BlockMonitorVerdict.Verified or BlockMonitorVerdict.DebugInfo => "#2E9E5B",
+        BlockMonitorVerdict.Unverified => "#C98204",
+        BlockMonitorVerdict.Refused => "#C0362C",
+        BlockMonitorVerdict.NeedsProbing => "#3B6FD8",
+        _ => "#00808B",
+    });
+
+    internal static string VerdictWord(BlockMonitorVerdict verdict) => verdict switch
+    {
+        BlockMonitorVerdict.Verified => "verified",
+        BlockMonitorVerdict.Unverified => "unverified",
+        BlockMonitorVerdict.Refused => "refused",
+        BlockMonitorVerdict.NeedsProbing => "measuring points not known yet",
+        BlockMonitorVerdict.Graph => "GRAPH",
+        _ => "from debug information",
+    };
+
+    internal static string VerdictMeaning(BlockMonitorVerdict verdict) => verdict switch
+    {
+        BlockMonitorVerdict.Verified => "The positions of the measuring points are verified: values are shown at the right statement or rung.",
+        BlockMonitorVerdict.Unverified => "The positions of the measuring points are not verified: monitoring is refused.",
+        BlockMonitorVerdict.Refused => "Refused to protect the CPU.",
+        BlockMonitorVerdict.NeedsProbing => "Monitoring determines the measuring points first, then the positions are checked.",
+        BlockMonitorVerdict.Graph => "GRAPH sequence: monitored with one measuring point at the start of the block.",
+        _ => "The measuring points come from the debug information the CPU holds for the block.",
+    };
+
+    internal static List<string[]> AssessmentRows(BlockMonitorAssessment a) =>
+    [
+        ["Verdict", VerdictWord(a.Verdict)],
+        ["Meaning", VerdictMeaning(a.Verdict)],
+        ["Reason", a.Reason],
+        ["Networks", a.Networks.ToString(CultureInfo.InvariantCulture)],
+        ["Debug information in the CPU", a.HasDebugInfo ? "yes" : "no"],
+        ["Know-how protected", a.KnowHowProtected ? "yes" : "no"],
+    ];
+
+    /// <summary>The assessment of a block with the mapping of its measuring points.</summary>
+    public static UIElement Assessment(BlockMonitorAssessment a)
+    {
+        var panel = new DockPanel();
+        var rows = KeyValues(AssessmentRows(a), VerdictBrush(a.Verdict));
+        DockPanel.SetDock(rows, Dock.Top);
+        panel.Children.Add(rows);
+        panel.Children.Add(new TextBox
+        {
+            Text = a.MeasuringPoints ?? "The mapping of the measuring points is known after the block was monitored once.",
+            IsReadOnly = true, BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = (Brush)Application.Current.FindResource("Line"),
+            Padding = new Thickness(14, 10, 14, 10), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        });
+        return panel;
+    }
+
+    internal static List<string[]> RuleRows(MonitorSafetyInfo info) => [.. info.Rules.Select(r => new[] { r.Name, r.State })];
+
+    /// <summary>The rules that protect the CPU while blocks are monitored.</summary>
+    public static UIElement MonitoringRules(MonitorSafetyInfo info) => new ScrollViewer
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        Content = KeyValues(RuleRows(info), null, info.Rules.Select(r => r.Restricts).ToList()),
+    };
+
+    private static Grid KeyValues(List<string[]> rows, Brush? first, IReadOnlyList<bool>? restricts = null)
+    {
+        var grid = new Grid { Margin = new Thickness(16, 14, 16, 10) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var muted = (Brush)Application.Current.FindResource("Muted");
+        for (int i = 0; i < rows.Count; i++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = new TextBlock { Text = rows[i][0], Foreground = muted, Margin = new Thickness(0, 3, 0, 3) };
+            var value = new TextBox
+            {
+                Text = rows[i][1], IsReadOnly = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0),
+                Margin = new Thickness(0, 3, 0, 3), TextWrapping = TextWrapping.Wrap,
+            };
+            if (i == 0 && first != null) { value.Foreground = first; value.FontWeight = FontWeights.SemiBold; }
+            if (restricts != null) value.Foreground = LadDiagram.Fill(restricts[i] ? "#8A5A00" : "#1E7B45");
+            Grid.SetRow(label, i);
+            Grid.SetRow(value, i);
+            Grid.SetColumn(value, 1);
+            grid.Children.Add(label);
+            grid.Children.Add(value);
+        }
+        return grid;
+    }
+
+    /// <summary>What the viewer did with the CPU, newest line last.</summary>
+    public static UIElement Log(IEnumerable<string> lines) => new TextBox
+    {
+        Text = string.Join(Environment.NewLine, lines), IsReadOnly = true, BorderThickness = new Thickness(0), Padding = new Thickness(12),
+        FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+    };
+
     public static UIElement NeedsDictionaries(string what) =>
         Message(what + (what.EndsWith("s", StringComparison.Ordinal) && what != "Program status" ? " need" : " needs") + " a dictionary folder: choose it in Settings, Online, and connect again.");
 

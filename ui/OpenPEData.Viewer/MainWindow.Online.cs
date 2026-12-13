@@ -62,6 +62,55 @@ public partial class MainWindow
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
+    /// <summary>The assessment of every code block of the connected CPU, by "FB12".</summary>
+    private readonly Dictionary<string, BlockMonitorAssessment> _assessments = new(StringComparer.Ordinal);
+    private readonly List<string> _onlineLog = [];
+    /// <summary>The user released monitoring from the debug information for the connected real CPU.</summary>
+    private bool _realCpuReleased;
+    private bool _onlineSimulation;
+
+    private void OnlineLog(string line) => _onlineLog.Add($"{DateTime.Now:HH:mm:ss}  {line}");
+
+    /// <summary>Assesses every code block (no measuring point is set) and marks it in the tree.</summary>
+    private async Task AssessBlocksAsync(PlcConnection plc, TreeNode online, CancellationToken stop)
+    {
+        _onlineRequests++;
+        try
+        {
+            var rules = await plc.ReadMonitorSafetyAsync(stop);
+            _onlineSimulation = rules.Simulation;
+            OnlineLog(rules.MonitoringAllowed ? "Monitoring: allowed for this CPU" : "Monitoring refused: " + rules.Refusal);
+            var nodes = online.Children.Where(n => n.Kind == NodeKind.OnlineBlocks).SelectMany(n => n.Children)
+                .Where(n => n.Tag is OnlineBlock { Type: "OB" or "FB" or "FC" }).ToList();
+            foreach (var node in nodes)
+            {
+                if (stop.IsCancellationRequested || !ReferenceEquals(_plc, plc)) return;
+                var block = (OnlineBlock)node.Tag!;
+                BlockMonitorAssessment a;
+                try { a = await plc.AssessBlockMonitoringAsync(block.Type, block.Number, null, stop); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { a = new BlockMonitorAssessment(block, BlockMonitorVerdict.Refused, ex.Message, 0, null, false, false); }
+                _assessments[block.Type + block.Number] = a;
+                MarkBlock(node, a);
+                OnlineLog($"{block.Type}{block.Number} {block.Name}: {OnlineViews.VerdictWord(a.Verdict)} ({a.Reason})");
+            }
+            OnlineLog($"{nodes.Count} code blocks assessed, no measuring point set");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            OnlineLog("Assessment: " + ex.Message);
+        }
+        catch (OperationCanceledException) { }
+        finally { _onlineRequests--; }
+    }
+
+    /// <summary>The dot of a block: green when its program status can be shown, else the colour of the verdict.</summary>
+    internal static void MarkBlock(TreeNode node, BlockMonitorAssessment a)
+    {
+        node.Badge = OnlineViews.VerdictBrush(a.Verdict);
+        node.BadgeTip = (a.CanMonitor ? "Program status: " : "No program status: ") + OnlineViews.VerdictWord(a.Verdict) + "\n" + a.Reason;
+    }
+
     private async Task ConnectAsync(string host, string? password)
     {
         if (_plc != null) Disconnect("Disconnected.");
@@ -85,6 +134,12 @@ public partial class MainWindow
             _onlineCts = new CancellationTokenSource();
             _onlineNode = BuildOnlineNode(host, blocks);
             _top.Add(_onlineNode);
+            _assessments.Clear();
+            _onlineLog.Clear();
+            _realCpuReleased = false;
+            _onlineSimulation = false;
+            OnlineLog($"Connected to {host}, {(plc.IsEncrypted ? "encrypted" : "not encrypted")}, {blocks.Count} blocks");
+            if (_onlineDictionaries) _ = AssessBlocksAsync(plc, _onlineNode, _onlineCts.Token);
             ConnectText.Text = "Disconnect";
             if (!App.Batch)
             {
@@ -158,6 +213,8 @@ public partial class MainWindow
                     var s = await plc.GetStatusAsync(stop);
                     return OnlineViews.Status(s, plc, () => Refresh(node), () => Disconnect("Disconnected."));
                 }));
+                yield return ("Monitoring rules", () => FromCpu(async () => OnlineViews.MonitoringRules(await plc.ReadMonitorSafetyAsync(stop))));
+                yield return ("Log", () => OnlineViews.Log(_onlineLog));
                 break;
             case NodeKind.OnlineBlocks when node.Tag is IReadOnlyList<OnlineBlock> blocks:
                 yield return ("Blocks", () => OnlineViews.Blocks(blocks));
@@ -176,7 +233,17 @@ public partial class MainWindow
                     ? FromCpu(async () => OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop)))
                     : OnlineViews.NeedsDictionaries("Block sources"));
                 if (block.Type is "OB" or "FB" or "FC")
+                {
                     yield return ("Program status", () => _onlineDictionaries ? ProgramStatus(plc, block) : OnlineViews.NeedsDictionaries("Program status"));
+                    if (_onlineDictionaries)
+                        yield return ("Assessment", () => FromCpu(async () =>
+                        {
+                            var a = await plc.AssessBlockMonitoringAsync(block.Type, block.Number, null, stop);
+                            _assessments[block.Type + block.Number] = a;
+                            MarkBlock(node, a);
+                            return OnlineViews.Assessment(a);
+                        }));
+                }
                 break;
             case NodeKind.OnlineTags:
                 yield return ("Tags", () => FromCpu(async () => OnlineViews.Tags(await plc.ReadTagsAsync(true, stop), () => Refresh(node))));
@@ -243,6 +310,25 @@ public partial class MainWindow
         };
         DockPanel.SetDock(graphic, Dock.Right);
         bar.Children.Insert(1, graphic);
+        // a real CPU: monitoring from the debug information needs the release of the user, once per connection
+        var release = new CheckBox
+        {
+            Content = "Release for this CPU", IsChecked = _realCpuReleased, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Visibility = _onlineSimulation ? Visibility.Collapsed : Visibility.Visible,
+            ToolTip = "Monitor this real CPU with the measuring points of the debug information it holds for the block",
+        };
+        release.Click += (_, _) =>
+        {
+            if (release.IsChecked == true && !ConfirmDialog.Ask(this, "Release for this CPU",
+                    $"Program status of the real CPU {plc.Host} with the measuring points of the debug information it holds for its blocks.\n\n" +
+                    "Only with the release of the owner of the CPU. The viewer sets measuring points like the block editor, writes no values, " +
+                    "checks the operating state after every sample and stops when the CPU leaves RUN.", "Release"))
+                release.IsChecked = false;
+            _realCpuReleased = release.IsChecked == true;
+            if (_realCpuReleased) OnlineLog($"Release for the real CPU {plc.Host} given");
+        };
+        DockPanel.SetDock(release, Dock.Right);
+        bar.Children.Insert(1, release);
         // call environment of a function or function block: every call, or one call path read from the CPU
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         var environment = new ComboBox
@@ -326,9 +412,11 @@ public partial class MainWindow
                 string chosen = environment.Text.Trim();
                 var options = new BlockMonitorOptions
                 {
-                    Progress = new Progress<string>(line => note.Text = line),
+                    Progress = new Progress<string>(line => { note.Text = line; OnlineLog("  " + line.Trim()); }),
                     Instance = chosen.Length == 0 ? null : paths.GetValueOrDefault(chosen, chosen),
+                    AllowRealCpu = _realCpuReleased,
                 };
+                OnlineLog($"Monitoring {block.Type}{block.Number} {block.Name} started" + (options.Instance is { } inst ? ", call environment " + inst : ""));
                 var samples = 0;
                 await foreach (var sample in plc.MonitorBlockAsync(block.Type, block.Number, options, mine.Token))
                 {
@@ -359,6 +447,7 @@ public partial class MainWindow
             }
             finally
             {
+                OnlineLog($"Monitoring {block.Type}{block.Number} ended: {note.Text}");
                 if (ReferenceEquals(_monitorCts, mine)) _monitorCts = null;
                 mine.Dispose();
                 own = null;

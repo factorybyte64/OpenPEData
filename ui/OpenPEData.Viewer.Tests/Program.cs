@@ -520,6 +520,18 @@ public static class Program
         Eq(true, scl.Scroller.Content is StackPanel { Children.Count: 4 }, "online status: GRAPH steps and transitions");
         scl.Show(null);
         Eq(true, ReferenceEquals(scl.Scroller.Content, scl.List), "online status: back to the networks");
+        // assessment of a block: dot in the tree, rows of the tab
+        var verified = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.Verified, "known block version", 3, "N1: 2 points", true, false);
+        var refused = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.Refused, "firmware not verified", 0, null, false, false);
+        var dot = new TreeNode("Main", NodeKind.OnlineBlock) { Tag = block };
+        Eq(true, dot.Badge == null, "online assessment: no dot before the assessment");
+        MainWindow.MarkBlock(dot, verified);
+        Eq("Program status: verified\nknown block version", dot.BadgeTip, "online assessment: tip");
+        MainWindow.MarkBlock(dot, refused);
+        Eq("No program status: refused\nfirmware not verified", dot.BadgeTip, "online assessment: tip of a refused block");
+        Eq(true, verified.CanMonitor && !refused.CanMonitor, "online assessment: can monitor");
+        Eq("Verdict=verified|Networks=3", string.Join("|", OnlineViews.AssessmentRows(verified).Where(r => r[0] is "Verdict" or "Networks").Select(r => r[0] + "=" + r[1])), "online assessment: rows");
+        Eq("Firmware=not verified", string.Join("|", OnlineViews.RuleRows(new(false, "x", false, [new("Firmware", "not verified", true)])).Select(r => r[0] + "=" + r[1])), "online rules: rows");
         double before = ZoomScrollViewer.Factor;
         ZoomScrollViewer.Step(1);
         Eq(1.1, ZoomScrollViewer.Factor, "online diagrams: zoom step");

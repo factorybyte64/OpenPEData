@@ -17,6 +17,12 @@ public sealed record BlockMonitorOptions
     /// application data of the user.</summary>
     public string? CacheFolder { get; init; }
 
+    /// <summary>Releases the monitoring of a real CPU with the measuring points of the debug information the CPU holds
+    /// for the block (the points the block editor uses). Only for CPU types and firmware it was verified with, only in
+    /// RUN; the operating state is checked after every sample. False: a real CPU is monitored only when the positions of
+    /// the block are verified. A simulation needs no release.</summary>
+    public bool AllowRealCpu { get; init; }
+
     /// <summary>Receives progress messages while the block is prepared.</summary>
     public IProgress<string>? Progress { get; init; }
 }
@@ -62,12 +68,43 @@ public sealed partial class PlcConnection
         options ??= new BlockMonitorOptions();
         if (_dictionaries.DictionaryCount == 0)
             throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to monitor blocks.", Host);
-        string cacheRoot = options.CacheFolder ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenPEData", "online-cache");
+        string cacheRoot = options.CacheFolder ?? DefaultCacheFolder;
 
-        var (client, prepared) = await PrepareMonitorAsync(type, number, options, cacheRoot, cancellationToken).ConfigureAwait(false);
-        await using var run = new MonitorRun(client, prepared, options.SampleTimeout);
-        foreach (string note in prepared.Notes) options.Progress?.Report(note);
+        var (client, exact, prepared) = await PrepareMonitorAsync(type, number, options, cacheRoot, cancellationToken).ConfigureAwait(false);
+        if (exact is not null)
+        {
+            await using var exactRun = new DebugInfoRun(client, exact, options.SampleTimeout);
+            foreach (string note in exact.Notes) options.Progress?.Report(note);
+            options.Progress?.Report("Measuring points from the debug information of the block.");
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                (int Number, List<ElementValue> Values)? sample;
+                try { sample = await exactRun.NextAsync().WaitAsync(cancellationToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+                catch (Exception e) { throw Wrap(e, Host, "monitor the block"); }
+                if (sample is null)
+                {
+                    if (exactRun.LeftRun) throw new PlcConnectionException("The CPU left RUN: monitoring stopped.", Host);
+                    break;
+                }
+                if (exact.Source.Networks.Count == 0)
+                {
+                    // know-how protected: no networks, the values only
+                    var lines = sample.Value.Values.Where(v => v.Valid).GroupBy(v => v.Network).OrderBy(g => g.Key).SelectMany(g =>
+                        new[] { $"Network {g.Key}" }.Concat(g.GroupBy(v => (v.ElementId, v.Key)).Select(x => $"   {x.First().TypeName,-8} {x.First().Text}")));
+                    yield return new BlockMonitorSample(sample.Value.Number, DateTime.Now, string.Join(Environment.NewLine, lines));
+                    continue;
+                }
+                var networks = DebugInfoStatus.Build(exact.Source, sample.Value.Values);
+                yield return new BlockMonitorSample(sample.Value.Number, DateTime.Now, BlockMonitor.Render(networks))
+                {
+                    Networks = [.. networks.Select(ToPublic)],
+                };
+            }
+            yield break;
+        }
+        await using var run = new MonitorRun(client, prepared!, options.SampleTimeout);
+        foreach (string note in prepared!.Notes) options.Progress?.Report(note);
         while (!cancellationToken.IsCancellationRequested)
         {
             MonitorSnapshot? snapshot;
@@ -100,6 +137,60 @@ public sealed partial class PlcConnection
     };
 
     private CallEnvironments? _callEnvironments;
+    private CpuSafety? _cpuSafety;
+
+    private async Task<CpuSafety> CpuSafetyAsync(CancellationToken ct)
+    {
+        if (_cpuSafety is not null) return _cpuSafety;
+        var cpu = await _client.ReadCpuStatusAsync(ct).ConfigureAwait(false);
+        var evidence = await SimulatorEvidence.ForCheckAsync(_client, Host, cpu, ct).ConfigureAwait(false);
+        return _cpuSafety = MonitorPipeline.AssessCpu(Host, cpu, evidence);
+    }
+
+    /// <summary>Reads the rules for monitoring blocks on this CPU. Sets no measuring point.</summary>
+    public Task<MonitorSafetyInfo> ReadMonitorSafetyAsync(CancellationToken cancellationToken = default) =>
+        RunAsync("read the monitoring rules", async ct =>
+        {
+            var s = await CpuSafetyAsync(ct).ConfigureAwait(false);
+            return new MonitorSafetyInfo(s.MonitoringAllowed, s.Refusal, s.Simulator,
+            [
+                new("Monitoring", s.MonitoringAllowed ? "allowed" : "refused: " + s.Refusal, !s.MonitoringAllowed),
+                new("CPU family", s.FamilyVerified ? "verified" : "not verified", !s.FamilyVerified),
+                new("Firmware", s.FirmwareVerified ? "verified: " + s.Evidence : "not verified", !s.FirmwareVerified),
+                new("Determining measuring points", s.ProbingRefused ? "refused on this firmware: only known measuring points are used"
+                    : s.FastProbe ? "with started jobs" : "jobs are created but never started", s.ProbingRefused),
+                new("Blocks calling an FC without parameters", s.ParameterlessFcCallsRefused ? "refused on this firmware" : "allowed",
+                    s.ParameterlessFcCallsRefused),
+                new("Unverified positions", "always refused", false),
+                new("Real CPU", s.Simulator ? "simulation" : "only with the release for this CPU or with verified positions; RUN is checked after every sample", !s.Simulator),
+            ]);
+        }, cancellationToken);
+
+    /// <summary>Assesses whether the program status of a code block can be shown. Reads the block; sets no measuring
+    /// point. Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>
+    /// <param name="type">"OB", "FB" or "FC".</param>
+    /// <param name="number">Block number.</param>
+    /// <param name="cacheFolder">Folder with the measuring points of earlier runs; null for the default of
+    /// <see cref="BlockMonitorOptions.CacheFolder"/>.</param>
+    public Task<BlockMonitorAssessment> AssessBlockMonitoringAsync(string type, int number, string? cacheFolder = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_dictionaries.DictionaryCount == 0)
+            throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to assess blocks.", Host);
+        return RunAsync("assess the block", async ct =>
+        {
+            var blocks = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
+            var block = Find(blocks, type, number);
+            var safety = await CpuSafetyAsync(ct).ConfigureAwait(false);
+            string cacheDir = MonitorPipeline.CacheDir(cacheFolder ?? DefaultCacheFolder, string.Join("_", Host.Split(Path.GetInvalidFileNameChars())));
+            var a = await MonitorPipeline.AssessAsync(_client, block, _dictionaries, cacheDir, safety, ct).ConfigureAwait(false);
+            return new BlockMonitorAssessment(new OnlineBlock(block.Type, block.Number, block.Name, null), (BlockMonitorVerdict)(int)a.Verdict,
+                a.Reason, a.Networks, a.Mapping, a.HasDebugInfo, a.KnowHowProtected);
+        }, cancellationToken);
+    }
+
+    private static string DefaultCacheFolder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenPEData", "online-cache");
 
     /// <summary>Lists the ways a function or function block is called in the program of the CPU, for
     /// <see cref="BlockMonitorOptions.Instance"/>. Reads the calling blocks; the first call can take a while.
@@ -156,7 +247,7 @@ public sealed partial class PlcConnection
             return new OnlineBlockNetworks(ToPublic(block), networks, operands);
         }, cancellationToken);
 
-    private async Task<(S7CommPlusClient Client, PreparedMonitor Prepared)> PrepareMonitorAsync(string type, int number,
+    private async Task<(S7CommPlusClient Client, DebugInfoPrepared? Exact, PreparedMonitor? Prepared)> PrepareMonitorAsync(string type, int number,
         BlockMonitorOptions options, string cacheRoot, CancellationToken ct)
     {
         S7CommPlusClient? client = null;
@@ -167,10 +258,14 @@ public sealed partial class PlcConnection
             if (block.Type is not ("OB" or "FB" or "FC"))
                 throw new PlcConnectionException($"{block.Type}{block.Number} is not a code block.", Host);
             client = await MonitorPipeline.OpenAsync(Host, _options.Password, ct).ConfigureAwait(false);
+            string cacheDir = MonitorPipeline.CacheDir(cacheRoot, string.Join("_", Host.Split(Path.GetInvalidFileNameChars())));
+            // first the measuring points of the debug information (as the block editor); null when that way does not apply
+            var exact = await DebugInfoPipeline.PrepareAsync(client, Host, block, _dictionaries, cacheDir, options.AllowRealCpu,
+                options.Progress, ct, options.Instance).ConfigureAwait(false);
+            if (exact is not null) return (client, exact, null);
             var prepared = await MonitorPipeline.PrepareAsync(client, Host, _options.Password, block, _dictionaries,
-                MonitorPipeline.CacheDir(cacheRoot, string.Join("_", Host.Split(Path.GetInvalidFileNameChars()))), allowUnverifiedPositions: false, options.Progress, ct, options.Instance)
-                .ConfigureAwait(false);
-            return (client, prepared);
+                cacheDir, allowUnverifiedPositions: false, options.Progress, ct, options.Instance).ConfigureAwait(false);
+            return (client, null, prepared);
         }
         catch (Exception e)
         {

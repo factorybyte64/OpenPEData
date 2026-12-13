@@ -98,6 +98,13 @@ public sealed class TreeNode : INotifyPropertyChanged
         return child;
     }
 
+    private System.Windows.Media.Brush? _badge;
+    /// <summary>A coloured dot after the name (a block of a connected CPU: whether it can be monitored); null for none.</summary>
+    public System.Windows.Media.Brush? Badge { get => _badge; set => Set(ref _badge, value); }
+
+    private string? _badgeTip;
+    public string? BadgeTip { get => _badgeTip; set => Set(ref _badgeTip, value); }
+
     private bool _isExpanded;
     public bool IsExpanded { get => _isExpanded; set => Set(ref _isExpanded, value); }
 
