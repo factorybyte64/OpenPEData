@@ -13,6 +13,13 @@ public sealed record BlockMonitorOptions
     /// <summary>Time to wait for one sample. No sample in this time means the block (or the instance) is not executed.</summary>
     public TimeSpan SampleTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// True: a block (or instance) that is not executed does not end the monitoring; it goes on waiting until it is
+    /// canceled, as the block editor does. On a real CPU the operating state is still checked every
+    /// <see cref="SampleTimeout"/>. False (default): the sequence ends after <see cref="SampleTimeout"/> without a sample.
+    /// </summary>
+    public bool KeepWaiting { get; init; }
+
     /// <summary>Folder for data kept between runs (measuring points per block version). Null: a folder below the local
     /// application data of the user.</summary>
     public string? CacheFolder { get; init; }
@@ -74,7 +81,7 @@ public sealed partial class PlcConnection
         var (client, exact, prepared) = await PrepareMonitorAsync(type, number, options, cacheRoot, cancellationToken).ConfigureAwait(false);
         if (exact is not null)
         {
-            await using var exactRun = new DebugInfoRun(client, exact, options.SampleTimeout);
+            await using var exactRun = new DebugInfoRun(client, exact, options.SampleTimeout, options.KeepWaiting);
             foreach (string note in exact.Notes) options.Progress?.Report(note);
             options.Progress?.Report("Measuring points from the debug information of the block.");
             while (!cancellationToken.IsCancellationRequested)
@@ -104,7 +111,7 @@ public sealed partial class PlcConnection
             }
             yield break;
         }
-        await using var run = new MonitorRun(client, prepared!, options.SampleTimeout);
+        await using var run = new MonitorRun(client, prepared!, options.SampleTimeout, options.KeepWaiting);
         foreach (string note in prepared!.Notes) options.Progress?.Report(note);
         while (!cancellationToken.IsCancellationRequested)
         {

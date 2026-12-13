@@ -100,6 +100,14 @@
         <Border DockPanel.Dock="Bottom" Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="10,4">
             <DockPanel>
                 <ProgressBar x:Name="Busy" DockPanel.Dock="Right" Width="140" Height="10" IsIndeterminate="True" Visibility="Collapsed"/>
+                <!-- program status: the mark moves on with every sample that arrives -->
+                <Border x:Name="MonitorActivity" DockPanel.Dock="Right" Width="66" Height="10" Margin="8,0,0,0" Visibility="Collapsed"
+                        Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" SnapsToDevicePixels="True"
+                        ToolTip="Program status: moves with every sample received from the CPU">
+                    <Canvas ClipToBounds="True">
+                        <Rectangle x:Name="MonitorActivityMark" Width="16" Height="8" Fill="#2EA043"/>
+                    </Canvas>
+                </Border>
                 <TextBlock x:Name="StatusText" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"
                            Text="Open a TIA file, or drag a project, archive, library or project folder here."/>
             </DockPanel>

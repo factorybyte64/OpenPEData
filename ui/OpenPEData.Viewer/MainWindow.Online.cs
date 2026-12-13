@@ -206,6 +206,11 @@ public partial class MainWindow
     /// <summary>The start button of the program status tab shown last, for the start option --monitor.</summary>
     private Button? _monitorStart;
 
+    /// <summary>Time without a sample after which the program status says that the block is not executed.</summary>
+    private static readonly TimeSpan NoStatusAfter = TimeSpan.FromSeconds(3);
+    private static readonly Brush ActivityLive = new SolidColorBrush(Color.FromRgb(0x2E, 0xA0, 0x43));
+    private static readonly Brush ActivityIdle = new SolidColorBrush(Color.FromRgb(0xB8, 0xBE, 0xC6));
+
     /// <summary>The nodes of a folder with block files: the blocks by type and number.</summary>
     internal static TreeNode BuildBlockFilesNode(string folder, IReadOnlyList<BlockFile> blocks)
     {
@@ -447,9 +452,15 @@ public partial class MainWindow
         };
         DockPanel.SetDock(ended, Dock.Top);
         panel.Children.Add(ended);
-        void Ended(string? message)
+        var warnInk = endedText.Foreground;
+        var warnFill = ended.Background;
+        var warnLine = ended.BorderBrush;
+        void Ended(string? message, bool info = false)
         {
             endedText.Text = message ?? "";
+            endedText.Foreground = info ? (Brush)FindResource("Muted") : warnInk;
+            ended.Background = info ? new SolidColorBrush(Color.FromRgb(0xF1, 0xF3, 0xF6)) : warnFill;
+            ended.BorderBrush = info ? (Brush)FindResource("Line") : warnLine;
             ended.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
         }
         panel.Children.Add(content);
@@ -488,9 +499,11 @@ public partial class MainWindow
                 }
                 ShowContent();
                 string chosen = environment.Text.Trim();
+                var active = System.Diagnostics.Stopwatch.StartNew();   // time since the last sign of life
                 var options = new BlockMonitorOptions
                 {
-                    Progress = new Progress<string>(line => { note.Text = line; OnlineLog("  " + line.Trim()); }),
+                    Progress = new Progress<string>(line => { note.Text = line; OnlineLog("  " + line.Trim()); active.Restart(); }),
+                    KeepWaiting = true,   // a block that is not called is waited for, as in the block editor
                     Instance = chosen.Length == 0 ? null : paths.GetValueOrDefault(chosen, chosen),
                     AllowRealCpu = _realCpuReleased,
                 };
@@ -508,10 +521,42 @@ public partial class MainWindow
                     }
                 });
                 var pause = TimeSpan.FromMilliseconds(250);
+                int counted = 0;
+                bool idle = false;
+                MonitorActivityMark.Fill = ActivityLive;
+                MonitorActivity.Visibility = Visibility.Visible;
                 while (true)
                 {
                     bool ended = pump.IsCompleted;
-                    if (Volatile.Read(ref latest) is { } sample && !ReferenceEquals(sample, shown))
+                    // the mark in the status bar moves on whenever samples arrived since the last look
+                    int arrived = Volatile.Read(ref samples);
+                    if (arrived != counted)
+                    {
+                        counted = arrived;
+                        active.Restart();
+                        double next = Canvas.GetLeft(MonitorActivityMark) is var left && !double.IsNaN(left) ? left + 8 : 0;
+                        Canvas.SetLeft(MonitorActivityMark, next > 56 ? -8 : next);
+                        if (idle)
+                        {
+                            idle = false;
+                            text.Opacity = 1;
+                            MonitorActivityMark.Fill = ActivityLive;
+                            Ended(null);
+                        }
+                    }
+                    else if (!idle && !ended && active.Elapsed >= NoStatusAfter)
+                    {
+                        // nothing arrives: the block is not called at the moment; the monitoring goes on
+                        idle = true;
+                        Ended("No status information: the block is not executed at the moment. Monitoring keeps running.", info: true);
+                        note.Text = "Waiting for the block to be executed …";
+                        // no values while nothing is executed: the networks keep their size, the text is dimmed
+                        if (shown is { Networks.Count: > 0 }) diagrams?.Show([]);
+                        text.Opacity = 0.45;
+                        MonitorActivityMark.Fill = ActivityIdle;
+                        shown = null;
+                    }
+                    if (!idle && Volatile.Read(ref latest) is { } sample && !ReferenceEquals(sample, shown))
                     {
                         var drawn = System.Diagnostics.Stopwatch.StartNew();
                         shown = sample;
@@ -558,6 +603,8 @@ public partial class MainWindow
             }
             finally
             {
+                MonitorActivity.Visibility = Visibility.Collapsed;
+                text.Opacity = 1;
                 OnlineLog($"Monitoring {block.Type}{block.Number} ended: {(ended.Visibility == Visibility.Visible ? endedText.Text : note.Text)}");
                 if (ReferenceEquals(_monitorCts, mine)) _monitorCts = null;
                 mine.Dispose();

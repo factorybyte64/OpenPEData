@@ -383,6 +383,7 @@ internal sealed class MonitorRun : IAsyncDisposable
     private readonly TimeSpan _timeout;
     private WatchSession? _session;
     private WatchSample? _first;
+    private readonly bool _keepWaiting;
     private WatchSample?[]? _parts;
     private int _turn;
     private int _count;
@@ -393,9 +394,10 @@ internal sealed class MonitorRun : IAsyncDisposable
     /// <summary>True after a sample did not arrive in time: the connection is closed and the run is over.</summary>
     public bool TimedOut { get; private set; }
 
-    public MonitorRun(S7CommPlusClient client, PreparedMonitor prepared, TimeSpan timeout)
+    /// <param name="keepWaiting">A block that is not executed does not end the run: the wait goes on until the caller ends it.</param>
+    public MonitorRun(S7CommPlusClient client, PreparedMonitor prepared, TimeSpan timeout, bool keepWaiting = false)
     {
-        _client = client; _prep = prepared; _timeout = timeout;
+        _client = client; _prep = prepared; _timeout = timeout; _keepWaiting = keepWaiting;
     }
 
     /// <summary>The next evaluated sample, or null when none arrived within the timeout (block not executed).</summary>
@@ -411,6 +413,8 @@ internal sealed class MonitorRun : IAsyncDisposable
                 s = _first;
             }
             else s = await _session.ReadSampleAsync(_timeout).ConfigureAwait(false);
+            // not executed at the moment: the job stays and the wait goes on (only the wait was given up)
+            while (s is null && _keepWaiting) s = await _session.ReadSampleAsync(_timeout).ConfigureAwait(false);
             if (s is null) { TimedOut = true; return null; }
             _count++;
             if (_prep.Graph is { } g)
@@ -423,16 +427,19 @@ internal sealed class MonitorRun : IAsyncDisposable
         // Several jobs: the CPU runs one job of a block at a time, so the jobs take turns. Every job that has recorded
         // gives a sample with the newest values of the other parts; the first sample waits for every part.
         _parts ??= new WatchSample?[_prep.Jobs.Count];
+        bool recorded = false;
         do
         {
             var (session, part) = await WatchSession.StartAndReadAsync(_client, _prep.WatchRef, _prep.Jobs[_turn], _timeout,
                 restartAfter: RestartAfter, singleResult: true).ConfigureAwait(false);
             await using var _s = session;
+            if (part is null && _keepWaiting) continue;   // not executed at the moment: the same job again
             if (part is null) { TimedOut = true; return null; }
             _parts[_turn] = part;
             _turn = (_turn + 1) % _parts.Length;
+            recorded = true;
         }
-        while (_parts.Any(p => p is null));
+        while (!recorded || _parts.Any(p => p is null));
         _count++;
         return new MonitorSnapshot(DateTime.Now, _count, _prep.Monitor!.Evaluate(_parts!), null, null);
     }

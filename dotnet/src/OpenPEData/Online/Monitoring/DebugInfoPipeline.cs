@@ -174,7 +174,7 @@ internal static class DebugInfoPipeline
 /// A running DebugInfo monitor on its own connection: one sample = every job started, read once and deleted.
 /// On a real CPU the operating state is checked after every job; the run stops when it left RUN.
 /// </summary>
-internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared prepared, TimeSpan timeout) : IAsyncDisposable
+internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared prepared, TimeSpan timeout, bool keepWaiting = false) : IAsyncDisposable
 {
     private int _count;
     private WatchSample?[]? _parts;
@@ -192,22 +192,25 @@ internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared pr
         // The CPU runs one job of a block at a time, so the jobs take turns. Every job that has recorded gives a sample
         // with the newest values of the other jobs; the first sample waits for every job.
         _parts ??= new WatchSample?[prepared.Jobs.Count];
+        bool recorded = false;
         do
         {
             var layout = prepared.Jobs[_turn];
             var (session, smp) = await WatchSession.StartAndReadAsync(client, prepared.WatchRef, layout, timeout,
                 restartAfter: MonitorRun.RestartAfter, singleResult: true).ConfigureAwait(false);
             await using var _s = session;
-            if (smp is null) { TimedOut = true; return null; }
+            if (smp is null && !keepWaiting) { TimedOut = true; return null; }
             if (prepared.RealCpu && !DebugInfoPipeline.IsRun(await client.ReadCpuStatusAsync().ConfigureAwait(false)))
             {
                 LeftRun = true;
                 return null;
             }
+            if (smp is null) continue;   // not executed at the moment: the same job again
             _parts[_turn] = smp;
             _turn = (_turn + 1) % _parts.Length;
+            recorded = true;
         }
-        while (_parts.Any(p => p is null));
+        while (!recorded || _parts.Any(p => p is null));
         return (++_count, prepared.Watch.Evaluate([.. prepared.Jobs.Select((layout, i) => (layout, _parts[i]!))]));
     }
 
