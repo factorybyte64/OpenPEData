@@ -94,6 +94,7 @@ public partial class MainWindow : Window
             ScreenRenderer.InScreenWindows = ViewerSettings.Current.ScreensInWindows;
             // the switch "Like runtime" sits on the screen preview: draw the current screen again
             ScreenPreview.RuntimeVisibilityChanged = () => { if (Tree.SelectedItem is TreeNode n) ShowNode(n); };
+            var monitor = args.Remove("--monitor");    // start the program status of the block selected with --select
             var verify = args.Remove("--verify");
             var xref = args.Remove("--xref");
             var proginfo = args.Remove("--proginfo");
@@ -125,6 +126,14 @@ public partial class MainWindow : Window
                 foreach (var t in DetailTabs.Items.OfType<TabItem>())
                     if ((t.Header as string ?? "").StartsWith(tab, StringComparison.OrdinalIgnoreCase)) { t.IsSelected = true; break; }
             if (tab != null) await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            if (monitor)
+            {
+                foreach (var t in DetailTabs.Items.OfType<TabItem>())
+                    if (t.Header as string == "Program status") t.IsSelected = true;
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                _monitorFromStartOption = _monitorStart != null;
+                _monitorStart?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            }
             // a command line run whose project could not be read has ended already (exit code 1): no output file
             if ((screenWindows ?? screenPng) != null && _root == null)
             {

@@ -203,6 +203,10 @@ public partial class MainWindow
 
     private TreeNode? _blockFilesNode;
 
+    /// <summary>The start button of the program status tab shown last, for the start option --monitor.</summary>
+    private Button? _monitorStart;
+    private bool _monitorFromStartOption;
+
     /// <summary>The nodes of a folder with block files: the blocks by type and number.</summary>
     internal static TreeNode BuildBlockFilesNode(string folder, IReadOnlyList<BlockFile> blocks)
     {
@@ -350,6 +354,7 @@ public partial class MainWindow
     private UIElement ProgramStatus(PlcConnection plc, OnlineBlock block)
     {
         var start = new Button { Content = "Start monitoring", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left };
+        _monitorStart = start;
         var note = new TextBlock
         {
             Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
@@ -452,7 +457,9 @@ public partial class MainWindow
                 Stop();
                 return;
             }
-            if (!ConfirmDialog.Ask(this, "Start monitoring",
+            bool asked = !_monitorFromStartOption;   // the start option is the request itself
+            _monitorFromStartOption = false;
+            if (asked && !ConfirmDialog.Ask(this, "Start monitoring",
                     $"Program status of {block.Type}{block.Number} \"{block.Name}\" on {plc.Host}.\n\n" +
                     "The viewer sets measuring points in the running program of the CPU and removes them when monitoring stops. " +
                     "It does not write values and does not change the operating state.", "Start monitoring"))
@@ -462,6 +469,7 @@ public partial class MainWindow
             var mine = own;
             start.Content = "Stop monitoring";
             note.Text = "Preparing …";
+            text.TextWrapping = TextWrapping.NoWrap;
             text.Text = "";
             try
             {
@@ -480,15 +488,38 @@ public partial class MainWindow
                     AllowRealCpu = _realCpuReleased,
                 };
                 OnlineLog($"Monitoring {block.Type}{block.Number} {block.Name} started" + (options.Instance is { } inst ? ", call environment " + inst : ""));
+                // A block delivers one sample per execution, that is per PLC cycle. The samples are taken off the window's
+                // thread and only the latest one is drawn, a few times per second, so the window stays operable.
                 var samples = 0;
-                await foreach (var sample in plc.MonitorBlockAsync(block.Type, block.Number, options, mine.Token))
+                BlockMonitorSample? latest = null, shown = null;
+                var pump = Task.Run(async () =>
                 {
-                    samples++;
-                    text.Text = sample.Text;
-                    if (sample.Networks.Count > 0) diagrams?.Show(sample.Networks);
-                    else if (sample.Steps.Count > 0) diagrams?.ShowGraph(sample.Steps, sample.Transitions);
-                    note.Text = $"Sample {sample.Number}, {sample.Timestamp:HH:mm:ss.fff}";
+                    await foreach (var sample in plc.MonitorBlockAsync(block.Type, block.Number, options, mine.Token).ConfigureAwait(false))
+                    {
+                        Volatile.Write(ref latest, sample);
+                        Interlocked.Increment(ref samples);
+                    }
+                });
+                var pause = TimeSpan.FromMilliseconds(250);
+                while (true)
+                {
+                    bool ended = pump.IsCompleted;
+                    if (Volatile.Read(ref latest) is { } sample && !ReferenceEquals(sample, shown))
+                    {
+                        var drawn = System.Diagnostics.Stopwatch.StartNew();
+                        shown = sample;
+                        text.Text = sample.Text;
+                        if (sample.Networks.Count > 0) diagrams?.Show(sample.Networks);
+                        else if (sample.Steps.Count > 0) diagrams?.ShowGraph(sample.Steps, sample.Transitions);
+                        note.Text = $"Sample {sample.Number}, {sample.Timestamp:HH:mm:ss.fff}";
+                        // a large block takes long to draw: leave at least twice that time for input
+                        pause = TimeSpan.FromMilliseconds(Math.Clamp(drawn.ElapsedMilliseconds * 2, 250, 2000));
+                    }
+                    if (ended) break;
+                    await Task.WhenAny(pump, Task.Delay(pause));
+                    await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Input);   // pending input first
                 }
+                await pump;   // an error of the monitoring surfaces here
                 note.Text = mine.IsCancellationRequested ? "Stopped." : samples == 0
                     ? "No sample: the block is not executed." : "Ended: the block is no longer executed.";
             }
@@ -499,6 +530,7 @@ public partial class MainWindow
             catch (PlcOperationNotAllowedException ex)
             {
                 note.Text = "Not started.";
+                text.TextWrapping = TextWrapping.Wrap;
                 text.Text = "Monitoring was refused:\n\n" + ex.Message;
                 content.Content = text;
             }

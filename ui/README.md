@@ -25,7 +25,7 @@ copies table cells. Settings: gear button in the toolbar.
 
 Command line: `OpenPEData.Viewer.exe <project> [--select "Project/PLC_1/Program blocks/Main"] [--tab <name>]
 [--verify] [--xref] [--proginfo] [--dump <file.txt>] [--snapshot <image.png>] [--connect <CPU address>]
-[--dict <dictionary folder>] [--blocks <folder with block files>]`.
+[--dict <dictionary folder>] [--blocks <folder with block files>] [--monitor]`.
 
 ## Tests
 
