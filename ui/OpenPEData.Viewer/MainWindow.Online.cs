@@ -205,7 +205,6 @@ public partial class MainWindow
 
     /// <summary>The start button of the program status tab shown last, for the start option --monitor.</summary>
     private Button? _monitorStart;
-    private bool _monitorFromStartOption;
 
     /// <summary>The nodes of a folder with block files: the blocks by type and number.</summary>
     internal static TreeNode BuildBlockFilesNode(string folder, IReadOnlyList<BlockFile> blocks)
@@ -457,13 +456,6 @@ public partial class MainWindow
                 Stop();
                 return;
             }
-            bool asked = !_monitorFromStartOption;   // the start option is the request itself
-            _monitorFromStartOption = false;
-            if (asked && !ConfirmDialog.Ask(this, "Start monitoring",
-                    $"Program status of {block.Type}{block.Number} \"{block.Name}\" on {plc.Host}.\n\n" +
-                    "The viewer sets measuring points in the running program of the CPU and removes them when monitoring stops. " +
-                    "It does not write values and does not change the operating state.", "Start monitoring"))
-                return;
             _monitorCts?.Cancel();
             own = _monitorCts = CancellationTokenSource.CreateLinkedTokenSource(_onlineCts?.Token ?? CancellationToken.None);
             var mine = own;

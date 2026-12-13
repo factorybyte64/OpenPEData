@@ -131,7 +131,6 @@ public partial class MainWindow : Window
                 foreach (var t in DetailTabs.Items.OfType<TabItem>())
                     if (t.Header as string == "Program status") t.IsSelected = true;
                 await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-                _monitorFromStartOption = _monitorStart != null;
                 _monitorStart?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             }
             // a command line run whose project could not be read has ended already (exit code 1): no output file
