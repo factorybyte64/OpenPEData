@@ -10,7 +10,7 @@ public static class OnlineSurfaceTests
     [
         "BlockMonitorAssessment", "BlockMonitorOptions", "BlockMonitorSample", "BlockMonitorVerdict", "DiagnosticEntry", "MonitorRule", "MonitorSafetyInfo", "MonitoredAction", "MonitoredNetwork", "MonitoredStatement", "MonitoredStep", "MonitoredTransition", "NamedValue",
         "NetworkElementStatus", "NetworkOperand", "NetworkPinValue",
-        "OnlineBlock", "OnlineBlockNetworks", "OnlineBlockSource", "OnlineCallEnvironment", "OnlineDbValues", "OnlineNetwork", "OnlineOptions", "OnlineUploadResult", "OnlineValueChange", "OnlineVariable",
+        "OnlineAlarm", "OnlineBlock", "OnlineBlockNetworks", "OnlineBlockSource", "OnlineCallEnvironment", "OnlineDbValues", "OnlineModule", "OnlineNetwork", "OnlineOptions", "OnlinePort", "OnlineProfinetInterface", "OnlineUploadResult", "OnlineValueChange", "OnlineVariable",
         "OnlineWriteResult", "PlcAccessDeniedException", "PlcConnection", "PlcConnectionException", "PlcOperatingState",
         "PlcOperationNotAllowedException", "PlcStatus",
     ];

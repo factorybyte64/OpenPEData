@@ -21,6 +21,17 @@ static class OnlineCommand
                                     parts of every block); default folder upload_<host>
           tags                      PLC tags with current values (--novalues: names and addresses only)
           diag                      diagnostic buffer
+          diag overview             state, LEDs, cycle, memory, faulty modules, pending alarms, PROFINET, last events
+          diag buffer [<n>|all]     diagnostic buffer with the texts of the CPU and the source module (--raw, --help)
+          diag hw                   hardware tree with module states and identification
+          diag alarms               pending alarms with the texts of the CPU
+          diag pn                   PROFINET interface and ports
+          diag json [<n>|all]       all of it as JSON
+          diag follow               new buffer entries, alarms, state and LEDs until Ctrl+C (--seconds=<n>,
+                                    --interval=<ms>)
+          diag texts [<lcid> [<list> [<filter>]]]   text lists of the CPU (hex numbers, e.g. texts 409)
+          diag probe ...            objects and attributes the diagnostics read, raw
+                                    (diag commands: --de for German texts)
           watch <variable>...       value changes until Ctrl+C (--cycle=<ms>, --count=<n> ends after n changes)
           write <variable>=<value>... writes values; refused without --allow-write (exit code 2)
           setstate run|stop         changes the operating state; refused without --allow-state-change (exit code 2)
@@ -52,13 +63,16 @@ static class OnlineCommand
         argv.FirstOrDefault(a => a.StartsWith("--" + name + "=", StringComparison.Ordinal))?[(name.Length + 3)..];
 
     static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count", "instance", "path", "nw", "out", "csv"];
+    static readonly string[] ConnectionSwitches = ["password", "password-file", "user", "port", "timeout", "dict"];
     static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--allow-real-cpu", "--xml"];
 
     /// <param name="argv">Arguments after "online".</param>
     public static int Run(string[] argv, Stream stdout, Stream stderr, Action<Stream, string> print)
     {
         var args = argv.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
-        var unknown = argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !Flags.Contains(a) &&
+        // commands with switches of their own
+        bool tool = args.Count >= 2 && (args[1].ToLowerInvariant() == "diag" && args.Count > 2);
+        var unknown = tool ? [] : argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !Flags.Contains(a) &&
                                       !Switches.Any(s => a.StartsWith("--" + s + "=", StringComparison.Ordinal))).ToList();
         if (args.Count < 2 || unknown.Count > 0)
         {
@@ -98,6 +112,7 @@ static class OnlineCommand
         }
         var argumentsOk = command switch
         {
+            _ when tool => true,
             "status" or "blocks" or "tags" or "diag" => rest.Count == 0,
             "block" or "monitor" or "callers" => rest.Count == 2 && Int(rest[1], out _),
             "assess" => rest.Count == 0 || rest.Count == 2 && Int(rest[1], out _),
@@ -157,6 +172,24 @@ static class OnlineCommand
         async Task<int> RunAsync()
         {
             await using var plc = await PlcConnection.ConnectAsync(host, options, cancel.Token);
+            if (tool)
+            {
+                // "--name=value" as "--name value" for the tools
+                var own = argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !ConnectionSwitches.Any(s => a.StartsWith("--" + s + "=", StringComparison.Ordinal)))
+                    .SelectMany(a => a.IndexOf('=') is > 0 and var eq ? new[] { a[..eq], a[(eq + 1)..] } : [a]);
+                string[] toolArgs = [.. rest.Skip(command == "diag" ? 1 : 0), .. own];
+                try
+                {
+                    return command switch
+                    {
+                        _ => await OnlineDiagnostics.RunAsync(plc.Client, host, rest[0].ToLowerInvariant(), toolArgs, cancel.Token),
+                    };
+                }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+                {
+                    return 0;
+                }
+            }
             switch (command)
             {
                 case "status":

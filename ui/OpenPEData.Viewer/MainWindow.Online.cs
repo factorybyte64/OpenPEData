@@ -250,6 +250,9 @@ public partial class MainWindow
                 break;
             case NodeKind.OnlineDiagnostics:
                 yield return ("Diagnostic buffer", () => FromCpu(async () => OnlineViews.Diagnostics(await plc.GetDiagnosticsAsync(stop), () => Refresh(node))));
+                yield return ("Alarms", () => FromCpu(async () => OnlineViews.Alarms(await plc.ReadAlarmsAsync(false, stop), () => Refresh(node))));
+                yield return ("Hardware", () => FromCpu(async () => OnlineViews.Hardware(await plc.ReadHardwareAsync(stop), () => Refresh(node))));
+                yield return ("PROFINET", () => FromCpu(async () => OnlineViews.Profinet(await plc.ReadProfinetInterfaceAsync(stop), () => Refresh(node))));
                 break;
         }
     }

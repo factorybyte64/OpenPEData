@@ -532,6 +532,12 @@ public static class Program
         Eq(true, verified.CanMonitor && !refused.CanMonitor, "online assessment: can monitor");
         Eq("Verdict=verified|Networks=3", string.Join("|", OnlineViews.AssessmentRows(verified).Where(r => r[0] is "Verdict" or "Networks").Select(r => r[0] + "=" + r[1])), "online assessment: rows");
         Eq("Firmware=not verified", string.Join("|", OnlineViews.RuleRows(new(false, "x", false, [new("Firmware", "not verified", true)])).Select(r => r[0] + "=" + r[1])), "online rules: rows");
+        // diagnostics: alarms, hardware tree, ports
+        var module = new OpenPEData.Online.OnlineModule("Station", null, false, "", null, null, null,
+            [new("CPU", 5, true, "fault; IO state: bad", "6ES7 000", "S1", "V1.0", [])]);
+        Eq("Station||   CPU|fault; IO state: bad", string.Join("|", OnlineViews.ModuleRows(new("root", null, false, "", null, null, null, [module])).Select(r => r["Name"] + "|" + r["State"])), "online hardware: rows");
+        Eq("16#3955", OnlineViews.AlarmRows([new(1, null, "text", "source", "", 0x3955, 2)])[0]["Event"], "online alarms: event");
+        Eq("up", OnlineViews.PortRows(new("plc", "00", "1.2.3.4", "255.0.0.0", "1.2.3.1", [new("port-001", true, "TP", ["sw / port-002"])]))[0]["Link"], "online PROFINET: port");
         double before = ZoomScrollViewer.Factor;
         ZoomScrollViewer.Step(1);
         Eq(1.1, ZoomScrollViewer.Factor, "online diagrams: zoom step");

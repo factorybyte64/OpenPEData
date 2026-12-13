@@ -135,6 +135,54 @@ internal static class OnlineViews
     public static UIElement Diagnostics(IReadOnlyList<DiagnosticEntry> entries, Action refresh) =>
         WithBar(Table(DiagnosticRows(entries), "The diagnostic buffer is empty."), refresh, Count(entries.Count, "entry").Replace("entrys", "entries"));
 
+    internal static List<Dictionary<string, string?>> AlarmRows(IReadOnlyList<OnlineAlarm> alarms) =>
+        alarms.Select(a => new Dictionary<string, string?>
+        {
+            ["Time (UTC)"] = a.ComingUtc?.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture),
+            ["Text"] = a.Text, ["Source"] = a.Source, ["Info"] = string.Join(" ", a.Info.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
+            ["Event"] = a.EventId is { } e ? "16#" + e.ToString("X4", CultureInfo.InvariantCulture) : null,
+            ["Priority"] = a.Priority?.ToString(CultureInfo.InvariantCulture),
+        }).ToList();
+
+    public static UIElement Alarms(IReadOnlyList<OnlineAlarm> alarms, Action refresh) =>
+        WithBar(Table(AlarmRows(alarms), "No alarm is pending."), refresh, Count(alarms.Count, "alarm"));
+
+    /// <summary>The hardware tree as rows; the level is shown by the indent of the name.</summary>
+    internal static List<Dictionary<string, string?>> ModuleRows(OnlineModule root)
+    {
+        var rows = new List<Dictionary<string, string?>>();
+        void Add(OnlineModule m, int depth)
+        {
+            rows.Add(new Dictionary<string, string?>
+            {
+                ["Name"] = new string(' ', 3 * depth) + m.Name, ["State"] = m.State,
+                ["Hardware ID"] = m.HardwareId?.ToString(CultureInfo.InvariantCulture),
+                ["Order number"] = m.OrderNumber, ["Serial number"] = m.SerialNumber, ["Firmware"] = m.Firmware,
+            });
+            foreach (var c in m.Children) Add(c, depth + 1);
+        }
+        foreach (var c in root.Children) Add(c, 0);
+        return rows;
+    }
+
+    public static UIElement Hardware(OnlineModule root, Action refresh)
+    {
+        var rows = ModuleRows(root);
+        int faults = rows.Count(r => r["State"] is { Length: > 0 } s && s != "ok");
+        return WithBar(Table(rows, "The CPU reports no hardware."), refresh, faults == 0 ? "no faults" : Count(faults, "fault"));
+    }
+
+    internal static List<Dictionary<string, string?>> PortRows(OnlineProfinetInterface pn) =>
+        pn.Ports.Select(p => new Dictionary<string, string?>
+        {
+            ["Port"] = p.Name, ["Link"] = p.LinkUp ? "up" : "down", ["Medium"] = p.Medium, ["Neighbour"] = string.Join("; ", p.Neighbours),
+        }).ToList();
+
+    public static UIElement Profinet(OnlineProfinetInterface? pn, Action refresh) => pn == null
+        ? WithBar(Message("The CPU does not report its PROFINET interface."), refresh, "")
+        : WithBar(Table(PortRows(pn), "The interface has no ports."), refresh,
+            $"{pn.StationName}  ·  {pn.MacAddress}  ·  {pn.IpAddress} / {pn.SubnetMask}  ·  router {pn.Router}");
+
     /// <summary>Colour, word and meaning of the verdicts (the same in the tree and in the tabs).</summary>
     internal static Brush VerdictBrush(BlockMonitorVerdict verdict) => LadDiagram.Fill(verdict switch
     {
