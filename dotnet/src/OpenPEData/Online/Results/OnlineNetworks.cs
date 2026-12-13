@@ -135,8 +135,8 @@ public enum BlockMonitorVerdict
 public sealed record BlockMonitorAssessment(OnlineBlock Block, BlockMonitorVerdict Verdict, string Reason, int Networks,
     string? MeasuringPoints, bool HasDebugInfo, bool KnowHowProtected)
 {
-    /// <summary>True when <see cref="PlcConnection.MonitorBlockAsync"/> accepts the block without
-    /// <see cref="BlockMonitorOptions.AllowRealCpu"/>.</summary>
+    /// <summary>True when <see cref="PlcConnection.MonitorBlockAsync"/> accepts the block. On a real CPU the verdict
+    /// <see cref="BlockMonitorVerdict.DebugInfo"/> needs <see cref="BlockMonitorOptions.AllowRealCpu"/>.</summary>
     public bool CanMonitor => Verdict is BlockMonitorVerdict.Verified or BlockMonitorVerdict.NeedsProbing or BlockMonitorVerdict.Graph
         or BlockMonitorVerdict.DebugInfo;
 }

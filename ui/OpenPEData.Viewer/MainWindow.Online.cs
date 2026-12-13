@@ -354,7 +354,7 @@ public partial class MainWindow
         {
             Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)FindResource("Muted"),
-            Text = "Sets measuring points in the running program. Started only if CPU type, firmware and block are verified for it.",
+            Text = "Sets measuring points in the running program. S7-1500 with firmware V2.5 or later; firmware V2.x needs the release for this CPU.",
         };
         var text = new TextBox
         {

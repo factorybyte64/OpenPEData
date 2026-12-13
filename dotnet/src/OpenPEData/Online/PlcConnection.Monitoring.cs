@@ -18,9 +18,9 @@ public sealed record BlockMonitorOptions
     public string? CacheFolder { get; init; }
 
     /// <summary>Releases the monitoring of a real CPU with the measuring points of the debug information the CPU holds
-    /// for the block (the points the block editor uses). Only for CPU types and firmware it was verified with, only in
+    /// for the block (the points the block editor uses). S7-1500 standard CPUs with firmware V2.5 or later, only in
     /// RUN; the operating state is checked after every sample. False: a real CPU is monitored only when the positions of
-    /// the block are verified. A simulation needs no release.</summary>
+    /// the block are verified, which firmware V2.x does not offer. A simulation needs no release.</summary>
     public bool AllowRealCpu { get; init; }
 
     /// <summary>Receives progress messages while the block is prepared.</summary>
@@ -52,8 +52,9 @@ public sealed partial class PlcConnection
     /// The sequence ends without a sample if the block is not executed within <see cref="BlockMonitorOptions.SampleTimeout"/>.
     /// </summary>
     /// <remarks>
-    /// Monitoring sets measuring points in the running program. It is refused unless the CPU type, the firmware and the
-    /// block are among those it was verified with; a fail-safe CPU is refused unless it is a simulation.
+    /// Monitoring sets measuring points in the running program. It is refused for CPU types it was not verified with, for
+    /// firmware older than V2.5 and for a block whose measuring points are not known; a fail-safe CPU is refused unless
+    /// it is a simulation.
     /// Needs <see cref="OnlineOptions.DictionaryPath"/>.
     /// </remarks>
     /// <param name="type">"OB", "FB" or "FC".</param>
@@ -156,8 +157,9 @@ public sealed partial class PlcConnection
             [
                 new("Monitoring", s.MonitoringAllowed ? "allowed" : "refused: " + s.Refusal, !s.MonitoringAllowed),
                 new("CPU family", s.FamilyVerified ? "verified" : "not verified", !s.FamilyVerified),
-                new("Firmware", s.FirmwareVerified ? "verified: " + s.Evidence : "not verified", !s.FirmwareVerified),
-                new("Determining measuring points", s.ProbingRefused ? "refused on this firmware: only known measuring points are used"
+                new("Firmware", !s.FirmwareVerified ? $"not supported (supported: V{MonitorSafety.MinimumFirmware} and later)"
+                    : s.Evidence is null ? "supported" : "supported, checked on " + s.Evidence, !s.FirmwareVerified),
+                new("Determining measuring points", s.ProbingRefused ? "not on this firmware: the measuring points of the debug information are used, with the release for this CPU"
                     : s.FastProbe ? "with started jobs" : "jobs are created but never started", s.ProbingRefused),
                 new("Blocks calling an FC without parameters", s.ParameterlessFcCallsRefused ? "refused on this firmware" : "allowed",
                     s.ParameterlessFcCallsRefused),
@@ -265,8 +267,9 @@ public sealed partial class PlcConnection
             client = await MonitorPipeline.OpenAsync(Host, _options.Password, ct).ConfigureAwait(false);
             string cacheDir = MonitorPipeline.CacheDir(cacheRoot, string.Join("_", Host.Split(Path.GetInvalidFileNameChars())));
             // first the measuring points of the debug information (as the block editor); null when that way does not apply
+            // firmware V2.x: with the release only the measuring points of the debug information are used
             var exact = await DebugInfoPipeline.PrepareAsync(client, Host, block, _dictionaries, cacheDir, options.AllowRealCpu,
-                options.Progress, ct, options.Instance).ConfigureAwait(false);
+                options.Progress, ct, options.Instance, v2DiTriggers: options.AllowRealCpu).ConfigureAwait(false);
             if (exact is not null) return (client, exact, null);
             var prepared = await MonitorPipeline.PrepareAsync(client, Host, _options.Password, block, _dictionaries,
                 cacheDir, allowUnverifiedPositions: false, options.Progress, ct, options.Instance).ConfigureAwait(false);
@@ -277,6 +280,10 @@ public sealed partial class PlcConnection
             client?.Dispose();
             if (e is PlcConnectionException) throw;
             if (e is OperationCanceledException && ct.IsCancellationRequested) throw;
+            // without the release the model has to know the measuring points; with it the debug information gives them
+            if (e is MonitorSafetyException && !options.AllowRealCpu && !MonitorSafety.IsSimulatorHost(Host))
+                throw new PlcOperationNotAllowedException(e.Message +
+                    " With the release for this CPU the measuring points of the debug information are used.", Host);
             throw Wrap(e, Host, "prepare the monitoring");
         }
     }

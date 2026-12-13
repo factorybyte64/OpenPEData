@@ -117,7 +117,7 @@ internal static class MonitorPipeline
         catch (MonitorSafetyException e) { refusal = e.Message; }
         var key = MonitorSafety.FirmwareKey(cpu.Firmware);
         return new CpuSafety(cpu.OrderNumber, cpu.Firmware, MonitorSafety.IsVerifiedCpuFamily(cpu.OrderNumber),
-            key is not null && MonitorSafety.VerifiedFirmware.ContainsKey(key),
+            MonitorSafety.IsSupportedFirmware(cpu.Firmware),
             MonitorSafety.HasBeforeCallStop(cpu.Firmware), MonitorSafety.HasBeforeCallStop(cpu.Firmware),
             MonitorSafety.FastProbeAllowed(cpu.Firmware), MonitorSafety.AllowUnverifiedFirmware,
             MonitorSafety.IsSimulatorHost(host), refusal,
@@ -173,7 +173,11 @@ internal static class MonitorPipeline
             return a;
         return cpu.Simulator
             ? a with { HasDebugInfo = true, Verdict = PositionVerdict.DebugInfo, Reason = "TIA-exact from the CPU's debug information (attribute 2589); code point model: " + a.Reason }
-            : a with { HasDebugInfo = true, Reason = a.Reason + "; the CPU serves debug information: TIA-exact monitoring needs the read-only release for this CPU" };
+            // a real CPU: a block the model does not accept by itself is monitored from its debug information, which
+            // needs the release for this CPU (on firmware V2.x that is the only way)
+            : a.Verdict is PositionVerdict.Refused or PositionVerdict.Unverified
+                ? a with { HasDebugInfo = true, Verdict = PositionVerdict.DebugInfo, Reason = "from the debug information of the block, with the release for this CPU; code point model: " + a.Reason }
+                : a with { HasDebugInfo = true, Reason = a.Reason + "; the CPU serves debug information: with the release for this CPU its measuring points are used" };
     }
 
     /// <summary>

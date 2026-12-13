@@ -11,9 +11,17 @@ namespace OpenPEData.Online.Monitoring;
 /// </summary>
 internal static class MonitorSafety
 {
+    /// <summary>The oldest firmware the program status supports: V2.5.</summary>
+    public static readonly Version MinimumFirmware = new(2, 5);
+
+    /// <summary>True for firmware <see cref="MinimumFirmware"/> and later; false when the version cannot be read.</summary>
+    public static bool IsSupportedFirmware(string? firmware) =>
+        FirmwareKey(firmware) is { } k && Version.Parse(k) >= MinimumFirmware;
+
     /// <summary>Firmware (major.minor) on which every allowed kind below ran without a STOP, with the CPU it was checked on.</summary>
     public static readonly IReadOnlyDictionary<string, string> VerifiedFirmware = new Dictionary<string, string>
     {
+        ["2.5"] = "CPU 1511-1 PN V2.5.0",
         ["2.9"] = "CPU 1511-1 PN V2.9.9",
         ["4.1"] = "CPU 1512SP-1 PN V4.1",
     };
@@ -192,16 +200,15 @@ internal static class MonitorSafety
         CheckFirmware(firmware);
     }
 
-    /// <summary>Throws when monitoring on this firmware has not been verified (use <see cref="CheckCpu"/>,
-    /// which also checks the CPU family).</summary>
+    /// <summary>Throws when the firmware is older than <see cref="MinimumFirmware"/> or cannot be read (use
+    /// <see cref="CheckCpu"/>, which also checks the CPU family).</summary>
     public static void CheckFirmware(string? firmware)
     {
-        var key = FirmwareKey(firmware);
-        if (key is not null && VerifiedFirmware.ContainsKey(key)) return;
+        if (IsSupportedFirmware(firmware)) return;
         if (AllowUnverifiedFirmware) return;
         throw new MonitorSafetyException(
-            $"Firmware {firmware ?? "unknown"} is not verified for program status monitoring (verified: " +
-            string.Join(", ", VerifiedFirmware.Keys.Select(k => "V" + k)) + "). Refused to protect the CPU.");
+            $"Firmware {firmware ?? "unknown"} is not supported for program status monitoring (supported: V" +
+            $"{MinimumFirmware} and later). Refused to protect the CPU.");
     }
 
     /// <summary>Set by the caller to request probing with started jobs. Default false.</summary>

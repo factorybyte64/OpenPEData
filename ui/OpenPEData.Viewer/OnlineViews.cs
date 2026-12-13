@@ -210,7 +210,7 @@ internal static class OnlineViews
         BlockMonitorVerdict.Refused => "Refused to protect the CPU.",
         BlockMonitorVerdict.NeedsProbing => "Monitoring determines the measuring points first, then the positions are checked.",
         BlockMonitorVerdict.Graph => "GRAPH sequence: monitored with one measuring point at the start of the block.",
-        _ => "The measuring points come from the debug information the CPU holds for the block.",
+        _ => "The measuring points come from the debug information the CPU holds for the block. A real CPU needs the release for this CPU.",
     };
 
     internal static List<string[]> AssessmentRows(BlockMonitorAssessment a) =>

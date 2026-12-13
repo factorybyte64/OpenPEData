@@ -38,8 +38,9 @@ static class OnlineCommand
           monitor <type> <number>   program status of a code block until Ctrl+C (needs --dict; --count=<n> ends after
                                     n samples, --instance=<DB18 | instance path>, --path=<call path> as listed by
                                     callers, --nw=<from>[-<to>] shows these networks only, --allow-real-cpu releases a
-                                    real CPU for the measuring points of its debug information); refused (exit code
-                                    2) unless CPU, firmware and block are verified for it
+                                    real CPU for the measuring points of its debug information, needed on firmware
+                                    V2.x); S7-1500 with firmware V2.5 or later; refused (exit code 2) when the
+                                    measuring points of the block are not known
           callers <type> <number>   call environments of a function or function block (needs --dict)
           assess [<type> <number>]  whether the program status of the code blocks can be shown, and the rules for
                                     this CPU; sets no measuring point (needs --dict)

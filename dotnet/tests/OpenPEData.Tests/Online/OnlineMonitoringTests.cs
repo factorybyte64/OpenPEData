@@ -69,9 +69,8 @@ public static class OnlineMonitoringTests
         // refused before anything is sent: the client is not connected
         c.True(Refused(() => CodePointProber.ProbeAsync(new S7CommPlusClient(), default!, 0x10).GetAwaiter().GetResult()), "probe refused");
 
-        foreach (var (fw, ok) in new (string?, bool)[] { ("V2.9.9", true), ("V4.1.0", true), ("V3.1.2", false), ("V2.0.5", false), (null, false) })
+        foreach (var (fw, ok) in new (string?, bool)[] { ("V2.5.0", true), ("V2.9.9", true), ("V4.1.0", true), ("V3.1.2", true), ("V2.4.9", false), ("V2.0.5", false), ("V1.8.0", false), (null, false) })
             c.Eq(ok, !Refused(() => MonitorSafety.CheckFirmware(fw)), "firmware " + fw);
-        c.True(!MonitorSafety.VerifiedFirmware.ContainsKey("2.5"), "V2.5 is not verified");
         c.True(!MonitorSafety.FastProbeAllowed("V2.9.9"), "no fast probing on V2");
         foreach (var kind in new[] { "before-fc-call", "scl-call", "unknown" })
             c.True(!MonitorSafety.AllowedTriggerKinds.Contains(kind), "trigger kind " + kind);
@@ -98,7 +97,8 @@ public static class OnlineMonitoringTests
             ("6ES7 517-3AQ10-0AB0", "V4.1.0", true),
             ("6ES7 518-4AP00-0AB0", "V2.9.0", true),
             ("6ES7 518-3AT10-0AB0", "V4.1.0", true),
-            ("6ES7 518-4AP00-0AB0", "V2.8.0", false),
+            ("6ES7 518-4AP00-0AB0", "V2.8.0", true),
+            ("6ES7 518-4AP00-0AB0", "V2.4.0", false),
             ("6ES7511-1CK01-0AB0", "V2.9.0", true),
             ("6ES7 511-1FK02-0AB0", "V2.9.9", false),
             ("6ES7 512-1SK01-0AB0", "V4.1.0", false),
@@ -113,7 +113,9 @@ public static class OnlineMonitoringTests
             ("6ES7 672-5DC01-0YA0", "V2.9.0", false),
             (null, "V4.1.0", false),
             ("", "V4.1.0", false),
-            ("6ES7 511-1AK02-0AB0", "V3.1.0", false),
+            ("6ES7 511-1AK02-0AB0", "V3.1.0", true),
+            ("6ES7 511-1AK02-0AB0", "V2.5.0", true),
+            ("6ES7 511-1AK02-0AB0", "V2.4.0", false),
             ("6ES7 511-1AK02-0AB0", "build 7 of 12.4.1", false),
             ("6ES7 511-1AK02-0AB0", null, false),
         })
