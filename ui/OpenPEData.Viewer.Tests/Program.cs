@@ -487,7 +487,7 @@ public static class Program
             [new(1, "LAD_CLASSIC", lad) { Title = "Start", Comment = "Latch" }, new(2, "SCL", "<Network Lang=\"SCL\" />"), new(3, "LAD_CLASSIC", "<Network")], operands);
         var diagrams = new NetworkDiagrams(networks);
         Eq(true, diagrams.HasDiagrams, "online diagrams: a LAD network is drawn");
-        var list = (StackPanel)diagrams.View.Content;
+        var list = diagrams.List;
         Eq(6, list.Children.Count, "online diagrams: a header and a body per network");
         Eq(true, list.Children[1] is LadDiagram, "online diagrams: LAD diagram");
         Eq(true, list.Children[0] is StackPanel { Children.Count: 2 }, "online diagrams: title band and comment");
@@ -502,11 +502,28 @@ public static class Program
             ]),
         };
         diagrams.Show(status);
-        var drawn = ((StackPanel)diagrams.View.Content).Children[1] as LadDiagram;
+        var drawn = (diagrams.List).Children[1] as LadDiagram;
         Eq(true, drawn != null, "online diagrams: LAD diagram with status");
         drawn!.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Eq(true, drawn.DesiredSize is { Width: > 100, Height: > 40 }, "online diagrams: size of the diagram");
         Eq(false, new NetworkDiagrams(new(block, [new(1, "SCL", "<Network Lang=\"SCL\" />")], operands)).HasDiagrams, "online diagrams: SCL only");
+        // SCL statements and STL lines as rows with values
+        var scl = new NetworkDiagrams(new(block, [new(1, "SCL", "<Network Lang=\"SCL\" />"), new(2, "STL", "<Network Lang=\"STL\" />")], operands));
+        scl.Show(
+        [
+            new(1, "SCL", true, []) { Statements = [new("#sum := #a + #b;", 0, true, null, [new("#a", "3"), new("#b", "4")], new("#sum", "7")), new("IF #sum > 5 THEN", 0, true, true, [new("#sum", "7")], null)] },
+            new(2, "STL", true, [new("1", "A", "A %M10.3", null, true, [new("operand", "%M10.3", "TRUE")])]),
+        ]);
+        Eq(true, scl.List.Children[1] is StackPanel { Children.Count: 2 }, "online status: SCL statements as rows");
+        Eq(true, scl.List.Children[3] is StackPanel { Children.Count: 1 }, "online status: STL lines as rows");
+        scl.ShowGraph([new(1, "Init", true, true, 1200, 1200, [new("N", "#valve", "TRUE", null)], [], [], "T1")], [new(1, "Trans1", true, false, [], "S2")]);
+        Eq(true, scl.Scroller.Content is StackPanel { Children.Count: 4 }, "online status: GRAPH steps and transitions");
+        scl.Show(null);
+        Eq(true, ReferenceEquals(scl.Scroller.Content, scl.List), "online status: back to the networks");
+        double before = ZoomScrollViewer.Factor;
+        ZoomScrollViewer.Step(1);
+        Eq(1.1, ZoomScrollViewer.Factor, "online diagrams: zoom step");
+        ZoomScrollViewer.Factor = before;
     }
 
     [STAThread]

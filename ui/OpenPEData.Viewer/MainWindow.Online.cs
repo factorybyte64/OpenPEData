@@ -239,17 +239,55 @@ public partial class MainWindow
         var graphic = new CheckBox
         {
             Content = "Diagrams", IsChecked = true, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed, ToolTip = "LAD and FBD networks as diagrams; off: all networks as text",
+            Visibility = Visibility.Collapsed, ToolTip = "Networks as in the block editor; off: all networks as text",
         };
         DockPanel.SetDock(graphic, Dock.Right);
         bar.Children.Insert(1, graphic);
+        // call environment of a function or function block: every call, or one call path read from the CPU
+        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
+        var environment = new ComboBox
+        {
+            IsEditable = true, Width = 300, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = "Call environment: empty for every call, an instance data block (DB18), an instance path or a call path from the list",
+            Visibility = block.Type is "FB" or "FC" ? Visibility.Visible : Visibility.Collapsed,
+        };
+        bool environmentsRead = false;
+        environment.DropDownOpened += async (_, _) =>
+        {
+            if (environmentsRead) return;
+            environmentsRead = true;
+            string typed = environment.Text;
+            environment.Items.Add(new ComboBoxItem { Content = "Reading the call sites …", IsEnabled = false });
+            try
+            {
+                var list = await plc.ReadCallEnvironmentsAsync(block.Type, block.Number, _onlineCts?.Token ?? CancellationToken.None);
+                environment.Items.Clear();
+                environment.Items.Add(new ComboBoxItem { Content = "", ToolTip = "Every call (the first call in the cycle)" });
+                foreach (var e in list)
+                {
+                    paths[e.Label] = e.Path;
+                    environment.Items.Add(new ComboBoxItem { Content = e.Label, ToolTip = e.Label + (e.InstancePath is { } ip ? "\nInstance " + ip : "") });
+                }
+                if (list.Count == 0) environment.Items.Add(new ComboBoxItem { Content = "No call found in the program of the CPU", IsEnabled = false });
+            }
+            catch (Exception ex)
+            {
+                environment.Items.Clear();
+                environment.Items.Add(new ComboBoxItem { Content = ex.Message, IsEnabled = false });
+                environmentsRead = false;
+            }
+            environment.Text = typed;
+        };
+        DockPanel.SetDock(environment, Dock.Left);
+        bar.Children.Insert(1, environment);
         var content = new ContentControl { Content = text };
         var panel = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
         panel.Children.Add(bar);
         panel.Children.Add(content);
         NetworkDiagrams? diagrams = null;
-        void ShowContent() => content.Content = diagrams is { HasDiagrams: true } && graphic.IsChecked == true ? diagrams.View : text;
+        void ShowContent() => content.Content = diagrams != null && graphic.IsChecked == true ? diagrams.View : text;
         graphic.Click += (_, _) => ShowContent();
 
         CancellationTokenSource? own = null;
@@ -282,16 +320,22 @@ public partial class MainWindow
                 {
                     try { diagrams = new NetworkDiagrams(await plc.ReadBlockNetworksAsync(block.Type, block.Number, mine.Token)); }
                     catch (PlcConnectionException) { /* text only */ }
-                    graphic.Visibility = diagrams is { HasDiagrams: true } ? Visibility.Visible : Visibility.Collapsed;
+                    graphic.Visibility = diagrams != null ? Visibility.Visible : Visibility.Collapsed;
                 }
                 ShowContent();
-                var options = new BlockMonitorOptions { Progress = new Progress<string>(line => note.Text = line) };
+                string chosen = environment.Text.Trim();
+                var options = new BlockMonitorOptions
+                {
+                    Progress = new Progress<string>(line => note.Text = line),
+                    Instance = chosen.Length == 0 ? null : paths.GetValueOrDefault(chosen, chosen),
+                };
                 var samples = 0;
                 await foreach (var sample in plc.MonitorBlockAsync(block.Type, block.Number, options, mine.Token))
                 {
                     samples++;
                     text.Text = sample.Text;
                     if (sample.Networks.Count > 0) diagrams?.Show(sample.Networks);
+                    else if (sample.Steps.Count > 0) diagrams?.ShowGraph(sample.Steps, sample.Transitions);
                     note.Text = $"Sample {sample.Number}, {sample.Timestamp:HH:mm:ss.fff}";
                 }
                 note.Text = mine.IsCancellationRequested ? "Stopped." : samples == 0

@@ -6,8 +6,8 @@ namespace OpenPEData.Online;
 /// <summary>Options of <see cref="PlcConnection.MonitorBlockAsync"/>.</summary>
 public sealed record BlockMonitorOptions
 {
-    /// <summary>Call environment: an instance data block ("DB18") or an instance path ("InstanceDb.member.member").
-    /// Null monitors every call of the block.</summary>
+    /// <summary>Call environment: an instance data block ("DB18"), an instance path ("InstanceDb.member.member") or a
+    /// call path (<see cref="OnlineCallEnvironment.Path"/>). Null monitors every call of the block.</summary>
     public string? Instance { get; init; }
 
     /// <summary>Time to wait for one sample. No sample in this time means the block (or the instance) is not executed.</summary>
@@ -30,6 +30,12 @@ public sealed record BlockMonitorSample(int Number, DateTime Timestamp, string T
     /// <summary>The networks with the status of their elements, for a graphic view together with
     /// <see cref="PlcConnection.ReadBlockNetworksAsync"/>. Empty for GRAPH blocks.</summary>
     public IReadOnlyList<MonitoredNetwork> Networks { get; init; } = [];
+
+    /// <summary>Steps of a GRAPH block; empty for other blocks.</summary>
+    public IReadOnlyList<MonitoredStep> Steps { get; init; } = [];
+
+    /// <summary>Transitions of a GRAPH block; empty for other blocks.</summary>
+    public IReadOnlyList<MonitoredTransition> Transitions { get; init; } = [];
 }
 
 public sealed partial class PlcConnection
@@ -75,13 +81,51 @@ public sealed partial class PlcConnection
             yield return new BlockMonitorSample(snapshot.Number, snapshot.Time, text)
             {
                 Networks = snapshot.Networks is { } status ? [.. status.Select(ToPublic)] : [],
+                Steps = snapshot.Steps is { } steps ? [.. steps.Select(s => new MonitoredStep(s.Number, s.Name, s.Initial, s.Active, s.TimeMs,
+                    s.UninterruptedMs, [.. s.Actions.Select(a => new MonitoredAction(a.Qualifier, a.Operand, a.Value, a.Time))],
+                    [.. s.Interlock.Select(ToPublic)], [.. s.Supervision.Select(ToPublic)], s.Successors))] : [],
+                Transitions = snapshot.Transitions is { } transitions ? [.. transitions.Select(t => new MonitoredTransition(t.Number, t.Name,
+                    t.Valid, t.Fulfilled, [.. t.Condition.Select(ToPublic)], t.Target))] : [],
             };
         }
     }
 
-    private static MonitoredNetwork ToPublic(NetworkStatus n) => new(n.Number, n.Language, n.Executed,
-        [.. n.Elements.Select(e => new NetworkElementStatus(e.Uid, e.Kind, e.Text, e.PowerIn, e.PowerOut,
-            [.. e.Operands.Select(o => new NetworkPinValue(o.Pin, o.Name, o.Value))]))]);
+    private static NetworkElementStatus ToPublic(ElementStatus e) => new(e.Uid, e.Kind, e.Text, e.PowerIn, e.PowerOut,
+        [.. e.Operands.Select(o => new NetworkPinValue(o.Pin, o.Name, o.Value))]);
+
+    private static MonitoredNetwork ToPublic(NetworkStatus n) => new(n.Number, n.Language, n.Executed, [.. n.Elements.Select(ToPublic)])
+    {
+        Statements = [.. n.Statements.Select(s => new MonitoredStatement(s.Statement.Text, s.Statement.Depth, s.Executed, s.Rlo,
+            [.. s.Reads.Select(r => new NamedValue(r.Name, r.Value))], s.Target is { } t ? new NamedValue(t.Name, t.Value) : null))],
+    };
+
+    private CallEnvironments? _callEnvironments;
+
+    /// <summary>Lists the ways a function or function block is called in the program of the CPU, for
+    /// <see cref="BlockMonitorOptions.Instance"/>. Reads the calling blocks; the first call can take a while.
+    /// Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>
+    /// <param name="type">"FB" or "FC".</param>
+    /// <param name="number">Block number.</param>
+    public async Task<IReadOnlyList<OnlineCallEnvironment>> ReadCallEnvironmentsAsync(string type, int number,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_dictionaries.DictionaryCount == 0)
+            throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to read call environments.", Host);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var blocks = await LoadBlocksAsync(refresh: false, cancellationToken).ConfigureAwait(false);
+            var block = Find(blocks, type, number);
+            _callEnvironments ??= CallEnvironments.FromCpu(_client, _dictionaries, blocks);
+            var list = await _callEnvironments.ListAsync(block, cancellationToken).ConfigureAwait(false);
+            return [.. list.Select(e => new OnlineCallEnvironment(e.Label, e.Spec, e.InstancePath))];
+        }
+        catch (PlcConnectionException) { throw; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception e) { throw Wrap(e, Host, "read the call environments"); }
+        finally { _gate.Release(); }
+    }
 
     /// <summary>Reads the networks of a code block and the operands they use, for a graphic view of LAD and FBD.
     /// Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>

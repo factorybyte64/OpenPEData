@@ -19,16 +19,27 @@ public sealed class NetworkDiagrams
     {
         _operands = block.Operands;
         _networks = [.. block.Networks.Select(n => (n, Parse(n.Xml)))];
-        View = new ScrollViewer
+        Scroller = new ZoomScrollViewer
         {
             Content = _list, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Background = Brushes.White,
         };
+        var zoom = ZoomScrollViewer.CreateBox();
+        zoom.Margin = new Thickness(0, 6, 12, 2);
+        zoom.HorizontalAlignment = HorizontalAlignment.Right;
+        DockPanel.SetDock(zoom, Dock.Top);
+        View = new DockPanel { Background = Brushes.White, Children = { zoom, Scroller } };
         Show(null);
     }
 
-    /// <summary>The scrolling list of networks.</summary>
-    public ScrollViewer View { get; }
+    /// <summary>The networks with a zoom box above them.</summary>
+    public DockPanel View { get; }
+
+    /// <summary>The scrolling area alone (the program status has a zoom box of its own).</summary>
+    public ZoomScrollViewer Scroller { get; }
+
+    /// <summary>Header and body of every network.</summary>
+    public StackPanel List => _list;
 
     /// <summary>At least one network is drawn as a diagram.</summary>
     public bool HasDiagrams => _networks.Any(n => Drawable(n.Xml));
@@ -46,6 +57,7 @@ public sealed class NetworkDiagrams
     public void Show(IReadOnlyList<MonitoredNetwork>? status)
     {
         var current = new Dictionary<string, string>();
+        if (!ReferenceEquals(Scroller.Content, _list)) Scroller.Content = _list;
         _list.Children.Clear();
         foreach (var (network, xml) in _networks)
         {
@@ -54,6 +66,14 @@ public sealed class NetworkDiagrams
             _list.Children.Add(Body(network, xml, state, current));
         }
         if (_networks.Count == 0) _list.Children.Add(Note("The block has no networks."));
+        _previous = current;
+    }
+
+    /// <summary>Shows the steps and transitions of a GRAPH block in place of the networks.</summary>
+    public void ShowGraph(IReadOnlyList<MonitoredStep> steps, IReadOnlyList<MonitoredTransition> transitions)
+    {
+        var current = new Dictionary<string, string>();
+        Scroller.Content = new StatusRows(_previous, current).Graph(steps, transitions);
         _previous = current;
     }
 
@@ -110,11 +130,14 @@ public sealed class NetworkDiagrams
                 return Note("The network cannot be drawn: " + ex.Message);
             }
         }
-        if (state is { Elements.Count: > 0 })
+        if (state is { Elements.Count: > 0 } or { Statements.Count: > 0 })
         {
+            var rows = new StatusRows(_previous, current);
             var lines = new StackPanel { Margin = new Thickness(14, 6, 0, 4) };
-            foreach (var element in state.Elements)
-                lines.Children.Add(new TextBlock { Text = element.Text, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5 });
+            int i = 0;
+            foreach (var element in state.Elements) lines.Children.Add(rows.Element(element, $"N{network.Number}.E{i++}", Language(network) == "STL"));
+            i = 0;
+            foreach (var statement in state.Statements) lines.Children.Add(rows.Statement(statement, $"N{network.Number}.S{i++}"));
             return lines;
         }
         return Note(Language(network) is "LAD" or "FBD" ? "The network cannot be drawn." : $"{Language(network)} network: see the tab Source.");

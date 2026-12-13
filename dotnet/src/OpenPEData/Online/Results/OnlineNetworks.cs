@@ -50,4 +50,59 @@ public sealed record NetworkElementStatus(string Id, string Kind, string Text, b
 /// <param name="Language">Programming language of the network as the CPU names it.</param>
 /// <param name="Executed">The network was executed in this sample; null when unknown.</param>
 /// <param name="Elements">Elements of a LAD or FBD network; empty for other languages.</param>
-public sealed record MonitoredNetwork(int Number, string Language, bool? Executed, IReadOnlyList<NetworkElementStatus> Elements);
+public sealed record MonitoredNetwork(int Number, string Language, bool? Executed, IReadOnlyList<NetworkElementStatus> Elements)
+{
+    /// <summary>Statements of an SCL network; empty for other languages.</summary>
+    public IReadOnlyList<MonitoredStatement> Statements { get; init; } = [];
+}
+
+/// <summary>A name with its value as text.</summary>
+public sealed record NamedValue(string Name, string Value);
+
+/// <summary>Program status of one SCL statement.</summary>
+/// <param name="Text">The statement.</param>
+/// <param name="Depth">Nesting depth, from 0.</param>
+/// <param name="Executed">The statement was executed in this sample.</param>
+/// <param name="Result">Result of a condition; null for other statements.</param>
+/// <param name="Reads">Operands the statement reads.</param>
+/// <param name="Target">Operand the statement assigns, with its new value; null when it assigns none.</param>
+public sealed record MonitoredStatement(string Text, int Depth, bool Executed, bool? Result, IReadOnlyList<NamedValue> Reads,
+    NamedValue? Target);
+
+/// <summary>One action of a GRAPH step.</summary>
+/// <param name="Qualifier">Qualifier (N, S, R, D, L).</param>
+/// <param name="Operand">Operand of the action.</param>
+/// <param name="Value">Its value as text.</param>
+/// <param name="Time">Time of a timed action; null otherwise.</param>
+public sealed record MonitoredAction(string Qualifier, string Operand, string Value, string? Time);
+
+/// <summary>Program status of one step of a GRAPH block.</summary>
+/// <param name="Number">Step number.</param>
+/// <param name="Name">Step name.</param>
+/// <param name="Initial">The step is an initial step.</param>
+/// <param name="Active">The step is active; null when unknown.</param>
+/// <param name="TimeMs">Activation time in ms; null when unknown.</param>
+/// <param name="UninterruptedMs">Activation time without disturbances in ms; null when unknown.</param>
+/// <param name="Actions">Actions of the step.</param>
+/// <param name="Interlock">Elements of the interlock condition.</param>
+/// <param name="Supervision">Elements of the supervision condition.</param>
+/// <param name="Successors">What follows the step.</param>
+public sealed record MonitoredStep(int Number, string Name, bool Initial, bool? Active, long? TimeMs, long? UninterruptedMs,
+    IReadOnlyList<MonitoredAction> Actions, IReadOnlyList<NetworkElementStatus> Interlock,
+    IReadOnlyList<NetworkElementStatus> Supervision, string Successors);
+
+/// <summary>Program status of one transition of a GRAPH block.</summary>
+/// <param name="Number">Transition number.</param>
+/// <param name="Name">Transition name.</param>
+/// <param name="Valid">The preceding step is active; null when unknown.</param>
+/// <param name="Fulfilled">The condition is fulfilled; null when unknown.</param>
+/// <param name="Condition">Elements of the condition.</param>
+/// <param name="Target">The step the transition leads to.</param>
+public sealed record MonitoredTransition(int Number, string Name, bool? Valid, bool? Fulfilled,
+    IReadOnlyList<NetworkElementStatus> Condition, string Target);
+
+/// <summary>One way a block is called, from an organization block down to the block.</summary>
+/// <param name="Label">The call path, readable: caller, network and instance of every call.</param>
+/// <param name="Path">The same path as accepted by <see cref="BlockMonitorOptions.Instance"/>.</param>
+/// <param name="InstancePath">Instance of a function block as a path from its global instance data block; null otherwise.</param>
+public sealed record OnlineCallEnvironment(string Label, string Path, string? InstancePath);
