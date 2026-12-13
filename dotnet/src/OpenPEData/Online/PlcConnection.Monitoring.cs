@@ -233,19 +233,24 @@ public sealed partial class PlcConnection
                 throw new PlcConnectionException($"{block.Type}{block.Number} is not a code block.", Host);
             var source = await BlockSource.LoadAsync(_client, block, _dictionaries, ct).ConfigureAwait(false);
             var texts = await NetworkTexts.ReadAsync(_client, block, _dictionaries, null, ct).ConfigureAwait(false);
-            var networks = source.Networks.Select((x, i) =>
-            {
-                var text = (string?)x.Attribute("RefID") is { } id ? texts.GetValueOrDefault(id) : null;
-                return new OnlineNetwork(i + 1, (string?)x.Attribute("Lang") ?? "", x.ToString(System.Xml.Linq.SaveOptions.DisableFormatting))
-                {
-                    Title = string.IsNullOrWhiteSpace(text?.Title) ? null : text.Title,
-                    Comment = string.IsNullOrWhiteSpace(text?.Comment) ? null : text.Comment,
-                };
-            }).ToList();
-            var operands = source.Operands.ToDictionary(o => o.Key, o => new NetworkOperand(o.Value.Name, o.Value.Address?.Text,
-                o.Value.Size.Bytes, o.Value.IsBool, o.Value.Constant));
-            return new OnlineBlockNetworks(ToPublic(block), networks, operands);
+            return ToNetworks(source, texts);
         }, cancellationToken);
+
+    internal static OnlineBlockNetworks ToNetworks(BlockSource source, IReadOnlyDictionary<string, NetworkText> texts)
+    {
+        var networks = source.Networks.Select((x, i) =>
+        {
+            var text = (string?)x.Attribute("RefID") is { } id ? texts.GetValueOrDefault(id) : null;
+            return new OnlineNetwork(i + 1, (string?)x.Attribute("Lang") ?? "", x.ToString(System.Xml.Linq.SaveOptions.DisableFormatting))
+            {
+                Title = string.IsNullOrWhiteSpace(text?.Title) ? null : text.Title,
+                Comment = string.IsNullOrWhiteSpace(text?.Comment) ? null : text.Comment,
+            };
+        }).ToList();
+        var operands = source.Operands.ToDictionary(o => o.Key, o => new NetworkOperand(o.Value.Name, o.Value.Address?.Text,
+            o.Value.Size.Bytes, o.Value.IsBool, o.Value.Constant));
+        return new OnlineBlockNetworks(ToPublic(source.Info), networks, operands);
+    }
 
     private async Task<(S7CommPlusClient Client, DebugInfoPrepared? Exact, PreparedMonitor? Prepared)> PrepareMonitorAsync(string type, int number,
         BlockMonitorOptions options, string cacheRoot, CancellationToken ct)

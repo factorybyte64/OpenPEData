@@ -538,6 +538,14 @@ public static class Program
         Eq("Station||   CPU|fault; IO state: bad", string.Join("|", OnlineViews.ModuleRows(new("root", null, false, "", null, null, null, [module])).Select(r => r["Name"] + "|" + r["State"])), "online hardware: rows");
         Eq("16#3955", OnlineViews.AlarmRows([new(1, null, "text", "source", "", 0x3955, 2)])[0]["Event"], "online alarms: event");
         Eq("up", OnlineViews.PortRows(new("plc", "00", "1.2.3.4", "255.0.0.0", "1.2.3.1", [new("port-001", true, "TP", ["sw / port-002"])]))[0]["Link"], "online PROFINET: port");
+        // block files: nodes by type and number, with the dot of the assessment
+        var files = MainWindow.BuildBlockFilesNode(@"C:\data\blocks",
+        [
+            new(@"C:\data\blocks\FC2", new(new("FC", 2, "Logic", null), [], operands), refused),
+            new(@"C:\data\blocks\OB1", new(new("OB", 1, "", null), [], operands), verified),
+        ]);
+        Eq("blocks|OB1 [OB1]|Logic [FC2]", files.Suffix + "|" + string.Join("|", files.Children.Select(n => n.Display)), "block files: nodes");
+        Eq("True|False", string.Join("|", files.Children.Select(n => n.Badge != null)), "block files: dot only with an assessment");
         double before = ZoomScrollViewer.Factor;
         ZoomScrollViewer.Step(1);
         Eq(1.1, ZoomScrollViewer.Factor, "online diagrams: zoom step");

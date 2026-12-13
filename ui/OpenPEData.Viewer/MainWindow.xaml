@@ -60,6 +60,9 @@
                     <Button x:Name="ConnectButton" Style="{StaticResource ToolButton}" Click="OnConnectCpu" ToolTip="Connect to an S7-1200 or S7-1500 CPU; the viewer only reads from it">
                         <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE839;"/><TextBlock x:Name="ConnectText" Text="Connect to CPU"/></StackPanel>
                     </Button>
+                    <Button Style="{StaticResource ToolButton}" Click="OnOpenBlockFiles" ToolTip="Open a folder with the XML parts of code blocks, as an upload from a CPU writes them">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE8B7;"/><TextBlock Text="Block files"/></StackPanel>
+                    </Button>
                     <Button x:Name="UpdateNotice" Style="{StaticResource ToolButton}" Click="OnUpdates" Visibility="Collapsed"
                             Background="{StaticResource Accent}" Foreground="White" BorderBrush="{StaticResource Accent}"/>
                     <Border Width="1" Background="{StaticResource Line}" Margin="4,2,10,2"/>
@@ -126,6 +129,9 @@
                                     <Setter Property="Margin" Value="0,10,0,0"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Kind}" Value="Online">
+                                    <Setter Property="Margin" Value="0,10,0,0"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Kind}" Value="BlockFiles">
                                     <Setter Property="Margin" Value="0,10,0,0"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsVisible}" Value="False">

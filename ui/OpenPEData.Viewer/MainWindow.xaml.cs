@@ -87,6 +87,7 @@ public partial class MainWindow : Window
             var compare = Opt("--compare");
             var settingsPng = Opt("--settings-snapshot");  // file.png or file.png:Page (documentation of the settings dialog)
             var connect = Opt("--connect");            // address of a CPU to connect to at start (no password)
+            var blockFiles = Opt("--blocks");          // folder with block files to open at start
             _dictionaryOverride = Opt("--dict");     // dictionary folder for this run instead of the one in the settings
             ScreenRenderer.Language = Opt("--lang");
             ScreenRenderer.RuntimeVisibility = args.Remove("--runtime-visibility") || ViewerSettings.Current.RuntimeVisibility;
@@ -100,6 +101,7 @@ public partial class MainWindow : Window
             else if (ViewerSettings.Current is { ReopenLastProject: true, LastProject: { } last } && (File.Exists(last) || Directory.Exists(last)))
                 await LoadAsync(last);
             if (connect != null) await ConnectAsync(connect, null);
+            if (blockFiles != null) OpenBlockFiles(blockFiles);
             // --xref, --proginfo, --verify: run at once; without --select the node is selected
             async Task RunOption(TreeNode? node, Func<Task> run)
             {
@@ -617,6 +619,7 @@ public partial class MainWindow : Window
         NodeKind.CrossRefs => ["Usages"],
         NodeKind.ProgramInfo => ["Resources"],
         NodeKind.OnlineBlock => ["Values", "Networks", "Source"],
+        NodeKind.BlockFile => ["Networks"],
         _ => [],
     };
 
@@ -664,7 +667,10 @@ public partial class MainWindow : Window
         wanted.AddRange(DefaultTabs(node.Kind));
         DetailTabs.Items.Clear();
         TabItem? select = null;
-        if (IsOnline(node.Kind))
+        if (node.Kind is NodeKind.BlockFiles or NodeKind.BlockFile)
+            foreach (var (header, create) in BlockFileTabs(node))
+                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
+        else if (IsOnline(node.Kind))
             foreach (var (header, create) in OnlineTabs(node))
                 DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
         else if (node.Kind == NodeKind.ProgramInfo) ShowProgInfo(node);

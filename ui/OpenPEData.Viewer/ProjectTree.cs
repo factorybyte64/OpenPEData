@@ -16,6 +16,8 @@ public enum NodeKind
     Overview, BlockList, TagList, AlarmList, Export,
     // a connected CPU, next to the project
     Online, OnlineStatus, OnlineBlocks, OnlineBlock, OnlineTags, OnlineDiagnostics,
+    // code blocks read from a folder, next to the project
+    BlockFiles, BlockFile,
 }
 
 public sealed class TreeNode : INotifyPropertyChanged
@@ -80,7 +82,8 @@ public sealed class TreeNode : INotifyPropertyChanged
         NodeKind.Online => "\uE839",
         NodeKind.OnlineStatus => "\uE9D9",
         NodeKind.OnlineBlocks => "\uE8B7",
-        NodeKind.OnlineBlock => "\uE943",
+        NodeKind.OnlineBlock or NodeKind.BlockFile => "\uE943",
+        NodeKind.BlockFiles => "\uE8B7",
         NodeKind.OnlineTags => "\uE8EC",
         NodeKind.OnlineDiagnostics => "\uE7BA",
         NodeKind.Export => "",

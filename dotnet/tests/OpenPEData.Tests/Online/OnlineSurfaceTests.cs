@@ -8,7 +8,7 @@ public static class OnlineSurfaceTests
 {
     static readonly string[] PublicTypes =
     [
-        "BlockMonitorAssessment", "BlockMonitorOptions", "BlockMonitorSample", "BlockMonitorVerdict", "DiagnosticEntry", "MonitorRule", "MonitorSafetyInfo", "MonitoredAction", "MonitoredNetwork", "MonitoredStatement", "MonitoredStep", "MonitoredTransition", "NamedValue",
+        "BlockFile", "BlockFiles", "BlockMonitorAssessment", "BlockMonitorOptions", "BlockMonitorSample", "BlockMonitorVerdict", "DiagnosticEntry", "MonitorRule", "MonitorSafetyInfo", "MonitoredAction", "MonitoredNetwork", "MonitoredStatement", "MonitoredStep", "MonitoredTransition", "NamedValue",
         "NetworkElementStatus", "NetworkOperand", "NetworkPinValue",
         "OnlineAlarm", "OnlineBlock", "OnlineBlockNetworks", "OnlineBlockSource", "OnlineCallEnvironment", "OnlineDbValues", "OnlineModule", "OnlineNetwork", "OnlineOptions", "OnlinePort", "OnlineProfinetInterface", "OnlineUploadResult", "OnlineValueChange", "OnlineVariable",
         "OnlineWriteResult", "PlcAccessDeniedException", "PlcConnection", "PlcConnectionException", "PlcOperatingState",
@@ -96,6 +96,20 @@ public static class OnlineSurfaceTests
                 }
             }
         c.True(methods > 100, "methods scanned");
+        c.Done();
+    }
+    [Test]
+    public static void BlockFolders()
+    {
+        var c = new Check("block files");
+        var blocks = BlockFiles.Read(Path.Combine(AppContext.BaseDirectory, "Online", "Fixtures"));
+        c.Eq("FB13 FC1 FC2 FC7", string.Join(" ", blocks.Select(b => b.Networks.Block.Type + b.Networks.Block.Number).Order(StringComparer.Ordinal)), "blocks found");
+        var fc2 = blocks.First(b => b.Networks.Block is { Type: "FC", Number: 2 });
+        c.True(fc2.Networks.Networks.Count > 0 && fc2.Networks.Networks.All(n => n.Xml.StartsWith("<Network", StringComparison.Ordinal)), "networks");
+        c.True(fc2.Networks.Operands.Count > 0, "operands");
+        c.Eq(BlockMonitorVerdict.Refused, fc2.Assessment.Verdict, "no code points: structure only");
+        c.Eq(BlockMonitorVerdict.Graph, blocks.First(b => b.Networks.Block.Number == 13).Assessment.Verdict, "GRAPH block");
+        c.Eq(1, BlockFiles.Read(Path.Combine(AppContext.BaseDirectory, "Online", "Fixtures", "FC2")).Count, "a block folder itself");
         c.Done();
     }
 }

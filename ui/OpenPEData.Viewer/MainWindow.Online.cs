@@ -201,6 +201,66 @@ public partial class MainWindow
         base.OnClosed(e);
     }
 
+    private TreeNode? _blockFilesNode;
+
+    /// <summary>The nodes of a folder with block files: the blocks by type and number.</summary>
+    internal static TreeNode BuildBlockFilesNode(string folder, IReadOnlyList<BlockFile> blocks)
+    {
+        var root = new TreeNode("Block files", NodeKind.BlockFiles, null, System.IO.Path.GetFileName(folder.TrimEnd('\\', '/'))) { IsExpanded = true, Tag = blocks };
+        string[] order = ["OB", "FB", "FC"];
+        foreach (var b in blocks.OrderBy(b => Array.IndexOf(order, b.Networks.Block.Type)).ThenBy(b => b.Networks.Block.Number))
+        {
+            var block = b.Networks.Block;
+            var node = root.Add(new TreeNode(block.Name.Length > 0 ? block.Name : block.Type + block.Number, NodeKind.BlockFile, null,
+                block.Type + block.Number.ToString(CultureInfo.InvariantCulture)) { Tag = b });
+            // files without code points only show the structure: no dot
+            if (b.Assessment.Verdict != BlockMonitorVerdict.Refused) MarkBlock(node, b.Assessment);
+        }
+        return root;
+    }
+
+    private void OnOpenBlockFiles(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Folder with block files" };
+        if (dialog.ShowDialog(this) == true) OpenBlockFiles(dialog.FolderName);
+    }
+
+    /// <summary>Shows the code blocks of a folder next to the project. No connection is made.</summary>
+    private void OpenBlockFiles(string folder)
+    {
+        IReadOnlyList<BlockFile> blocks;
+        try { blocks = BlockFiles.Read(folder); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            ShowError(ex.Message, "");
+            return;
+        }
+        if (blocks.Count == 0)
+        {
+            ShowError("The folder holds no block files.", "A block folder holds the XML parts of a code block (2533_n_BodyDescription.xml), as an upload from a CPU writes them.");
+            return;
+        }
+        if (_blockFilesNode != null) _top.Remove(_blockFilesNode);
+        _blockFilesNode = BuildBlockFilesNode(folder, blocks);
+        _top.Add(_blockFilesNode);
+        _blockFilesNode.Children[0].IsSelected = true;
+        SetBusy(false, $"{blocks.Count} blocks from {folder}");
+    }
+
+    private static IEnumerable<(string Header, Func<UIElement> Create)> BlockFileTabs(TreeNode node)
+    {
+        switch (node.Tag)
+        {
+            case IReadOnlyList<BlockFile> blocks:
+                yield return ("Blocks", () => OnlineViews.Blocks([.. blocks.Select(b => b.Networks.Block)]));
+                break;
+            case BlockFile file:
+                yield return ("Networks", () => new NetworkDiagrams(file.Networks).View);
+                yield return ("Assessment", () => OnlineViews.Assessment(file.Assessment));
+                break;
+        }
+    }
+
     private IEnumerable<(string Header, Func<UIElement> Create)> OnlineTabs(TreeNode node)
     {
         if (_plc is not { } plc || _onlineCts is not { } cts) yield break;
