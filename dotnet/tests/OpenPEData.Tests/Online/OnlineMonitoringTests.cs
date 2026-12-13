@@ -115,7 +115,7 @@ public static class OnlineMonitoringTests
     }
 
     const string RealMac = "00-1B-1B-12-34-56";
-    const string SimMac = "02-A9-FE-9A-BE-10";
+    const string SimMac = "02-A9-FE-00-00-10";
 
     [Test]
     public static void SimulationEvidence()
@@ -123,7 +123,7 @@ public static class OnlineMonitoringTests
         var c = new Check("simulation evidence");
         foreach (var (host, hw, load, mac, simulated) in new (string, int?, long?, string?, bool)[]
         {
-            ("169.254.154.72", 0, 0L, SimMac, true),
+            ("169.254.0.72", 0, 0L, SimMac, true),
             ("192.168.0.10", 3, 12593152L, RealMac, false),
             ("169.254.10.1", 3, 12593152L, RealMac, false),
             ("169.254.10.1", 0, 0L, RealMac, false),             // burnt-in MAC
@@ -139,7 +139,7 @@ public static class OnlineMonitoringTests
 
         foreach (var (host, expected) in new (string?, bool)[]
         {
-            ("169.254.154.29", true), ("169.254.0.1", true), ("192.168.0.10", false), ("10.169.254.1", false), ("localhost", false),
+            ("169.254.0.29", true), ("169.254.0.1", true), ("192.168.0.10", false), ("10.169.254.1", false), ("localhost", false),
             ("plc.local", false), ("fe80::1", false), ("", false), (null, false),
         })
             c.Eq(expected, MonitorSafety.IsSimulatorHost(host), "simulation host " + host);
@@ -151,7 +151,7 @@ public static class OnlineMonitoringTests
             c.True(Refused(() => MonitorSafety.CheckCpu(order, "V4.1.0", new SimulatorEvidence("192.168.0.10", 3, 12593152, RealMac))), order + " on a real address");
             c.True(Refused(() => MonitorSafety.CheckCpu(order, "V4.1.0", new SimulatorEvidence("169.254.10.1", 3, 12593152, RealMac))), order + " with real markers");
         }
-        var sim = new SimulatorEvidence("169.254.154.82", 0, 0, SimMac);
+        var sim = new SimulatorEvidence("169.254.0.82", 0, 0, SimMac);
         foreach (var (order, fw) in new[] { ("6ES7 511-1FK02-0AB0", "V4.1.0"), ("6ES7 511-1UK01-0AB0", "V4.1.0"), ("6ES7 511-1FK02-0AB0", "V3.1.0") })
         {
             var key = $"{MonitorSafety.CpuLine(order)}{MonitorSafety.FirmwareKey(fw)}";

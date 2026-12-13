@@ -31,7 +31,7 @@ internal sealed record SimulatorEvidence(string? Host, int? HardwareVersion, lon
         $"load memory {LoadMemoryTotal?.ToString(CultureInfo.InvariantCulture) ?? "?"} bytes, MAC {Mac ?? "?"} => " +
         (IsSimulated ? "S7-PLCSIM Advanced" : "real CPU (or not provably simulated)");
 
-    /// <summary>True for a MAC address like "02-A9-FE-9A-BE-10" whose first octet has the locally administered bit.</summary>
+    /// <summary>True for a MAC address like "02-A9-FE-00-00-10" whose first octet has the locally administered bit.</summary>
     public static bool IsLocallyAdministered(string? mac)
     {
         if (string.IsNullOrWhiteSpace(mac)) return false;
