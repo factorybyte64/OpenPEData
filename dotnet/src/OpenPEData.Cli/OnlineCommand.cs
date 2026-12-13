@@ -16,6 +16,9 @@ static class OnlineCommand
           block <type> <number>     source text of one block, e.g. block FB 1 (needs --dict; --out=<folder> writes
                                     every attribute of the block as a file, the XML parts and the source text)
           dbvalues <number>         current values of a data block (--csv=<file> also writes them as CSV)
+          upload [<folder>]         the whole program as files: external sources, SIMATIC SD documents, readable
+                                    text, data block values and PLC tags as CSV, an index (--xml: also the XML
+                                    parts of every block); default folder upload_<host>
           tags                      PLC tags with current values (--novalues: names and addresses only)
           diag                      diagnostic buffer
           watch <variable>...       value changes until Ctrl+C (--cycle=<ms>, --count=<n> ends after n changes)
@@ -49,7 +52,7 @@ static class OnlineCommand
         argv.FirstOrDefault(a => a.StartsWith("--" + name + "=", StringComparison.Ordinal))?[(name.Length + 3)..];
 
     static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count", "instance", "path", "nw", "out", "csv"];
-    static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--allow-real-cpu"];
+    static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--allow-real-cpu", "--xml"];
 
     /// <param name="argv">Arguments after "online".</param>
     public static int Run(string[] argv, Stream stdout, Stream stderr, Action<Stream, string> print)
@@ -99,6 +102,7 @@ static class OnlineCommand
             "block" or "monitor" or "callers" => rest.Count == 2 && Int(rest[1], out _),
             "assess" => rest.Count == 0 || rest.Count == 2 && Int(rest[1], out _),
             "dbvalues" => rest.Count == 1 && Int(rest[0], out _),
+            "upload" => rest.Count <= 1,
             "watch" => rest.Count > 0,
             "write" => rest.Count > 0 && rest.All(a => a.IndexOf('=') > 0),
             "setstate" => rest.Count == 1 && rest[0].ToLowerInvariant() is "run" or "stop",
@@ -201,6 +205,15 @@ static class OnlineCommand
                     foreach (var p in db.Problems)
                         print(stderr, "note: " + p);
                     return 0;
+                }
+                case "upload":
+                {
+                    string folder = rest.Count == 1 ? rest[0] : "upload_" + string.Join("_", host.Split(Path.GetInvalidFileNameChars().Append('.').ToArray()));
+                    var result = await plc.UploadProgramAsync(folder, argv.Contains("--xml"), new Reporter(line => print(stderr, line)), cancel.Token);
+                    Out(result, () => [$"{result.Blocks} blocks -> {result.Folder} ({result.Failed} failed)"]);
+                    foreach (var p in result.Problems)
+                        print(stderr, "note: " + p);
+                    return result.Failed == 0 ? 0 : 1;
                 }
                 case "tags":
                 {
