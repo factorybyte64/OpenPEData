@@ -66,7 +66,6 @@ public partial class MainWindow
     private readonly Dictionary<string, BlockMonitorAssessment> _assessments = new(StringComparer.Ordinal);
     private readonly List<string> _onlineLog = [];
     /// <summary>The user released monitoring from the debug information for the connected real CPU.</summary>
-    private bool _realCpuReleased;
     private bool _onlineSimulation;
 
     private void OnlineLog(string line) => _onlineLog.Add($"{DateTime.Now:HH:mm:ss}  {line}");
@@ -136,7 +135,6 @@ public partial class MainWindow
             _top.Add(_onlineNode);
             _assessments.Clear();
             _onlineLog.Clear();
-            _realCpuReleased = false;
             _onlineSimulation = false;
             OnlineLog($"Connected to {host}, {(plc.IsEncrypted ? "encrypted" : "not encrypted")}, {blocks.Count} blocks");
             if (_onlineDictionaries) _ = AssessBlocksAsync(plc, _onlineNode, _onlineCts.Token);
@@ -363,7 +361,7 @@ public partial class MainWindow
         {
             Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)FindResource("Muted"),
-            Text = "Sets measuring points in the running program. S7-1500 with firmware V2.5 or later; firmware V2.x needs the release for this CPU.",
+            Text = "Sets measuring points in the running program. S7-1500 with firmware V2.5 or later.",
         };
         var text = new TextBox
         {
@@ -375,25 +373,6 @@ public partial class MainWindow
         DockPanel.SetDock(start, Dock.Left);
         bar.Children.Add(start);
         bar.Children.Add(note);
-        // a real CPU: monitoring from the debug information needs the release of the user, once per connection
-        var release = new CheckBox
-        {
-            Content = "Release for this CPU", IsChecked = _realCpuReleased, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-            Visibility = _onlineSimulation ? Visibility.Collapsed : Visibility.Visible,
-            ToolTip = "Monitor this real CPU with the measuring points of the debug information it holds for the block",
-        };
-        release.Click += (_, _) =>
-        {
-            if (release.IsChecked == true && !ConfirmDialog.Ask(this, "Release for this CPU",
-                    $"Program status of the real CPU {plc.Host} with the measuring points of the debug information it holds for its blocks.\n\n" +
-                    "Only with the release of the owner of the CPU. The viewer sets measuring points like the block editor, writes no values, " +
-                    "checks the operating state after every sample and stops when the CPU leaves RUN.", "Release"))
-                release.IsChecked = false;
-            _realCpuReleased = release.IsChecked == true;
-            if (_realCpuReleased) OnlineLog($"Release for the real CPU {plc.Host} given");
-        };
-        DockPanel.SetDock(release, Dock.Right);
-        bar.Children.Insert(1, release);
         // call environment of a function or function block: every call, or one call path read from the CPU
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         var environment = new ComboBox
@@ -497,7 +476,6 @@ public partial class MainWindow
                     Progress = new Progress<string>(line => { note.Text = line; OnlineLog("  " + line.Trim()); active.Restart(); }),
                     KeepWaiting = true,   // a block that is not called is waited for, as in the block editor
                     Instance = chosen.Length == 0 ? null : paths.GetValueOrDefault(chosen, chosen),
-                    AllowRealCpu = _realCpuReleased,
                 };
                 OnlineLog($"Monitoring {block.Type}{block.Number} {block.Name} started" + (options.Instance is { } inst ? ", call environment " + inst : ""));
                 // A block delivers one sample per execution, that is per PLC cycle. The samples are taken off the window's

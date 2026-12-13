@@ -152,32 +152,29 @@ internal static class MonitorPipeline
             bool captured1200 = !cpu.Simulator && cpu.OrderNumber is { } on && on.Replace(" ", "").StartsWith("6ES7211-1AE40", StringComparison.Ordinal) &&
                                 MonitorSafety.FirmwareKey(cpu.Firmware) == "4.7";
             if (!captured1200 || await DebugInfoPipeline.ReadDebugInfoAsync(client, block, decomp, ct).ConfigureAwait(false) is null) return refused;
-            return refused with { HasDebugInfo = true, Reason = "S7-1200 1211C V4.7: only TIA-exact monitoring from the debug information, with the read-only release for this CPU" };
+            return refused with { HasDebugInfo = true, Verdict = PositionVerdict.DebugInfo, Reason = "measuring points from the debug information of the block" };
         }
-        BlockSource src;
         bool khp = await DebugInfoPipeline.IsKnowHowProtectedAsync(client, block, ct).ConfigureAwait(false);
-        BlockAssessment a;
+        int networks = 0; bool graph = false;
         try
         {
-            src = await BlockSource.LoadAsync(client, block, decomp, ct).ConfigureAwait(false);
-            a = khp ? new BlockAssessment(block, PositionVerdict.Refused, "know-how protected: no source, no code point model", src.Networks.Count, null)
-                    : await AssessSourceAsync(src, cacheDir, cpu, ct).ConfigureAwait(false);
+            var src = await BlockSource.LoadAsync(client, block, decomp, ct).ConfigureAwait(false);
+            networks = src.Networks.Count;
+            graph = GraphMonitor.IsGraph(src);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            a = new BlockAssessment(block, PositionVerdict.Refused, (khp ? "know-how protected: " : "block could not be read: ") + e.Message, 0, null);
+            if (!khp) return new BlockAssessment(block, PositionVerdict.Refused, "block could not be read: " + e.Message, 0, null);
         }
-        if (khp) a = a with { KnowHowProtected = true };
-        // the CPU's own debug information (attribute 2589) gives TIA-exact positions without the model
-        if (a.Verdict == PositionVerdict.Graph || await DebugInfoPipeline.ReadDebugInfoAsync(client, block, decomp, ct).ConfigureAwait(false) is null)
-            return a;
-        return cpu.Simulator
-            ? a with { HasDebugInfo = true, Verdict = PositionVerdict.DebugInfo, Reason = "TIA-exact from the CPU's debug information (attribute 2589); code point model: " + a.Reason }
-            // a real CPU: a block the model does not accept by itself is monitored from its debug information, which
-            // needs the release for this CPU (on firmware V2.x that is the only way)
-            : a.Verdict is PositionVerdict.Refused or PositionVerdict.Unverified
-                ? a with { HasDebugInfo = true, Verdict = PositionVerdict.DebugInfo, Reason = "from the debug information of the block, with the release for this CPU; code point model: " + a.Reason }
-                : a with { HasDebugInfo = true, Reason = a.Reason + "; the CPU serves debug information: with the release for this CPU its measuring points are used" };
+        bool debugInfo = await DebugInfoPipeline.ReadDebugInfoAsync(client, block, decomp, ct).ConfigureAwait(false) is not null;
+        if (graph)
+            return new BlockAssessment(block, PositionVerdict.Graph, "GRAPH sequence: one measuring point at its start", networks, null)
+                { HasDebugInfo = debugInfo, KnowHowProtected = khp };
+        return debugInfo
+            ? new BlockAssessment(block, PositionVerdict.DebugInfo, "measuring points from the debug information of the block" +
+                (khp ? "; know-how protected: values without the source" : ""), networks, null) { HasDebugInfo = true, KnowHowProtected = khp }
+            : new BlockAssessment(block, PositionVerdict.Refused, "the CPU holds no debug information for this block", networks, null)
+                { KnowHowProtected = khp };
     }
 
     /// <summary>

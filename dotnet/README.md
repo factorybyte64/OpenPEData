@@ -102,8 +102,8 @@ await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellatio
   `ReadProfinetInterfaceAsync`, `ReadCallEnvironmentsAsync`, `AssessBlockMonitoringAsync`, `ReadMonitorSafetyAsync`;
   `BlockFiles.Read` reads code blocks from a folder with their XML parts.
 - Block sources, networks, upload of code blocks and program status need dictionary files (`OnlineOptions.DictionaryPath`).
-  `MonitorBlockAsync` supports S7-1500 standard CPUs with firmware V2.5 or later. A real CPU can be released for the
-  measuring points of its debug information with `BlockMonitorOptions.AllowRealCpu`; firmware V2.x needs that release.
+  `MonitorBlockAsync` supports S7-1500 standard CPUs with firmware V2.5 or later and uses the measuring points of the
+  debug information the CPU holds for the block.
 - Only the types in the namespace `OpenPEData.Online` are public.
 
 ## Screens and faceplate types as images (Windows)

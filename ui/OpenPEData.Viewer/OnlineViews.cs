@@ -208,10 +208,10 @@ internal static class OnlineViews
     {
         BlockMonitorVerdict.Verified => "The positions of the measuring points are verified: values are shown at the right statement or rung.",
         BlockMonitorVerdict.Unverified => "The positions of the measuring points are not verified: monitoring is refused.",
-        BlockMonitorVerdict.Refused => "Refused to protect the CPU.",
+        BlockMonitorVerdict.Refused => "The program status of this block cannot be shown.",
         BlockMonitorVerdict.NeedsProbing => "Monitoring determines the measuring points first, then the positions are checked.",
         BlockMonitorVerdict.Graph => "GRAPH sequence: monitored with one measuring point at the start of the block.",
-        _ => "The measuring points come from the debug information the CPU holds for the block. A real CPU needs the release for this CPU.",
+        _ => "The measuring points come from the debug information the CPU holds for the block, as in the block editor.",
     };
 
     internal static List<string[]> AssessmentRows(BlockMonitorAssessment a) =>
