@@ -212,6 +212,8 @@ static class OnlineCommand
 
         async Task<int> RunAsync()
         {
+            // the tools print through the console: UTF-8 as the other output, also when redirected
+            Console.OutputEncoding = new UTF8Encoding(false);
             if (OnlineTools.RawCommands.Contains(command))
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
@@ -228,15 +230,23 @@ static class OnlineCommand
                 if (command == "secprobe" && password is not null) own.AddRange(["--pw", password, "--user", options.UserName ?? ""]);
                 if (command == "dimonitor" && Switch(argv, "password-file") is { } file) own.AddRange(["--pw-file", file]);
                 string[] toolArgs = [command, host, .. rest, .. own];
-                return command switch
+                try
                 {
-                    "objmap" => await OnlineObjectMap.RunAsync(toolArgs),
-                    "secprobe" => await OnlineSecurityProbe.RunAsync(toolArgs),
-                    "simprobe" => await OnlineSimProbe.RunAsync(toolArgs),
-                    "dimonitor" => await OnlineDebugInfoMonitor.RunAsync(toolArgs),
-                    "dicover" => await OnlineDebugInfoCoverage.RunAsync(toolArgs),
-                    _ => await OnlineCodePointMonitor.RunAsync(toolArgs),
-                };
+                    return command switch
+                    {
+                        "objmap" => await OnlineObjectMap.RunAsync(toolArgs),
+                        "secprobe" => await OnlineSecurityProbe.RunAsync(toolArgs),
+                        "simprobe" => await OnlineSimProbe.RunAsync(toolArgs),
+                        "dimonitor" => await OnlineDebugInfoMonitor.RunAsync(toolArgs),
+                        "dicover" => await OnlineDebugInfoCoverage.RunAsync(toolArgs),
+                        _ => await OnlineCodePointMonitor.RunAsync(toolArgs),
+                    };
+                }
+                catch (Online.Monitoring.MonitorSafetyException e)
+                {
+                    print(stderr, "REFUSED: " + e.Message);
+                    return 5;
+                }
             }
             await using var plc = await PlcConnection.ConnectAsync(host, options, cancel.Token);
             if (tool)

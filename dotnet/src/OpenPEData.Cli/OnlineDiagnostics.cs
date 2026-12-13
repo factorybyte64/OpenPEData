@@ -71,7 +71,14 @@ static class OnlineDiagnostics
                 // diag <host> texts [lcid-hex] [list] [filter]: dump the CPU's text lists
                 uint lcid = rest.Length > 0 ? Convert.ToUInt32(rest[0], 16) : 0x0409;
                 var lib = await client.ReadTextLibraryAsync(0x8A370000 | lcid, ct);
-                if (lib is null) { Console.WriteLine("text library not readable"); return 1; }
+                // without a language: the first one the CPU holds (English, then German)
+                if (lib is null && rest.Length == 0)
+                {
+                    lcid = 0x0407;
+                    lib = await client.ReadTextLibraryAsync(0x8A370000 | lcid, ct);
+                }
+                if (lib is null) { Console.WriteLine($"the CPU holds no text lists for language 0x{lcid:X4}"); return 1; }
+                Console.WriteLine($"language 0x{lcid:X4}");
                 int? only = rest.Length > 1 && rest[1] != "x" ? Convert.ToInt32(rest[1], 16) : null;
                 string? filter = rest.Length > 2 ? rest[2] : null;
                 foreach (var (lid, list) in lib.Lists.OrderBy(k => k.Key))
@@ -105,7 +112,8 @@ static class OnlineDiagnostics
         Console.WriteLine($"  Operating state : {st.OperatingState}");
         Console.WriteLine($"  LEDs            : {string.Join(", ", CpuDiagInfo.LedNames.Where(l => cpu.Leds.TryGetValue(l.id, out var v) && v != 0).Select(l => $"{l.name} {CpuDiagInfo.LedText(cpu.Leds[l.id], l.c1, l.c2)}"))}");
         Console.WriteLine($"  Cycle time      : last {Ms(st.LastCycleNs)}, shortest {Ms(st.ShortestCycleNs)}, longest {Ms(st.LongestCycleNs)} (monitoring {Ms(st.MaxCycleTimeConfiguredNs)})");
-        foreach (var m in new[] { cpu.LoadMemory, cpu.CodeWork, cpu.DataWork, cpu.Retain })
+        // a CPU that does not report a memory area (total 0) gets no line for it
+        foreach (var m in new[] { cpu.LoadMemory, cpu.CodeWork, cpu.DataWork, cpu.Retain }.Where(m => m.Total > 0))
             Console.WriteLine($"  {m.Name,-16}: {m.Used,10:N0} of {m.Total,10:N0} bytes used ({m.Percent:0.0} %), free {m.Free:N0}");
 
         var root = await c.ReadHardwareTreeAsync(true, ct);

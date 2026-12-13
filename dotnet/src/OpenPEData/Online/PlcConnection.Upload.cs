@@ -38,6 +38,7 @@ public sealed partial class PlcConnection
             Directory.CreateDirectory(folder);
             var typeNames = blocks.Where(b => b.IsProgramBlock).ToDictionary(b => b.RelationId, b => b.Name);
             var bom = new UTF8Encoding(true);
+            var plain = new UTF8Encoding(false);   // a value with half a surrogate pair is written with a replacement character
 
             var index = new StringBuilder();
             index.AppendLine($"# PLC program of {Host}");
@@ -112,7 +113,7 @@ public sealed partial class PlcConnection
                             string csv = Path.Combine(b.Type, baseName + ".values.csv");
                             var lines = new List<string> { "Name;Type;Value" };
                             lines.AddRange(vals.Variables.Select(v => $"{v.Name};{v.TypeName};{v.Value}"));
-                            await File.WriteAllLinesAsync(Path.Combine(folder, csv), lines, ct).ConfigureAwait(false);
+                            await File.WriteAllLinesAsync(Path.Combine(folder, csv), lines, plain, ct).ConfigureAwait(false);
                             file += ", " + csv;
                             lang += $"{vals.Variables.Count} values";
                             if (vals.Problems.Count > 0) note += (note.Length > 0 ? "; " : "") + string.Join("; ", vals.Problems.Take(3));
@@ -137,7 +138,7 @@ public sealed partial class PlcConnection
                 var tags = await TagReader.ReadAsync(_client, true, ct).ConfigureAwait(false);
                 var lines = new List<string> { "Address;Name;Type;Value" };
                 lines.AddRange(tags.OrderBy(t => "IQM".IndexOf(t.Area[0])).ThenBy(t => t.SortKey).Select(t => $"{t.Address};{t.Name};{t.TypeName};{t.Value}"));
-                await File.WriteAllLinesAsync(Path.Combine(folder, "PLC-tags.csv"), lines, ct).ConfigureAwait(false);
+                await File.WriteAllLinesAsync(Path.Combine(folder, "PLC-tags.csv"), lines, plain, ct).ConfigureAwait(false);
                 index.AppendLine();
                 index.AppendLine($"PLC tags: {tags.Count} in `PLC-tags.csv`.");
             }

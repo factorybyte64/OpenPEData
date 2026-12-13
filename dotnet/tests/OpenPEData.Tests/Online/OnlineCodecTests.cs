@@ -94,6 +94,10 @@ public static class OnlineCodecTests
     {
         var c = new Check("db blob");
         c.Eq("32767", Decode(5, 'V', "FF7F"), "Int V");
+        // an S7-1200 stores every area big-endian
+        c.Eq("12345", DbReader.Decode(H.Bytes("3039"), new DbVariable("x", 5, 'V', 0, 0, null, new List<uint> { 1 }), bigEndian: true), "Int V, S7-1200");
+        c.True(DbReader.IsS71200("1;6ES7 211-1AE40-0XB0 ;V4.7") && DbReader.IsS71200("1;6AG1 214-1AG40-2XB0;V4.5"), "S7-1200 identification");
+        c.True(!DbReader.IsS71200("1;6ES7 511-1AK02-0AB0;V2.5") && !DbReader.IsS71200(null), "S7-1500 identification");
         c.Eq("-32768", Decode(5, 'V', "0080"), "Int V min");
         c.Eq("-32768", Decode(5, 'C', "8000"), "Int C is big-endian");
         c.Eq("1.5", Decode(8, 'V', "0000C03F"), "Real");

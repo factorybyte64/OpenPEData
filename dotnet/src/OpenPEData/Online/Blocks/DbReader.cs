@@ -119,10 +119,11 @@ internal static class DbReader
         if (descRid != tiRelId || (expectedLayout != 0 && layout != expectedLayout))
             problems.Add($"Layout does not match the type info (blob 0x{descRid:X8}/{layout}, type info 0x{tiRelId:X8}/{expectedLayout})");
 
-        // 5) decode
+        // 5) decode; an S7-1200 stores every area big-endian
+        bool bigEndian = IsS71200(client.SessionPaomString);
         foreach (var v in vars)
         {
-            try { v.Value = Decode(blobs[v.Area], v); }
+            try { v.Value = Decode(blobs[v.Area], v, bigEndian); }
             catch (Exception ex) { v.Value = "#ERR"; problems.Add($"{v.Name}: {ex.Message}"); }
         }
         return new DbValues(db.Name, db.RelationId, tiRelId, layout, blobs['C'].Length, blobs['R'].Length,
@@ -334,9 +335,14 @@ internal static class DbReader
         _ => $"Softdatatype_{sd}",
     };
 
-    public static string Decode(byte[] blob, DbVariable v)
+    /// <summary>Whether the identification of a session ("1;6ES7 211-1AE40-0XB0 ;V4.7") names an S7-1200.</summary>
+    public static bool IsS71200(string? identification) =>
+        identification?.Split(';') is { Length: > 1 } parts && parts[1].Trim() is { Length: > 6 } order && order.AsSpan(5, 2).SequenceEqual("21");
+
+    /// <param name="bigEndian">All areas are big-endian (S7-1200); otherwise only the classic area is.</param>
+    public static string Decode(byte[] blob, DbVariable v, bool bigEndian = false)
     {
-        bool be = v.Area == 'C';
+        bool be = bigEndian || v.Area == 'C';
         int o = v.Offset;
         ushort U16(int p) => be ? BinaryPrimitives.ReadUInt16BigEndian(blob.AsSpan(p)) : BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(p));
         // WChar/WString are UTF-16 and stored big-endian regardless of the area's scalar byte order (in the

@@ -169,7 +169,7 @@ static class OnlineTools
             {
                 using var client = new S7CommPlusClient();
                 await client.ConnectAsync(host, port, ct);
-                output($"TLS 1.3 established to {host}. Secure = {client.IsSecure}");
+                output(client.IsSecure ? $"TLS 1.3 established to {host}" : $"connected to {host} without TLS: the CPU does not offer it");
                 return 0;
             }
             case "session":
@@ -313,12 +313,15 @@ static class OnlineTools
                 if (args.Length < 3) throw new ArgumentException("attrscan needs <relation id hex> <from> <to>");
                 uint rid = Convert.ToUInt32(args[0], 16);
                 ushort from = ushort.Parse(args[1]), to = ushort.Parse(args[2]);
+                int served = 0;
                 for (int a = from; a <= to; a++)
                 {
                     try
                     {
                         var (rv, pv) = await client.GetVarSubStreamedAsync(rid, (ushort)a, ct);
-                        if (unchecked((long)rv) >= 0) output($"  {a}: {Describe(pv)}");
+                        if (unchecked((long)rv) < 0) continue;
+                        served++;
+                        output($"  {a}: {Describe(pv)}");
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -326,6 +329,7 @@ static class OnlineTools
                         break;
                     }
                 }
+                output($"object 0x{rid:X}: {served} of the attributes {from} to {to} served");
                 return 0;
             }
         }
