@@ -72,7 +72,7 @@ static class OnlineObjectMap
                 if (line.Split('\t') is [var a, var b] && uint.TryParse(a, out uint id)) _names.TryAdd(id, b);
         var decomp = OnlineTools.Dictionaries;
         bool verbose = args.Contains("--verbose");
-        // the CPU's own names (meta model) win over the dissector table
+        // the CPU's own names (meta model) win over the built-in table
         if (File.Exists(Path.Combine(outDir, "meta.json")))
             foreach (var m in JsonSerializer.Deserialize<List<ObjRec>>(File.ReadAllText(Path.Combine(outDir, "meta.json")), JsonOpts)!)
                 if (m.Name.Length > 0) _names[m.RelId] = m.Name;

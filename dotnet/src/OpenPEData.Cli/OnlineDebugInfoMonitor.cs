@@ -56,8 +56,8 @@ static class OnlineDebugInfoMonitor
                 // instances): --calls lists every call path from an OB, --call n monitors only the n-th
                 case "--calls": listCalls = true; break;
                 case "--call": callIndex = int.Parse(args[++i]); break;
-                case "--save-debuginfo": i++; break;
-                case "--pw-file": i++; break;   // write the block's decoded DebugInfo XML to this file
+                case "--save-debuginfo": i++; break;   // write the decoded debug information of the block to this file
+                case "--pw-file": i++; break;
             }
         bool sim = MonitorSafety.IsSimulatorHost(host);
         if (!sim && !real)
