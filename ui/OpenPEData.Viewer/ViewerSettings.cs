@@ -32,7 +32,7 @@ public sealed class ViewerSettings
     public string? OnlineDictionaryFolder { get; set; }
 
     /// <summary>Time limit per request to a connected CPU, in seconds.</summary>
-    public int OnlineTimeoutSeconds { get; set; } = 30;
+    public int OnlineTimeoutSeconds { get; set; } = 10;
 
     /// <summary>Address of the CPU that was connected last.</summary>
     public string? LastOnlineHost { get; set; }

@@ -69,7 +69,7 @@ static class OnlineCommand
           --password=<text> | --password-file=<file>   access password of the CPU
           --user=<name>             user name (CPUs with user management)
           --port=<n>                TCP port (default 102)
-          --timeout=<seconds>       time limit per request (default 30)
+          --timeout=<seconds>       time limit per request (default 10)
           --dict=<folder>           folder with the dictionary files (<id>.bin) needed for block sources
           --json                    JSON output
 
@@ -130,7 +130,7 @@ static class OnlineCommand
         bool Int(string? text, out int value) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
         var port = 102;
-        var timeout = 30;
+        var timeout = 10;
         var cycle = 0;
         var count = 0;
         if ((Switch(argv, "port") is { } ps && !(Int(ps, out port) && port is > 0 and < 65536)) ||

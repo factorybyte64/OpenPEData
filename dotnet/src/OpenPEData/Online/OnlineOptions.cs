@@ -12,8 +12,8 @@ public sealed record OnlineOptions
     /// <summary>User name for a CPU with user management; null or empty for an access level password.</summary>
     public string? UserName { get; init; }
 
-    /// <summary>Time limit of connecting and of every single request (default 30 s).</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Time limit of connecting and of every single request (default 10 s).</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Allow <see cref="PlcConnection.WriteValuesAsync"/>. Default false: writing throws
     /// <see cref="PlcOperationNotAllowedException"/>.</summary>

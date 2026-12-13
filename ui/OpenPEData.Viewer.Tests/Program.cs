@@ -460,7 +460,7 @@ public static class Program
         var diag = OnlineViews.DiagnosticRows([new(1, new DateTime(2026, 1, 2, 3, 4, 5, 678, DateTimeKind.Utc), 0x400E, true, "Info", "CPU info:\n  WARM RESTART", [])]);
         Eq("1|2026-01-02 03:04:05.678|16#400E|incoming|Info|CPU info: WARM RESTART|", string.Join("|", diag[0].Values), "online: diagnostic row");
         var settings = new ViewerSettings();
-        Eq(30, settings.OnlineTimeoutSeconds, "online: default time limit");
+        Eq(10, settings.OnlineTimeoutSeconds, "online: default time limit");
         Eq(null, settings.OnlineDictionaryFolder, "online: no dictionary folder by default");
     }
 
