@@ -22,10 +22,10 @@ public sealed class FbdDiagram : FrameworkElement
     public Dictionary<string, string> Values { get; } = new();
 
     public FbdDiagram(XElement network, IReadOnlyList<NetworkElementStatus> status, IReadOnlyDictionary<string, NetworkOperand> operands,
-        bool? executed, IReadOnlyDictionary<string, string>? previous, string keyPrefix)
+        bool? executed, IReadOnlyDictionary<string, string>? previous, string keyPrefix, bool monitoring = false)
     {
         _executed = executed == true;
-        var g = new Graph(network, status, operands, previous, keyPrefix, Values);
+        var g = new Graph(network, status, operands, previous, keyPrefix, Values, monitoring);
         _sinks = g.Sinks();
         foreach (var s in _sinks) s.Measure();
     }
@@ -62,7 +62,7 @@ public sealed class FbdDiagram : FrameworkElement
     // ================================================================ structure
 
     private sealed class Graph(XElement network, IReadOnlyList<NetworkElementStatus> status, IReadOnlyDictionary<string, NetworkOperand> operands,
-        IReadOnlyDictionary<string, string>? previous, string keyPrefix, Dictionary<string, string> values)
+        IReadOnlyDictionary<string, string>? previous, string keyPrefix, Dictionary<string, string> values, bool monitoring)
     {
         private readonly XElement _flg = network.Elements().First(e => e.Name.LocalName == "FlgNet");
         private readonly Dictionary<string, XElement> _parts = new();
@@ -142,7 +142,7 @@ public sealed class FbdDiagram : FrameworkElement
             string gate = Gate(uid);
             var st = _status.GetValueOrDefault(uid);
             var negated = p.Elements(ns + "Negated").Select(n => (string?)n.Attribute("PinName")).ToHashSet();
-            var box = new BoxF(uid, st) { Gate = gate, FeedsPart = _feeds.Contains(uid) };
+            var box = new BoxF(uid, st) { Monitoring = monitoring, Gate = gate, FeedsPart = _feeds.Contains(uid) };
             box.Title = gate switch
             {
                 "A" => "&", "O" => ">=1", "X" => "x", "Coil" => "=", "SCoil" or "SetCoil" => "S", "RCoil" or "ResetCoil" => "R",
@@ -224,6 +224,8 @@ public sealed class FbdDiagram : FrameworkElement
     private sealed class BoxF(string uid, NetworkElementStatus? status) : FNode
     {
         public string Uid { get; } = uid;
+        /// <summary>The program status is shown: the box keeps the room for values also while it has none.</summary>
+        public bool Monitoring { get; set; }
         public string Gate { get; set; } = "";
         public string Title { get; set; } = "";
         public string? SubTitle { get; set; }
@@ -245,9 +247,9 @@ public sealed class FbdDiagram : FrameworkElement
             _childW = Inputs.Count == 0 ? 0 : Inputs.Max(i => i.Child.W);
             _boxW = Logic ? LogicW : Math.Max(80, Math.Max(Title.Length * 7.5, (SubTitle?.Length ?? 0) * 6.5) + 20);
             _head = SubTitle is null ? HeadH : HeadH + 16;
-            _outRow = Outputs.Any(o => o.Op is { } p && (p.Value is not null || p.Address is not null)) ? 40 : 20;
+            _outRow = Monitoring || Outputs.Any(o => o.Op is { } p && (p.Value is not null || p.Address is not null)) ? 40 : 20;
             // space above the first pin: title band, and the operand / instance above the box (value, address, name)
-            double above = Above is null ? 0 : 16 + (Above.Address is not null ? 14 : 0) + (Above.Value is not null ? 16 : 0);
+            double above = Above is null ? 0 : 16 + (Above.Address is not null ? 14 : 0) + (Above.Value is not null || Monitoring ? 16 : 0);
             double need = 8 + _head + above;
             _rowTop.Clear(); _pinY.Clear();
             double bottom = 0, prevPin = double.NegativeInfinity;

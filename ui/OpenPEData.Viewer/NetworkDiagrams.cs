@@ -14,6 +14,7 @@ public sealed class NetworkDiagrams
     private readonly IReadOnlyDictionary<string, NetworkOperand> _operands;
     private readonly StackPanel _list = new() { Margin = new Thickness(12, 8, 12, 12) };
     private Dictionary<string, string> _previous = new();
+    private readonly Dictionary<int, Size> _room = new();
 
     public NetworkDiagrams(OnlineBlockNetworks block)
     {
@@ -57,13 +58,24 @@ public sealed class NetworkDiagrams
     public void Show(IReadOnlyList<MonitoredNetwork>? status)
     {
         var current = new Dictionary<string, string>();
+        if (status == null) _room.Clear();
         if (!ReferenceEquals(Scroller.Content, _list)) Scroller.Content = _list;
         _list.Children.Clear();
         foreach (var (network, xml) in _networks)
         {
             var state = status?.FirstOrDefault(s => s.Number == network.Number);
             _list.Children.Add(Header(network, state));
-            _list.Children.Add(Body(network, xml, state, current));
+            var body = Body(network, xml, state, current, status != null);
+            if (status != null)
+            {
+                // a network keeps the largest size it had while monitoring: nothing below it moves from sample to sample
+                body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var room = body.DesiredSize;
+                if (_room.TryGetValue(network.Number, out var most)) room = new Size(Math.Max(room.Width, most.Width), Math.Max(room.Height, most.Height));
+                _room[network.Number] = room;
+                body.MinHeight = Math.Max(0, room.Height - body.Margin.Top - body.Margin.Bottom);
+            }
+            _list.Children.Add(body);
         }
         if (_networks.Count == 0) _list.Children.Add(Note("The block has no networks."));
         _previous = current;
@@ -100,7 +112,7 @@ public sealed class NetworkDiagrams
         return head;
     }
 
-    private UIElement Body(OnlineNetwork network, XElement? xml, MonitoredNetwork? state, Dictionary<string, string> current)
+    private FrameworkElement Body(OnlineNetwork network, XElement? xml, MonitoredNetwork? state, Dictionary<string, string> current, bool monitoring)
     {
         if (Drawable(xml))
         {
@@ -112,12 +124,12 @@ public sealed class NetworkDiagrams
                 Dictionary<string, string> values;
                 if (LadDiagram.CanDraw(xml!))
                 {
-                    var lad = new LadDiagram(xml!, elements, _operands, state?.Executed, _previous, key);
+                    var lad = new LadDiagram(xml!, elements, _operands, state?.Executed, _previous, key, monitoring);
                     (diagram, values) = (lad, lad.Values);
                 }
                 else
                 {
-                    var fbd = new FbdDiagram(xml!, elements, _operands, state?.Executed, _previous, key);
+                    var fbd = new FbdDiagram(xml!, elements, _operands, state?.Executed, _previous, key, monitoring);
                     (diagram, values) = (fbd, fbd.Values);
                 }
                 foreach (var value in values) current[value.Key] = value.Value;

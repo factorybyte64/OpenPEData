@@ -62,11 +62,11 @@ public sealed class LadDiagram : FrameworkElement
 
     /// <param name="previous">Values of the previous sample (highlighted when changed).</param>
     public LadDiagram(XElement network, IReadOnlyList<NetworkElementStatus> status, IReadOnlyDictionary<string, NetworkOperand> operands,
-        bool? executed, IReadOnlyDictionary<string, string>? previous, string keyPrefix)
+        bool? executed, IReadOnlyDictionary<string, string>? previous, string keyPrefix, bool monitoring = false)
     {
         _executed = executed == true;   // not executed or no sample yet: grey, like TIA offline
         _dpi = 1.0;
-        var g = new Graph(network, status, operands, previous, keyPrefix, Values);
+        var g = new Graph(network, status, operands, previous, keyPrefix, Values, monitoring);
         _root = g.Build();
         _root.Measure();
         SnapsToDevicePixels = true;
@@ -101,7 +101,7 @@ public sealed class LadDiagram : FrameworkElement
     // ================================================================ graph -> series/parallel tree
 
     private sealed class Graph(XElement network, IReadOnlyList<NetworkElementStatus> status, IReadOnlyDictionary<string, NetworkOperand> operands,
-        IReadOnlyDictionary<string, string>? previous, string keyPrefix, Dictionary<string, string> values)
+        IReadOnlyDictionary<string, string>? previous, string keyPrefix, Dictionary<string, string> values, bool monitoring)
     {
         private readonly XNamespace _ns = network.Elements().First(e => e.Name.LocalName == "FlgNet").Name.Namespace;
         private readonly Dictionary<string, XElement> _parts = new();
@@ -338,7 +338,7 @@ public sealed class LadDiagram : FrameworkElement
             string? type2 = p.Elements(_ns + "TemplateValue").FirstOrDefault(t => (string?)t.Attribute("Name") == "SrcType")?.Value;
             string? instance = p.Element(_ns + "Instance") is { } inst && (string?)inst.Attribute("RefId") is { } ir && operands.TryGetValue(ir, out var io)
                 ? Quote(io.Name, io) : null;
-            return new BoxNode(uid, st, title, type2, instance, Op("operand"), leftPins, rightPins) { HasPowerOut = powerOutPin is not null, UpperPins = gate != "CRef", EnoDisabled = (string?)p.Attribute("DisableENO") == "true" };
+            return new BoxNode(uid, st, title, type2, instance, Op("operand"), leftPins, rightPins) { Monitoring = monitoring, HasPowerOut = powerOutPin is not null, UpperPins = gate != "CRef", EnoDisabled = (string?)p.Attribute("DisableENO") == "true" };
         }
 
         private bool IsSource(string uid, string pin) => _powerSrc.Values.Any(v => v.Uid == uid && v.Pin == pin);
@@ -645,11 +645,13 @@ public sealed class LadDiagram : FrameworkElement
         public bool UpperPins { get; init; }
         /// <summary>ENO switched off for the instruction (TIA shows it grey, joined to EN).</summary>
         public bool EnoDisabled { get; init; }
+        /// <summary>The program status is shown: the rows keep the room for values also while the box has none.</summary>
+        public bool Monitoring { get; init; }
 
         public override void Measure()
         {
             int rows = Math.Max(1, Math.Max(left.Count, right.Count));
-            bool rich = left.Concat(right).Any(p => p.Op is { } o && (o.Address is not null || o.Value is not null));
+            bool rich = Monitoring || left.Concat(right).Any(p => p.Op is { } o && (o.Address is not null || o.Value is not null));
             _rowH = rich ? 40 : 20;
             _leftW = left.Any(l => l.Op is not null) ? BoxPinArea : 24;
             _rightW = right.Any(r => r.Op is not null) ? BoxPinArea : 24;

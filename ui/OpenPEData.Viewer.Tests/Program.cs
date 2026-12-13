@@ -516,6 +516,18 @@ public static class Program
         ]);
         Eq(true, scl.List.Children[1] is StackPanel { Children.Count: 2 }, "online status: SCL statements as rows");
         Eq(true, scl.List.Children[3] is StackPanel { Children.Count: 1 }, "online status: STL lines as rows");
+        // a network keeps its size while monitoring, also in a sample that has no values for it
+        static double BodyHeight(NetworkDiagrams d, int child)
+        {
+            var body = (FrameworkElement)d.List.Children[child];
+            body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return body.DesiredSize.Height;
+        }
+        double withValues = BodyHeight(scl, 1);
+        scl.Show([new(1, "SCL", false, []), new(2, "STL", false, [])]);
+        Eq(withValues, BodyHeight(scl, 1), "online status: height kept without values");
+        scl.Show(null);
+        Eq(true, BodyHeight(scl, 1) < withValues, "online status: plain structure after monitoring");
         scl.ShowGraph([new(1, "Init", true, true, 1200, 1200, [new("N", "#valve", "TRUE", null)], [], [], "T1")], [new(1, "Trans1", true, false, [], "S2")]);
         Eq(true, scl.Scroller.Content is StackPanel { Children.Count: 4 }, "online status: GRAPH steps and transitions");
         scl.Show(null);
