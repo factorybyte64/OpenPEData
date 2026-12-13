@@ -51,6 +51,20 @@ static class OnlineCommand
           explore <object> [<attribute>...]   attributes of one object (relation id in hex; --rec with children)
           attrscan <object> <from> <to>       reads the attributes <from> to <to> of one object one by one
 
+        Tools for the object model and the program status (they open the sessions they need themselves):
+          objmap [<folder>]         map of the objects, classes and attributes of the CPU (--phases=tree,sweep,meta,
+                                    areas,attrs,defined,hidden; reading only, stops when the CPU leaves RUN)
+          secprobe [<file>]         which protected attributes the CPU serves with and without login
+          dicover                   which blocks can be monitored from their debug information (no measuring point;
+                                    --tsv=<file>; a real CPU needs --real-readonly)
+          dimonitor <type> <number> program status from the debug information with every value raw (--samples=<n>,
+                                    --elements, --structs, --calls, --call=<n>, --path, --instance, --plan-only;
+                                    a real CPU needs --real-readonly)
+          monitor <type> <number> with --map, --cps, --trace, --reprobe, --no-probe, --idb=<n>, --no-callers:
+                                    the code point model of the block, its mapping and single triggers
+          simprobe <type> <number>  simulation only: code points of a block, --fire=<cp>, --seq=<steps>
+          OpenPEData online cpverify <folder> | dicoverage <folder>   offline checks of block folders
+
           --password=<text> | --password-file=<file>   access password of the CPU
           --user=<name>             user name (CPUs with user management)
           --port=<n>                TCP port (default 102)
@@ -71,16 +85,34 @@ static class OnlineCommand
 
     static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count", "instance", "path", "nw", "out", "csv"];
     static readonly string[] ConnectionSwitches = ["password", "password-file", "user", "port", "timeout", "dict"];
+    static readonly string[] OwnConnection = ["objmap", "secprobe", "simprobe", "dimonitor", "dicover"];
+    static readonly string[] ExpertMonitor = ["--cps", "--reprobe", "--trace", "--map", "--cond-hex", "--idb", "--no-callers",
+        "--unverified-positions", "--no-probe", "--seed-cps"];
     static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--allow-real-cpu", "--xml"];
 
     /// <param name="argv">Arguments after "online".</param>
     public static int Run(string[] argv, Stream stdout, Stream stderr, Action<Stream, string> print)
     {
         var args = argv.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+        // offline: no CPU
+        if (args.Count >= 1 && args[0].ToLowerInvariant() is "cpverify" or "dicoverage")
+        {
+            string[] offline = [.. argv.Skip(1).SelectMany(a => a.StartsWith("--", StringComparison.Ordinal) && a.IndexOf('=') is > 0 and var eq ? new[] { a[..eq], a[(eq + 1)..] } : [a])];
+            if (offline.Length == 0 || !Directory.Exists(offline[0]))
+            {
+                print(stderr, Usage);
+                return 2;
+            }
+            return args[0].ToLowerInvariant() == "cpverify"
+                ? OnlineTools.VerifyCodePoints(offline, line => print(stdout, line))
+                : OnlineDebugInfoMonitor.Coverage(["dicoverage", .. offline]);
+        }
         // commands with switches of their own
         bool tool = args.Count >= 2 && (args[1].ToLowerInvariant() == "diag" && args.Count > 2 ||
                                         OnlineTools.RawCommands.Contains(args[1].ToLowerInvariant()) ||
-                                        OnlineTools.SessionCommands.Contains(args[1].ToLowerInvariant()));
+                                        OnlineTools.SessionCommands.Contains(args[1].ToLowerInvariant()) ||
+                                        OwnConnection.Contains(args[1].ToLowerInvariant()) ||
+                                        args[1].ToLowerInvariant() == "monitor" && argv.Any(a => ExpertMonitor.Contains(a.Split('=')[0])));
         var unknown = tool ? [] : argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !Flags.Contains(a) &&
                                       !Switches.Any(s => a.StartsWith("--" + s + "=", StringComparison.Ordinal))).ToList();
         if (args.Count < 2 || unknown.Count > 0)
@@ -185,6 +217,26 @@ static class OnlineCommand
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
                 limit.CancelAfter(TimeSpan.FromSeconds(timeout));
                 return await OnlineTools.RawAsync(command, host, port, password, line => print(stdout, line), limit.Token);
+            }
+            if (tool && (OwnConnection.Contains(command) || command == "monitor"))
+            {
+                // these tools open the sessions they need themselves
+                OnlineTools.DictionaryFolder = options.DictionaryPath ?? "";
+                OnlineTools.Dictionaries = Online.Protocol.BlobDecompressor.LoadFrom(OnlineTools.DictionaryFolder);
+                var own = argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !ConnectionSwitches.Any(s => a.StartsWith("--" + s + "=", StringComparison.Ordinal)))
+                    .SelectMany(a => a.IndexOf('=') is > 0 and var eq ? new[] { a[..eq] == "--count" ? "--samples" : a[..eq], a[(eq + 1)..] } : [a]).ToList();
+                if (command == "secprobe" && password is not null) own.AddRange(["--pw", password, "--user", options.UserName ?? ""]);
+                if (command == "dimonitor" && Switch(argv, "password-file") is { } file) own.AddRange(["--pw-file", file]);
+                string[] toolArgs = [command, host, .. rest, .. own];
+                return command switch
+                {
+                    "objmap" => await OnlineObjectMap.RunAsync(toolArgs),
+                    "secprobe" => await OnlineSecurityProbe.RunAsync(toolArgs),
+                    "simprobe" => await OnlineSimProbe.RunAsync(toolArgs),
+                    "dimonitor" => await OnlineDebugInfoMonitor.RunAsync(toolArgs),
+                    "dicover" => await OnlineDebugInfoCoverage.RunAsync(toolArgs),
+                    _ => await OnlineCodePointMonitor.RunAsync(toolArgs),
+                };
             }
             await using var plc = await PlcConnection.ConnectAsync(host, options, cancel.Token);
             if (tool)

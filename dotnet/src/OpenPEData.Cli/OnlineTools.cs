@@ -1,6 +1,7 @@
 using System.Text;
 using OpenPEData.Online;
 using OpenPEData.Online.Blocks;
+using OpenPEData.Online.Monitoring;
 using OpenPEData.Online.Protocol;
 using OpenPEData.Online.Transport;
 
@@ -9,6 +10,16 @@ namespace OpenPEData.Cli;
 /// <summary>Commands of "OpenPEData online" that work on the objects and attributes of the CPU.</summary>
 static class OnlineTools
 {
+    /// <summary>The dictionaries of the connection (--dict), for the tools that decode blocks.</summary>
+    public static BlobDecompressor Dictionaries { get; set; } = null!;
+
+    /// <summary>The folder given with --dict; empty when none was given.</summary>
+    public static string DictionaryFolder { get; set; } = "";
+
+    /// <summary>The folder with the code points of earlier runs for one CPU, the same the library uses.</summary>
+    public static string Cache(string host) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "OpenPEData", "online-cache", string.Join("_", host.Split(Path.GetInvalidFileNameChars())));
+
     /// <summary>The networks <paramref name="from"/> to <paramref name="to"/> of a program status text.</summary>
     public static string Networks(string text, int from, int to)
     {
@@ -318,5 +329,62 @@ static class OnlineTools
                 return 0;
             }
         }
+    }
+    /// <summary>
+    /// cpverify &lt;folder&gt; [BLOCK ...] [--points] [--all] [--gaps] [--unlock class,class]: offline, compares the code point
+    /// model of every block folder (XML parts, DebugInfo.xml, codepoints.txt) with the debug information of the compiler.
+    /// </summary>
+    public static int VerifyCodePoints(string[] args, Action<string> output)
+    {
+        if (args.Contains("--print-unlocked"))
+        {
+            output(string.Join(",", PositionCoverage.Unlocked.OrderBy(k => k)));
+            return 0;
+        }
+        if (args.Length == 0) throw new ArgumentException("cpverify needs a folder");
+        bool points = args.Contains("--points");
+        int ui = Array.IndexOf(args, "--unlock");
+        var want = args.Skip(1).Where((a, i) => !a.StartsWith("--", StringComparison.Ordinal) && i + 1 != ui + 1).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int bad = 0, total = 0, coveredTotal = 0, coveredBad = 0;
+        IReadOnlySet<string> unlock = ui >= 0 && ui + 1 < args.Length
+            ? new HashSet<string>(args[ui + 1].Split(','), StringComparer.Ordinal)
+            : PositionCoverage.Unlocked;
+        foreach (var dir in Directory.GetDirectories(args[0]).OrderBy(d => d.Length).ThenBy(d => d))
+        {
+            string blk = Path.GetFileName(dir);
+            if (want.Count > 0 && !want.Contains(blk)) continue;
+            string type = blk[..2];
+            string diText = File.Exists(Path.Combine(dir, "DebugInfo.xml")) ? File.ReadAllText(Path.Combine(dir, "DebugInfo.xml")) : "";
+            if (!diText.Contains("<DebugInfo"))
+            {
+                output($"{blk,-5} skipped: no decoded debug information");
+                continue;
+            }
+            var src = Online.Monitoring.BlockSource.FromDirectory(dir, type, int.Parse(blk[2..]));
+            var cps = File.ReadAllText(Path.Combine(dir, "codepoints.txt")).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Select(c => Convert.ToUInt32(c, 16)).ToList();
+            var mon = BlockMonitor.Create(src, cps);
+            var reference = CodePointReference.Parse(diText);
+            var dev = reference.Compare(mon);
+            total++;
+            int errors = dev.Count(d => d.IsPositionError);
+            if (errors > 0 || !mon.MappingExact) bad++;
+            var gaps = PositionCoverage.Uncovered(src, unlock);
+            var gate = MonitorSafety.CheckVocabulary(src, mon, unlock);
+            if (gate.Verified)
+            {
+                coveredTotal++;
+                if (errors > 0 || !mon.MappingExact) coveredBad++;
+            }
+            output($"{blk,-5} {mon.MappingInfo}: {mon.MeasuringPoints.Count} measuring points, " +
+                   $"{(errors == 0 ? "positions as the compiler" : errors + " POSITION ERRORS")}, {dev.Count - errors} content differences, " +
+                   (gate.Verified ? "accepted" : gaps.Count > 0 ? $"not covered ({gaps.Count} gaps, first: {gaps[0]})" : "covered but refused: " + gate.Reason));
+            if (args.Contains("--gaps")) foreach (var g in gaps) output("    gap " + g);
+            foreach (var d in dev.Where(d => d.IsPositionError || args.Contains("--all"))) output("    " + d);
+            if (points) output(reference.Describe(mon).TrimEnd());
+        }
+        output($"{total - bad}/{total} blocks exact");
+        output($"{coveredTotal}/{total} blocks accepted, {coveredTotal - coveredBad}/{coveredTotal} of them exact");
+        return bad == 0 ? 0 : 1;
     }
 }
