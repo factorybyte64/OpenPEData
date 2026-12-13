@@ -13,16 +13,22 @@ static class OnlineCommand
         Usage: OpenPEData online <host> <command> [arguments] [switches]
           status                    operating state, identification, cycle times
           blocks                    blocks in the CPU (--all: also system objects)
-          block <type> <number>     source text of one block, e.g. block FB 1 (needs --dict)
-          dbvalues <number>         current values of a data block
+          block <type> <number>     source text of one block, e.g. block FB 1 (needs --dict; --out=<folder> writes
+                                    every attribute of the block as a file, the XML parts and the source text)
+          dbvalues <number>         current values of a data block (--csv=<file> also writes them as CSV)
           tags                      PLC tags with current values (--novalues: names and addresses only)
           diag                      diagnostic buffer
           watch <variable>...       value changes until Ctrl+C (--cycle=<ms>, --count=<n> ends after n changes)
           write <variable>=<value>... writes values; refused without --allow-write (exit code 2)
           setstate run|stop         changes the operating state; refused without --allow-state-change (exit code 2)
           monitor <type> <number>   program status of a code block until Ctrl+C (needs --dict; --count=<n> ends after
-                                    n samples, --instance=<DB18 | instance path>); refused (exit code 2) unless CPU,
-                                    firmware and block are verified for it
+                                    n samples, --instance=<DB18 | instance path>, --path=<call path> as listed by
+                                    callers, --nw=<from>[-<to>] shows these networks only, --allow-real-cpu releases a
+                                    real CPU for the measuring points of its debug information); refused (exit code
+                                    2) unless CPU, firmware and block are verified for it
+          callers <type> <number>   call environments of a function or function block (needs --dict)
+          assess [<type> <number>]  whether the program status of the code blocks can be shown, and the rules for
+                                    this CPU; sets no measuring point (needs --dict)
 
           --password=<text> | --password-file=<file>   access password of the CPU
           --user=<name>             user name (CPUs with user management)
@@ -42,8 +48,8 @@ static class OnlineCommand
     static string? Switch(string[] argv, string name) =>
         argv.FirstOrDefault(a => a.StartsWith("--" + name + "=", StringComparison.Ordinal))?[(name.Length + 3)..];
 
-    static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count", "instance"];
-    static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change"];
+    static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count", "instance", "path", "nw", "out", "csv"];
+    static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--allow-real-cpu"];
 
     /// <param name="argv">Arguments after "online".</param>
     public static int Run(string[] argv, Stream stdout, Stream stderr, Action<Stream, string> print)
@@ -76,10 +82,22 @@ static class OnlineCommand
             print(stderr, Usage);
             return 2;
         }
+        int nwFrom = 1, nwTo = int.MaxValue;
+        if (Switch(argv, "nw") is { } nw)
+        {
+            var parts = nw.Split('-');
+            if (parts.Length > 2 || !Int(parts[0], out nwFrom) || (parts.Length == 2 && !Int(parts[1], out nwTo)))
+            {
+                print(stderr, Usage);
+                return 2;
+            }
+            if (parts.Length == 1) nwTo = nwFrom;
+        }
         var argumentsOk = command switch
         {
             "status" or "blocks" or "tags" or "diag" => rest.Count == 0,
-            "block" or "monitor" => rest.Count == 2 && Int(rest[1], out _),
+            "block" or "monitor" or "callers" => rest.Count == 2 && Int(rest[1], out _),
+            "assess" => rest.Count == 0 || rest.Count == 2 && Int(rest[1], out _),
             "dbvalues" => rest.Count == 1 && Int(rest[0], out _),
             "watch" => rest.Count > 0,
             "write" => rest.Count > 0 && rest.All(a => a.IndexOf('=') > 0),
@@ -161,6 +179,9 @@ static class OnlineCommand
                 }
                 case "block":
                 {
+                    if (Switch(argv, "out") is { } folder)
+                        return await OnlineTools.DumpBlockAsync(plc, rest[0].ToUpperInvariant(), int.Parse(rest[1], CultureInfo.InvariantCulture), folder,
+                            line => print(stdout, line), line => print(stderr, line), cancel.Token);
                     var src = await plc.ReadBlockSourceAsync(rest[0].ToUpperInvariant(), int.Parse(rest[1], CultureInfo.InvariantCulture), cancel.Token);
                     if (src.Source is null)
                     {
@@ -174,6 +195,9 @@ static class OnlineCommand
                 {
                     var db = await plc.ReadDbValuesAsync(int.Parse(rest[0], CultureInfo.InvariantCulture), cancel.Token);
                     Out(db, () => db.Variables.Select(v => $"{v.Name}\t{v.DataType}\t{v.Value}"));
+                    if (Switch(argv, "csv") is { } csv)
+                        File.WriteAllLines(csv, new[] { "Name;Type;Value" }.Concat(db.Variables.Select(v => $"{db.Block.Name}.{v.Name};{v.DataType};{v.Value}")),
+                            new UTF8Encoding(false));
                     foreach (var p in db.Problems)
                         print(stderr, "note: " + p);
                     return 0;
@@ -216,7 +240,8 @@ static class OnlineCommand
                     var samples = 0;
                     var monitorOptions = new BlockMonitorOptions
                     {
-                        Instance = Switch(argv, "instance"),
+                        Instance = Switch(argv, "path") ?? Switch(argv, "instance"),
+                        AllowRealCpu = argv.Contains("--allow-real-cpu"),
                         SampleTimeout = TimeSpan.FromSeconds(timeout),
                         Progress = new Reporter(line => print(stderr, line)),
                     };
@@ -224,10 +249,15 @@ static class OnlineCommand
                                        monitorOptions, cancel.Token))
                     {
                         samples++;
+                        var shown = nwFrom == 1 && nwTo == int.MaxValue ? sample : sample with
+                        {
+                            Text = OnlineTools.Networks(sample.Text, nwFrom, nwTo),
+                            Networks = [.. sample.Networks.Where(n => n.Number >= nwFrom && n.Number <= nwTo)],
+                        };
                         if (json)
-                            print(stdout, JsonSerializer.Serialize(sample, new JsonSerializerOptions { Encoder = Json.Encoder }));
+                            print(stdout, JsonSerializer.Serialize(shown, new JsonSerializerOptions { Encoder = Json.Encoder }));
                         else
-                            print(stdout, $"---- sample {sample.Number} ({sample.Timestamp:HH:mm:ss.fff})\n{sample.Text.TrimEnd()}");
+                            print(stdout, $"---- sample {shown.Number} ({shown.Timestamp:HH:mm:ss.fff})\n{shown.Text.TrimEnd()}");
                         if (count > 0 && samples >= count)
                             break;
                     }
@@ -236,6 +266,26 @@ static class OnlineCommand
                         print(stderr, $"error: no sample within {timeout} s: the block (or the instance) is not executed.");
                         return 1;
                     }
+                    return 0;
+                }
+                case "callers":
+                {
+                    var list = await plc.ReadCallEnvironmentsAsync(rest[0].ToUpperInvariant(), int.Parse(rest[1], CultureInfo.InvariantCulture), cancel.Token);
+                    Out(list, () => list.Select(e => $"{e.Path}\t{e.Label}{(e.InstancePath is { } ip ? "\t" + ip : "")}"));
+                    return 0;
+                }
+                case "assess":
+                {
+                    var rules = await plc.ReadMonitorSafetyAsync(cancel.Token);
+                    var blocks = rest.Count == 2
+                        ? [new OnlineBlock(rest[0].ToUpperInvariant(), int.Parse(rest[1], CultureInfo.InvariantCulture), "", null)]
+                        : (await plc.GetBlocksAsync(false, cancel.Token)).Where(b => b.Type is "OB" or "FB" or "FC").ToList();
+                    var list = new List<BlockMonitorAssessment>();
+                    foreach (var b in blocks)
+                        list.Add(await plc.AssessBlockMonitoringAsync(b.Type, b.Number, null, cancel.Token));
+                    Out(new { rules, blocks = list }, () => rules.Rules.Select(r => $"{r.Name}: {r.State}")
+                        .Concat(list.Select(a => $"{a.Block.Type}{a.Block.Number}\t{a.Block.Name}\t{a.Verdict}\t{a.Reason}"))
+                        .Concat(rest.Count == 2 && list[0].MeasuringPoints is { } mp ? [mp] : []));
                     return 0;
                 }
                 case "write":
