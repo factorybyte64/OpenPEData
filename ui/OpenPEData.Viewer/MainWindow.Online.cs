@@ -375,13 +375,6 @@ public partial class MainWindow
         DockPanel.SetDock(start, Dock.Left);
         bar.Children.Add(start);
         bar.Children.Add(note);
-        var graphic = new CheckBox
-        {
-            Content = "Diagrams", IsChecked = true, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed, ToolTip = "Networks as in the block editor; off: all networks as text",
-        };
-        DockPanel.SetDock(graphic, Dock.Right);
-        bar.Children.Insert(1, graphic);
         // a real CPU: monitoring from the debug information needs the release of the user, once per connection
         var release = new CheckBox
         {
@@ -465,8 +458,8 @@ public partial class MainWindow
         }
         panel.Children.Add(content);
         NetworkDiagrams? diagrams = null;
-        void ShowContent() => content.Content = diagrams != null && graphic.IsChecked == true ? diagrams.View : text;
-        graphic.Click += (_, _) => ShowContent();
+        // the networks as in the block editor whenever they can be read, the text otherwise
+        void ShowContent() => content.Content = diagrams != null ? diagrams.View : text;
 
         CancellationTokenSource? own = null;
         void Stop()
@@ -495,7 +488,6 @@ public partial class MainWindow
                 {
                     try { diagrams = new NetworkDiagrams(await plc.ReadBlockNetworksAsync(block.Type, block.Number, mine.Token)); }
                     catch (PlcConnectionException) { /* text only */ }
-                    graphic.Visibility = diagrams != null ? Visibility.Visible : Visibility.Collapsed;
                 }
                 ShowContent();
                 string chosen = environment.Text.Trim();
@@ -548,7 +540,7 @@ public partial class MainWindow
                     {
                         // nothing arrives: the block is not called at the moment; the monitoring goes on
                         idle = true;
-                        Ended("No status information: the block is not executed at the moment. Monitoring keeps running.", info: true);
+                        Ended("No status information: the block is not executed at the moment.", info: true);
                         note.Text = "Waiting for the block to be executed …";
                         // no values while nothing is executed: the networks keep their size, the text is dimmed
                         if (shown is { Networks.Count: > 0 }) diagrams?.Show([]);
