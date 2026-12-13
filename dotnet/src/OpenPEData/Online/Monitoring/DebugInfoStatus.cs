@@ -32,7 +32,7 @@ internal static class DebugInfoStatus
             bool? executed = vals.Count == 0 ? null : vals.Any(v => v.Valid);
             var flg = net.Elements().FirstOrDefault(e => e.Name.LocalName == "FlgNet");
             if (flg is not null)
-                result.Add(new NetworkStatus(i + 1, lang, executed, 0, Elements(flg, byUid), Array.Empty<StatementStatus>()));
+                result.Add(new NetworkStatus(i + 1, lang, executed, 0, Elements(flg, byUid, src), Array.Empty<StatementStatus>()));
             else
                 result.Add(new NetworkStatus(i + 1, lang, executed, 0, Array.Empty<ElementStatus>(),
                     scl is null ? Array.Empty<StatementStatus>() : Statements(scl[i + 1], byUid, src)));
@@ -48,8 +48,13 @@ internal static class DebugInfoStatus
         : v.TypeName == "Real" && double.TryParse(v.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d)
             ? ((float)d).ToString(System.Globalization.CultureInfo.InvariantCulture) : v.Text;
 
-    private static List<ElementStatus> Elements(XElement flg, Dictionary<string, List<ElementValue>> byUid)
+    private static List<ElementStatus> Elements(XElement flg, Dictionary<string, List<ElementValue>> byUid, BlockSource src)
     {
+        // the operand behind an operand connection, by the name it has in the block
+        var access = (flg.Elements().FirstOrDefault(e => e.Name.LocalName == "Parts")?.Elements() ?? [])
+            .Where(p => p.Attribute("UId") is not null).GroupBy(p => (string)p.Attribute("UId")!).ToDictionary(g => g.Key, g => g.First());
+        string Name(string? refId) => refId is not null && src.Operands.TryGetValue(refId, out var o) ? o.Constant ?? o.Name : "";
+        string OperandName(string oref) => access.TryGetValue(oref, out var a) ? Name((string?)a.Attribute("RefId")) : "";
         var ns = flg.Name.Namespace;
         var parts = flg.Element(ns + "Parts")?.Elements().Where(p => p.Name.LocalName is "Part" or "CRef" or "LRef").ToList() ?? new();
         var wires = flg.Element(ns + "Wires")?.Elements(ns + "Wire").ToList() ?? new();
@@ -87,9 +92,21 @@ internal static class DebugInfoStatus
                     var v = One(byUid, oref) ?? One(byUid, pinWire[(uid, pin)].Wire);
                     // like TIA: the value is drawn at the operand, only when recorded; a struct pin
                     // (not watched by the program status) and a code point not reached show no value
-                    if (v is { Valid: true }) ops.Add((pin, "", Text(v)));
+                    if (v is { Valid: true }) ops.Add((pin, OperandName(oref), Text(v)));
                 }
-            list.Add(new ElementStatus(uid, gate, gate, powerIn, powerOut, ops));
+            bool negated = p.Elements().Any(c => c.Name.LocalName == "Negated");
+            string text = gate switch
+            {
+                "Contact" => negated ? "NC contact" : "NO contact",
+                "Coil" => "Coil", "SCoil" or "SetCoil" => "Set coil", "RCoil" or "ResetCoil" => "Reset coil",
+                "PContact" => "P edge", "NContact" => "N edge", "NotContact" or "Not" => "NOT",
+                "A" => "AND", "O" => "OR", "X" => "XOR",
+                "CRef" => "Call " + Name((string?)p.Elements().FirstOrDefault(c => c.Name.LocalName == "CodeBlock")?.Attribute("RefId") ?? (string?)p.Attribute("RefId")),
+                "LRef" => "Instruction " + Name((string?)p.Attribute("RefId")),
+                "Eq" => "Compare ==", "Ne" => "Compare <>", "Gt" => "Compare >", "Ge" => "Compare >=", "Lt" => "Compare <", "Le" => "Compare <=",
+                _ => gate.ToUpperInvariant(),
+            };
+            list.Add(new ElementStatus(uid, gate, text, powerIn, powerOut, ops));
         }
         return list;
     }

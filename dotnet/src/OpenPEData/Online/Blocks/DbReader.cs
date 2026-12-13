@@ -345,9 +345,6 @@ internal static class DbReader
         bool be = bigEndian || v.Area == 'C';
         int o = v.Offset;
         ushort U16(int p) => be ? BinaryPrimitives.ReadUInt16BigEndian(blob.AsSpan(p)) : BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(p));
-        // WChar/WString are UTF-16 and stored big-endian regardless of the area's scalar byte order (in the
-        // Volatile/Retain areas the scalars are little-endian, but a WString length word is still e.g. 00 04 = 4).
-        ushort U16be(int p) => BinaryPrimitives.ReadUInt16BigEndian(blob.AsSpan(p));
         uint U32(int p) => be ? BinaryPrimitives.ReadUInt32BigEndian(blob.AsSpan(p)) : BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(p));
         ulong U64(int p) => be ? BinaryPrimitives.ReadUInt64BigEndian(blob.AsSpan(p)) : BinaryPrimitives.ReadUInt64LittleEndian(blob.AsSpan(p));
         var ci = CultureInfo.InvariantCulture;
@@ -364,7 +361,7 @@ internal static class DbReader
             case 4: return $"16#{U16(o):X4}";
             case 53: return U16(o).ToString(ci);
             case 5: return ((short)U16(o)).ToString(ci);
-            case 61: return "WCHAR#'" + (char)U16be(o) + "'";
+            case 61: return "WCHAR#'" + (char)U16(o) + "'";
             case 9: return "D#" + new DateTime(1990, 1, 1).AddDays(U16(o)).ToString("yyyy-MM-dd", ci);
             case 12: return "S5T#" + S5TimeMs(U16(o)) + "MS";
             case 6: return $"16#{U32(o):X8}";
@@ -397,12 +394,18 @@ internal static class DbReader
             }
             case 62:
             {
-                // Layout: [max count : 2][current count : 2][chars : 2 each], all big-endian (UTF-16BE).
-                int max = U16be(o), len = Math.Min(U16be(o + 2), max);
+                // Layout: [max count : 2][current count : 2][chars : 2 each] in the byte order of the area. The declared
+                // length tells the order when the first word only fits it the other way round.
+                bool wbe = be;
+                if (v.StrLen is { } declared && U16(o) != declared &&
+                    (be ? BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(o)) : BinaryPrimitives.ReadUInt16BigEndian(blob.AsSpan(o))) == declared)
+                    wbe = !be;
+                ushort W16(int p) => wbe ? BinaryPrimitives.ReadUInt16BigEndian(blob.AsSpan(p)) : BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(p));
+                int max = W16(o), len = Math.Min(W16(o + 2), max);
                 // Defensive: never read past the blob even if the stored counts are inconsistent.
                 len = Math.Min(len, Math.Max(0, (blob.Length - (o + 4)) / 2));
                 var chars = new char[len];
-                for (int i = 0; i < len; i++) chars[i] = (char)U16be(o + 4 + 2 * i);
+                for (int i = 0; i < len; i++) chars[i] = (char)W16(o + 4 + 2 * i);
                 return "WSTRING#'" + new string(chars) + "'";
             }
             case Dtl:

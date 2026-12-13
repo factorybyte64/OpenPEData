@@ -105,10 +105,12 @@ public static class OnlineCodecTests
         c.Eq("T#-16764871MS", Decode(11, 'V', "393000FF"), "Time");
         c.Eq("'€ab'", Decode(19, 'V', "0A03806162", 10), "String is Windows-1252");
         c.Eq("DTL#2008-10-25-08:12:34.567000000", Decode(67, 'V', "D8070A1907080C22" + "C0BBCB21"), "DTL");
-        c.Eq("WCHAR#' '", Decode(61, 'V', "0020"), "WChar blank");
-        c.Eq("WCHAR#'X'", Decode(61, 'V', "0058"), "WChar X");
-        c.Eq("WCHAR#'ä'", Decode(61, 'V', "00E4"), "WChar umlaut");
-        c.Eq("WCHAR#'Σ'", Decode(61, 'V', "03A3"), "WChar sigma");
+        c.Eq("WCHAR#' '", Decode(61, 'V', "2000"), "WChar blank");
+        c.Eq("WCHAR#'X'", Decode(61, 'V', "5800"), "WChar X");
+        c.Eq("WCHAR#'ä'", Decode(61, 'V', "E400"), "WChar umlaut");
+        c.Eq("WCHAR#'Σ'", Decode(61, 'V', "A303"), "WChar sigma");
+        c.Eq("WCHAR#'Σ'", Decode(61, 'C', "03A3"), "WChar sigma, classic area");
+        c.Eq("WSTRING#'Test'", Decode(62, 'V', "040004005400650073007400", 4), "WString V, little-endian");
         c.Eq("WSTRING#'Test'", Decode(62, 'V', "000400040054006500730074", 4), "WString V");
         c.Eq("WSTRING#'Test'", Decode(62, 'C', "000400040054006500730074", 4), "WString C");
         c.Eq("WSTRING#''", Decode(62, 'V', "00FE0000", 254), "WString empty");
