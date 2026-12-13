@@ -30,8 +30,23 @@ internal sealed partial class S7CommPlusClient
         AttrWatchJobDefinition = 2693, AttrWatchJobBlockRef = 2694, AttrWatchJobResult = 2695,
         RelSubscriptionRefJob = 2697, AttrSubscriptionRefRequest = 2711;
 
-    private uint _watchRelId = 0x7FFFC101;
-    private byte _watchChangeCounter = 1;
+    private const uint FirstWatchRelId = 0x7FFFC101, LastWatchRelId = 0x7FFFFFF0;
+    private uint _watchRelId = FirstWatchRelId;
+
+    /// <summary>
+    /// The next relative id for an object of a watch job. The ids stay below 0x80000000: a block watched in several
+    /// jobs creates objects for every sample, and they are deleted again, so the range is used anew from its start.
+    /// </summary>
+    private uint NextWatchRelId()
+    {
+        if (_watchRelId > LastWatchRelId) _watchRelId = FirstWatchRelId;
+        return _watchRelId++;
+    }
+    /// <summary>
+    /// Change counter of a new subscription of a watch job. Always the first one: with a higher number the CPU first
+    /// repeats that many older results, and after 255 subscriptions on a connection the number would be 0.
+    /// </summary>
+    private const byte WatchChangeCounter = 1;
 
     /// <summary>
     /// Create the server session and register the client as a programming device (PG), the way TIA Portal
@@ -136,7 +151,7 @@ internal sealed partial class S7CommPlusClient
             w.WriteUInt32(0);
             w.WriteVlqU32(++_integrityIdSet);
             w.WriteByte(0xA1);
-            w.WriteUInt32(_watchRelId++);
+            w.WriteUInt32(NextWatchRelId());
             w.WriteVlqU32(ClassTisWatchJob);
             w.WriteVlqU32(0); w.WriteVlqU32(0);
             PAttr(w, S7Ids.ObjectVariableTypeName); PWString(w, name);
@@ -165,7 +180,7 @@ internal sealed partial class S7CommPlusClient
             w.WriteUInt32(0);
             w.WriteVlqU32(++_integrityIdSet);
             w.WriteByte(0xA1);
-            w.WriteUInt32(_watchRelId++);
+            w.WriteUInt32(NextWatchRelId());
             w.WriteVlqU32(SubscriptionCodec.ClassSubscription);
             w.WriteVlqU32(0); w.WriteVlqU32(0);
             PAttr(w, S7Ids.ObjectVariableTypeName); PWString(w, "Subscription_" + name);
@@ -175,7 +190,7 @@ internal sealed partial class S7CommPlusClient
             PAttr(w, 1040); PUSInt(w, 1);           // RouteMode
             PAttr(w, 1041); w.WriteByte(0); w.WriteByte((byte)S7Datatype.Bool); w.WriteByte(1);
             PAttr(w, 1048);                          // ReferenceList
-            var la = new List<uint> { 0x80000000u | ((uint)_watchChangeCounter++ << 16), 0, 3 };
+            var la = new List<uint> { 0x80000000u | ((uint)WatchChangeCounter << 16), 0, 3 };
             uint[] attrs = { AttrWatchJobFlag, AttrWatchJobState, AttrWatchJobResult };
             for (int i = 0; i < 3; i++)
                 la.AddRange(new[] { 0x80120001u, (uint)(3 - i), SessionId, jobId, 0u, attrs[i] });
@@ -189,7 +204,7 @@ internal sealed partial class S7CommPlusClient
             PAttr(w, 1055); PUSInt(w, 0);
             // child: TisSubscriptionRef
             w.WriteByte(0xA1);
-            w.WriteUInt32(_watchRelId++);
+            w.WriteUInt32(NextWatchRelId());
             w.WriteVlqU32(ClassTisSubscriptionRef);
             w.WriteVlqU32(0); w.WriteVlqU32(0);
             PAttr(w, S7Ids.ObjectVariableTypeName); PWString(w, "TisSubscriptionRef_" + name);

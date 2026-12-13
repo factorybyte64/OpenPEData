@@ -31,7 +31,7 @@ internal sealed class WatchSession : IAsyncDisposable
     internal static byte NextJobNumber() => (byte)(Interlocked.Increment(ref _jobCounter) % 250 + 1);
 
     public static async Task<WatchSession> StartAsync(S7CommPlusClient client, WatchBlockRef block,
-        WatchJobLayout layout, CancellationToken ct = default)
+        WatchJobLayout layout, CancellationToken ct = default, bool singleResult = false)
     {
         byte jobNo = NextJobNumber();
         uint tag = (uint)Random.Shared.Next() | 0x01000000u;
@@ -49,7 +49,7 @@ internal sealed class WatchSession : IAsyncDisposable
             throw;
         }
         ulong rv = await client.StartWatchJobAsync(job, rf, ct).ConfigureAwait(false);
-        var s = new WatchSession(client, layout, bref.AsSpan(1, 8).ToArray(), job, sub, rf);
+        var s = new WatchSession(client, layout, bref.AsSpan(1, 8).ToArray(), job, sub, rf) { SingleResult = singleResult };
         if (rv != 0)
         {
             await s.StopAsync().ConfigureAwait(false);
@@ -67,11 +67,20 @@ internal sealed class WatchSession : IAsyncDisposable
         int faulted = 0;
         while (true)
         {
+            // also checked here: while the CPU repeats an older result the wait below returns at once every time
+            ct.ThrowIfCancellationRequested();
             var n = await NextNotificationAsync(ct).ConfigureAwait(false);
             byte[]? blob = n.SubscriptionObjectId == SubscriptionId && n.Values.TryGetValue(1, out var v) &&
                            v.Scalar is byte[] b && b.Length >= 8 ? b : null;
             bool mine = blob is not null && blob.AsSpan(0, 8).SequenceEqual(_echo);
-            if (n.SubscriptionObjectId == SubscriptionId)
+            // this job in any state (byte 1 of the echo is the job state)
+            bool ours = blob is not null && blob[0] == _echo[0] && blob.AsSpan(2, 6).SequenceEqual(_echo.AsSpan(2, 6));
+            bool complete = mine && blob!.Length >= Layout.ResultSize;
+            // The next result is requested only for a result of this job, and not after the one result a job that is
+            // deleted right away is started for. The CPU reuses the object numbers: a result that was requested and
+            // not read arrives under the same subscription number while a later job runs. Requesting again for such
+            // a leftover leaves one more behind with every job, and every job waits longer than the one before.
+            if (ours && !(complete && SingleResult))
                 await _client.RequestWatchSampleAsync(RefId).ConfigureAwait(false);
             // byte 1 of the echo is a job state: 0 = recording; 5 was seen on FW V2.9 for jobs with a call
             // condition that never record (all data zero), intermittently (~1 of 10 starts). Restarting helps.
@@ -110,6 +119,9 @@ internal sealed class WatchSession : IAsyncDisposable
         }
     }
 
+    /// <summary>The job is started for one result and then deleted: no further result is requested after it.</summary>
+    public bool SingleResult { get; init; }
+
     /// <summary>Consecutive notifications with a job state other than 0 before the job counts as faulted.</summary>
     public static int FaultLimit { get; set; } = 20;
 
@@ -117,19 +129,29 @@ internal sealed class WatchSession : IAsyncDisposable
     /// Start a job and read its first sample; a job that reports a fault state (see <see cref="WatchJobFaultException"/>)
     /// is deleted and started again, up to <paramref name="attempts"/> times. Returns the session and its first sample,
     /// or a null sample after a timeout (the connection must then be closed).
+    /// <para>With <paramref name="restartAfter"/> a job that has not recorded within that time is deleted and started
+    /// again until <paramref name="timeout"/> is over: now and then a job that is started does not record although its
+    /// code is executed, and a new start helps.</para>
     /// </summary>
     public static async Task<(WatchSession Session, WatchSample? First)> StartAndReadAsync(S7CommPlusClient client,
-        WatchBlockRef block, WatchJobLayout layout, TimeSpan timeout, int attempts = 3, CancellationToken abort = default)
+        WatchBlockRef block, WatchJobLayout layout, TimeSpan timeout, int attempts = 3, CancellationToken abort = default,
+        TimeSpan? restartAfter = null, bool singleResult = false)
     {
-        for (int i = 1; ; i++)
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 1; ; )
         {
-            var s = await StartAsync(client, block, layout).ConfigureAwait(false);
+            var s = await StartAsync(client, block, layout, singleResult: singleResult).ConfigureAwait(false);
             try
             {
-                return (s, await s.ReadSampleAsync(timeout, abort).ConfigureAwait(false));
+                var left = timeout - watch.Elapsed;
+                bool last = restartAfter is not { } r || left <= r;
+                var sample = await s.ReadSampleAsync(last ? (left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1)) : restartAfter!.Value, abort).ConfigureAwait(false);
+                if (sample is not null || last || s.Aborted) return (s, sample);
+                await s.StopAsync().ConfigureAwait(false);   // not recorded in time: only the wait was given up, start anew
             }
             catch (WatchJobFaultException) when (i < attempts)
             {
+                i++;
                 await s.StopAsync().ConfigureAwait(false);
             }
         }

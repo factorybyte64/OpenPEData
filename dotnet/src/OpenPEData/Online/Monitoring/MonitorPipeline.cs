@@ -383,7 +383,12 @@ internal sealed class MonitorRun : IAsyncDisposable
     private readonly TimeSpan _timeout;
     private WatchSession? _session;
     private WatchSample? _first;
+    private WatchSample?[]? _parts;
+    private int _turn;
     private int _count;
+
+    /// <summary>A job that does not record although its code is executed is started anew after this time.</summary>
+    internal static readonly TimeSpan RestartAfter = TimeSpan.FromSeconds(2);
 
     /// <summary>True after a sample did not arrive in time: the connection is closed and the run is over.</summary>
     public bool TimedOut { get; private set; }
@@ -415,16 +420,21 @@ internal sealed class MonitorRun : IAsyncDisposable
             }
             return new MonitorSnapshot(DateTime.Now, _count, _prep.Monitor!.Evaluate(s), null, null);
         }
-        var parts = new List<WatchSample>();
-        foreach (var job in _prep.Jobs)
+        // Several jobs: the CPU runs one job of a block at a time, so the jobs take turns. Every job that has recorded
+        // gives a sample with the newest values of the other parts; the first sample waits for every part.
+        _parts ??= new WatchSample?[_prep.Jobs.Count];
+        do
         {
-            var (session, part) = await WatchSession.StartAndReadAsync(_client, _prep.WatchRef, job, _timeout).ConfigureAwait(false);
+            var (session, part) = await WatchSession.StartAndReadAsync(_client, _prep.WatchRef, _prep.Jobs[_turn], _timeout,
+                restartAfter: RestartAfter, singleResult: true).ConfigureAwait(false);
             await using var _s = session;
             if (part is null) { TimedOut = true; return null; }
-            parts.Add(part);
+            _parts[_turn] = part;
+            _turn = (_turn + 1) % _parts.Length;
         }
+        while (_parts.Any(p => p is null));
         _count++;
-        return new MonitorSnapshot(DateTime.Now, _count, _prep.Monitor!.Evaluate(parts), null, null);
+        return new MonitorSnapshot(DateTime.Now, _count, _prep.Monitor!.Evaluate(_parts!), null, null);
     }
 
     public async ValueTask DisposeAsync()

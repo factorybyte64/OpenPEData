@@ -177,6 +177,8 @@ internal static class DebugInfoPipeline
 internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared prepared, TimeSpan timeout) : IAsyncDisposable
 {
     private int _count;
+    private WatchSample?[]? _parts;
+    private int _turn;
 
     /// <summary>True after a sample did not arrive in time (block not executed): the connection is closed.</summary>
     public bool TimedOut { get; private set; }
@@ -187,10 +189,14 @@ internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared pr
     public async Task<(int Number, List<ElementValue> Values)?> NextAsync()
     {
         if (TimedOut || LeftRun) return null;
-        var got = new List<(WatchJobLayout, WatchSample)>();
-        foreach (var layout in prepared.Jobs)
+        // The CPU runs one job of a block at a time, so the jobs take turns. Every job that has recorded gives a sample
+        // with the newest values of the other jobs; the first sample waits for every job.
+        _parts ??= new WatchSample?[prepared.Jobs.Count];
+        do
         {
-            var (session, smp) = await WatchSession.StartAndReadAsync(client, prepared.WatchRef, layout, timeout).ConfigureAwait(false);
+            var layout = prepared.Jobs[_turn];
+            var (session, smp) = await WatchSession.StartAndReadAsync(client, prepared.WatchRef, layout, timeout,
+                restartAfter: MonitorRun.RestartAfter, singleResult: true).ConfigureAwait(false);
             await using var _s = session;
             if (smp is null) { TimedOut = true; return null; }
             if (prepared.RealCpu && !DebugInfoPipeline.IsRun(await client.ReadCpuStatusAsync().ConfigureAwait(false)))
@@ -198,9 +204,11 @@ internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared pr
                 LeftRun = true;
                 return null;
             }
-            got.Add((layout, smp));
+            _parts[_turn] = smp;
+            _turn = (_turn + 1) % _parts.Length;
         }
-        return (++_count, prepared.Watch.Evaluate(got));
+        while (_parts.Any(p => p is null));
+        return (++_count, prepared.Watch.Evaluate([.. prepared.Jobs.Select((layout, i) => (layout, _parts[i]!))]));
     }
 
     public ValueTask DisposeAsync()
