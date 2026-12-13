@@ -20,10 +20,6 @@ public sealed record BlockMonitorOptions
     /// </summary>
     public bool KeepWaiting { get; init; }
 
-    /// <summary>Folder for data kept between runs (measuring points per block version). Null: a folder below the local
-    /// application data of the user.</summary>
-    public string? CacheFolder { get; init; }
-
     /// <summary>Receives progress messages while the block is prepared.</summary>
     public IProgress<string>? Progress { get; init; }
 }
@@ -72,9 +68,7 @@ public sealed partial class PlcConnection
         options ??= new BlockMonitorOptions();
         if (_dictionaries.DictionaryCount == 0)
             throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to monitor blocks.", Host);
-        string cacheRoot = options.CacheFolder ?? DefaultCacheFolder;
-
-        var (client, exact, prepared) = await PrepareMonitorAsync(type, number, options, cacheRoot, cancellationToken).ConfigureAwait(false);
+        var (client, exact, prepared) = await PrepareMonitorAsync(type, number, options, cancellationToken).ConfigureAwait(false);
         if (exact is not null)
         {
             await using var exactRun = new DebugInfoRun(client, exact, options.SampleTimeout, options.KeepWaiting);
@@ -100,33 +94,34 @@ public sealed partial class PlcConnection
                     continue;
                 }
                 var networks = DebugInfoStatus.Build(exact.Source, sample.Value.Values);
-                yield return new BlockMonitorSample(sample.Value.Number, DateTime.Now, BlockMonitor.Render(networks))
+                yield return new BlockMonitorSample(sample.Value.Number, DateTime.Now, NetworkStatusText.Render(networks))
                 {
                     Networks = [.. networks.Select(ToPublic)],
                 };
             }
             yield break;
         }
-        await using var run = new MonitorRun(client, prepared!, options.SampleTimeout, options.KeepWaiting);
+        await using var run = new GraphRun(client, prepared!, options.SampleTimeout, options.KeepWaiting);
         foreach (string note in prepared!.Notes) options.Progress?.Report(note);
         while (!cancellationToken.IsCancellationRequested)
         {
-            MonitorSnapshot? snapshot;
+            (int Number, List<GraphStepStatus> Steps, List<GraphTransitionStatus> Transitions)? snapshot;
             try { snapshot = await run.NextAsync().WaitAsync(cancellationToken).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
             catch (Exception e) { throw Wrap(e, Host, "monitor the block"); }
-            if (snapshot is null) break;
-            string text = snapshot.Networks is { } networks
-                ? BlockMonitor.Render(networks)
-                : GraphMonitor.Render((snapshot.Steps!.ToList(), snapshot.Transitions!.ToList()), prepared.Graph!.PositionNotes());
-            yield return new BlockMonitorSample(snapshot.Number, snapshot.Time, text)
+            if (snapshot is null)
             {
-                Networks = snapshot.Networks is { } status ? [.. status.Select(ToPublic)] : [],
-                Steps = snapshot.Steps is { } steps ? [.. steps.Select(s => new MonitoredStep(s.Number, s.Name, s.Initial, s.Active, s.TimeMs,
+                if (run.LeftRun) throw new PlcConnectionException("The CPU left RUN: monitoring stopped.", Host);
+                break;
+            }
+            var (count, steps, transitions) = snapshot.Value;
+            yield return new BlockMonitorSample(count, DateTime.Now, GraphMonitor.Render((steps, transitions), prepared.Graph.PositionNotes()))
+            {
+                Steps = [.. steps.Select(s => new MonitoredStep(s.Number, s.Name, s.Initial, s.Active, s.TimeMs,
                     s.UninterruptedMs, [.. s.Actions.Select(a => new MonitoredAction(a.Qualifier, a.Operand, a.Value, a.Time))],
-                    [.. s.Interlock.Select(ToPublic)], [.. s.Supervision.Select(ToPublic)], s.Successors))] : [],
-                Transitions = snapshot.Transitions is { } transitions ? [.. transitions.Select(t => new MonitoredTransition(t.Number, t.Name,
-                    t.Valid, t.Fulfilled, [.. t.Condition.Select(ToPublic)], t.Target))] : [],
+                    [.. s.Interlock.Select(ToPublic)], [.. s.Supervision.Select(ToPublic)], s.Successors))],
+                Transitions = [.. transitions.Select(t => new MonitoredTransition(t.Number, t.Name,
+                    t.Valid, t.Fulfilled, [.. t.Condition.Select(ToPublic)], t.Target))],
             };
         }
     }
@@ -172,10 +167,7 @@ public sealed partial class PlcConnection
     /// point. Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>
     /// <param name="type">"OB", "FB" or "FC".</param>
     /// <param name="number">Block number.</param>
-    /// <param name="cacheFolder">Folder with the measuring points of earlier runs; null for the default of
-    /// <see cref="BlockMonitorOptions.CacheFolder"/>.</param>
-    public Task<BlockMonitorAssessment> AssessBlockMonitoringAsync(string type, int number, string? cacheFolder = null,
-        CancellationToken cancellationToken = default)
+    public Task<BlockMonitorAssessment> AssessBlockMonitoringAsync(string type, int number, CancellationToken cancellationToken = default)
     {
         if (_dictionaries.DictionaryCount == 0)
             throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to assess blocks.", Host);
@@ -184,15 +176,11 @@ public sealed partial class PlcConnection
             var blocks = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
             var block = Find(blocks, type, number);
             var safety = await CpuSafetyAsync(ct).ConfigureAwait(false);
-            string cacheDir = MonitorPipeline.CacheDir(cacheFolder ?? DefaultCacheFolder, string.Join("_", Host.Split(Path.GetInvalidFileNameChars())));
-            var a = await MonitorPipeline.AssessAsync(_client, block, _dictionaries, cacheDir, safety, ct).ConfigureAwait(false);
+            var a = await MonitorPipeline.AssessAsync(_client, block, _dictionaries, safety, ct).ConfigureAwait(false);
             return new BlockMonitorAssessment(new OnlineBlock(block.Type, block.Number, block.Name, null), (BlockMonitorVerdict)(int)a.Verdict,
-                a.Reason, a.Networks, a.Mapping, a.HasDebugInfo, a.KnowHowProtected);
+                a.Reason, a.Networks, a.HasDebugInfo, a.KnowHowProtected);
         }, cancellationToken);
     }
-
-    private static string DefaultCacheFolder => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenPEData", "online-cache");
 
     /// <summary>Lists the ways a function or function block is called in the program of the CPU, for
     /// <see cref="BlockMonitorOptions.Instance"/>. Reads the calling blocks; the first call can take a while.
@@ -254,8 +242,8 @@ public sealed partial class PlcConnection
         return new OnlineBlockNetworks(ToPublic(source.Info), networks, operands);
     }
 
-    private async Task<(S7CommPlusClient Client, DebugInfoPrepared? Exact, PreparedMonitor? Prepared)> PrepareMonitorAsync(string type, int number,
-        BlockMonitorOptions options, string cacheRoot, CancellationToken ct)
+    private async Task<(S7CommPlusClient Client, DebugInfoPrepared? Exact, PreparedGraph? Prepared)> PrepareMonitorAsync(string type, int number,
+        BlockMonitorOptions options, CancellationToken ct)
     {
         S7CommPlusClient? client = null;
         try
@@ -265,21 +253,16 @@ public sealed partial class PlcConnection
             if (block.Type is not ("OB" or "FB" or "FC"))
                 throw new PlcConnectionException($"{block.Type}{block.Number} is not a code block.", Host);
             client = await MonitorPipeline.OpenAsync(Host, _options.Password, ct).ConfigureAwait(false);
-            string cacheDir = MonitorPipeline.CacheDir(cacheRoot, string.Join("_", Host.Split(Path.GetInvalidFileNameChars())));
             // the measuring points of the debug information, as the block editor; null for a GRAPH sequence and for a
             // block without debug information
-            var exact = await DebugInfoPipeline.PrepareAsync(client, Host, block, _dictionaries, cacheDir, realReleased: true,
-                options.Progress, ct, options.Instance, v2DiTriggers: true).ConfigureAwait(false);
+            var exact = await DebugInfoPipeline.PrepareAsync(client, Host, block, _dictionaries, options.Progress, ct, options.Instance)
+                .ConfigureAwait(false);
             if (exact is not null) return (client, exact, null);
-            BlockSource? source = null;
-            try { source = await BlockSource.LoadAsync(client, block, _dictionaries, ct).ConfigureAwait(false); }
-            catch (Exception e) when (e is not OperationCanceledException) { /* no source: not a GRAPH sequence that can be shown */ }
-            if (source is null || !GraphMonitor.IsGraph(source))
+            var graph = await MonitorPipeline.PrepareGraphAsync(client, Host, block, _dictionaries, ct, options.Instance).ConfigureAwait(false);
+            if (graph is null)
                 throw new PlcOperationNotAllowedException(
                     $"{block.Type}{block.Number}: the CPU holds no debug information for this block, its program status cannot be shown.", Host);
-            var prepared = await MonitorPipeline.PrepareAsync(client, Host, _options.Password, block, _dictionaries,
-                cacheDir, allowUnverifiedPositions: false, options.Progress, ct, options.Instance).ConfigureAwait(false);
-            return (client, null, prepared);
+            return (client, null, graph);
         }
         catch (Exception e)
         {

@@ -59,10 +59,7 @@ static class OnlineCommand
           dimonitor <type> <number> program status from the debug information with every value raw (--samples=<n>,
                                     --elements, --structs, --calls, --call=<n>, --path, --instance, --plan-only;
                                     a real CPU needs --real-readonly)
-          monitor <type> <number> with --map, --cps, --trace, --reprobe, --no-probe, --idb=<n>, --no-callers:
-                                    the code point model of the block, its mapping and single triggers
-          simprobe <type> <number>  simulation only: code points of a block, --fire=<cp>, --seq=<steps>
-          OpenPEData online cpverify <folder> | dicoverage <folder>   offline checks of block folders
+          OpenPEData online dicoverage <folder>   offline check of block folders
 
           --password=<text> | --password-file=<file>   access password of the CPU
           --user=<name>             user name (CPUs with user management)
@@ -84,9 +81,7 @@ static class OnlineCommand
 
     static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count", "instance", "path", "nw", "out", "csv"];
     static readonly string[] ConnectionSwitches = ["password", "password-file", "user", "port", "timeout", "dict"];
-    static readonly string[] OwnConnection = ["objmap", "secprobe", "simprobe", "dimonitor", "dicover"];
-    static readonly string[] ExpertMonitor = ["--cps", "--reprobe", "--trace", "--map", "--cond-hex", "--idb", "--no-callers",
-        "--unverified-positions", "--no-probe", "--seed-cps"];
+    static readonly string[] OwnConnection = ["objmap", "secprobe", "dimonitor", "dicover"];
     static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--xml"];
 
     /// <param name="argv">Arguments after "online".</param>
@@ -94,7 +89,7 @@ static class OnlineCommand
     {
         var args = argv.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         // offline: no CPU
-        if (args.Count >= 1 && args[0].ToLowerInvariant() is "cpverify" or "dicoverage")
+        if (args.Count >= 1 && args[0].ToLowerInvariant() is "dicoverage")
         {
             string[] offline = [.. argv.Skip(1).SelectMany(a => a.StartsWith("--", StringComparison.Ordinal) && a.IndexOf('=') is > 0 and var eq ? new[] { a[..eq], a[(eq + 1)..] } : [a])];
             if (offline.Length == 0 || !Directory.Exists(offline[0]))
@@ -102,16 +97,13 @@ static class OnlineCommand
                 print(stderr, Usage);
                 return 2;
             }
-            return args[0].ToLowerInvariant() == "cpverify"
-                ? OnlineTools.VerifyCodePoints(offline, line => print(stdout, line))
-                : OnlineDebugInfoMonitor.Coverage(["dicoverage", .. offline]);
+            return OnlineDebugInfoMonitor.Coverage(["dicoverage", .. offline]);
         }
         // commands with switches of their own
         bool tool = args.Count >= 2 && (args[1].ToLowerInvariant() == "diag" && args.Count > 2 ||
                                         OnlineTools.RawCommands.Contains(args[1].ToLowerInvariant()) ||
                                         OnlineTools.SessionCommands.Contains(args[1].ToLowerInvariant()) ||
-                                        OwnConnection.Contains(args[1].ToLowerInvariant()) ||
-                                        args[1].ToLowerInvariant() == "monitor" && argv.Any(a => ExpertMonitor.Contains(a.Split('=')[0])));
+                                        OwnConnection.Contains(args[1].ToLowerInvariant()));
         var unknown = tool ? [] : argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !Flags.Contains(a) &&
                                       !Switches.Any(s => a.StartsWith("--" + s + "=", StringComparison.Ordinal))).ToList();
         if (args.Count < 2 || unknown.Count > 0)
@@ -219,7 +211,7 @@ static class OnlineCommand
                 limit.CancelAfter(TimeSpan.FromSeconds(timeout));
                 return await OnlineTools.RawAsync(command, host, port, password, line => print(stdout, line), limit.Token);
             }
-            if (tool && (OwnConnection.Contains(command) || command == "monitor"))
+            if (tool && OwnConnection.Contains(command))
             {
                 // these tools open the sessions they need themselves
                 OnlineTools.DictionaryFolder = options.DictionaryPath ?? "";
@@ -235,10 +227,8 @@ static class OnlineCommand
                     {
                         "objmap" => await OnlineObjectMap.RunAsync(toolArgs),
                         "secprobe" => await OnlineSecurityProbe.RunAsync(toolArgs),
-                        "simprobe" => await OnlineSimProbe.RunAsync(toolArgs),
                         "dimonitor" => await OnlineDebugInfoMonitor.RunAsync(toolArgs),
-                        "dicover" => await OnlineDebugInfoCoverage.RunAsync(toolArgs),
-                        _ => await OnlineCodePointMonitor.RunAsync(toolArgs),
+                        _ => await OnlineDebugInfoCoverage.RunAsync(toolArgs),
                     };
                 }
                 catch (Online.Monitoring.MonitorSafetyException e)
@@ -405,10 +395,9 @@ static class OnlineCommand
                         : (await plc.GetBlocksAsync(false, cancel.Token)).Where(b => b.Type is "OB" or "FB" or "FC").ToList();
                     var list = new List<BlockMonitorAssessment>();
                     foreach (var b in blocks)
-                        list.Add(await plc.AssessBlockMonitoringAsync(b.Type, b.Number, null, cancel.Token));
+                        list.Add(await plc.AssessBlockMonitoringAsync(b.Type, b.Number, cancel.Token));
                     Out(new { rules, blocks = list }, () => rules.Rules.Select(r => $"{r.Name}: {r.State}")
-                        .Concat(list.Select(a => $"{a.Block.Type}{a.Block.Number}\t{a.Block.Name}\t{a.Verdict}\t{a.Reason}"))
-                        .Concat(rest.Count == 2 && list[0].MeasuringPoints is { } mp ? [mp] : []));
+                        .Concat(list.Select(a => $"{a.Block.Type}{a.Block.Number}\t{a.Block.Name}\t{a.Verdict}\t{a.Reason}")));
                     return 0;
                 }
                 case "write":

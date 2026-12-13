@@ -533,16 +533,16 @@ public static class Program
         scl.Show(null);
         Eq(true, ReferenceEquals(scl.Scroller.Content, scl.List), "online status: back to the networks");
         // assessment of a block: dot in the tree, rows of the tab
-        var verified = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.Verified, "known block version", 3, "N1: 2 points", true, false);
-        var refused = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.Refused, "firmware not verified", 0, null, false, false);
+        var verified = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.DebugInfo, "from the debug information", 3, true, false);
+        var refused = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.Refused, "firmware not supported", 0, false, false);
         var dot = new TreeNode("Main", NodeKind.OnlineBlock) { Tag = block };
         Eq(true, dot.Badge == null, "online assessment: no dot before the assessment");
         MainWindow.MarkBlock(dot, verified);
-        Eq("Program status: verified\nknown block version", dot.BadgeTip, "online assessment: tip");
+        Eq("Program status: from debug information\nfrom the debug information", dot.BadgeTip, "online assessment: tip");
         MainWindow.MarkBlock(dot, refused);
-        Eq("No program status: refused\nfirmware not verified", dot.BadgeTip, "online assessment: tip of a refused block");
+        Eq("No program status: not available\nfirmware not supported", dot.BadgeTip, "online assessment: tip of a refused block");
         Eq(true, verified.CanMonitor && !refused.CanMonitor, "online assessment: can monitor");
-        Eq("Verdict=verified|Networks=3", string.Join("|", OnlineViews.AssessmentRows(verified).Where(r => r[0] is "Verdict" or "Networks").Select(r => r[0] + "=" + r[1])), "online assessment: rows");
+        Eq("Verdict=from debug information|Networks=3", string.Join("|", OnlineViews.AssessmentRows(verified).Where(r => r[0] is "Verdict" or "Networks").Select(r => r[0] + "=" + r[1])), "online assessment: rows");
         Eq("Firmware=not verified", string.Join("|", OnlineViews.RuleRows(new(false, "x", false, [new("Firmware", "not verified", true)])).Select(r => r[0] + "=" + r[1])), "online rules: rows");
         // diagnostics: alarms, hardware tree, ports
         var module = new OpenPEData.Online.OnlineModule("Station", null, false, "", null, null, null,

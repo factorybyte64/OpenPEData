@@ -7,7 +7,7 @@ namespace OpenPEData.Online;
 /// <summary>A code block read from a folder with its XML parts.</summary>
 /// <param name="Folder">The folder of the block.</param>
 /// <param name="Networks">The block with its networks and operands.</param>
-/// <param name="Assessment">Whether the program status of the block can be shown, as far as the files tell.</param>
+/// <param name="Assessment">What the files tell about the program status of the block.</param>
 public sealed record BlockFile(string Folder, OnlineBlockNetworks Networks, BlockMonitorAssessment Assessment);
 
 /// <summary>
@@ -19,8 +19,7 @@ public static class BlockFiles
 {
     /// <summary>
     /// Reads every block folder in <paramref name="folder"/>: the folder itself or folders below it. A block folder is
-    /// named after the block ("FC2", "FC2_Name") or holds a <c>block.txt</c> ("FC2 Name") or <c>meta.txt</c>. With a
-    /// <c>codepoints.txt</c> the positions of the measuring points are assessed as for a CPU.
+    /// named after the block ("FC2", "FC2_Name") or holds a <c>block.txt</c> ("FC2 Name") or <c>meta.txt</c>.
     /// </summary>
     /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
     public static IReadOnlyList<BlockFile> Read(string folder)
@@ -70,23 +69,11 @@ public static class BlockFiles
     private static BlockMonitorAssessment Assess(string dir, BlockSource source)
     {
         var block = new OnlineBlock(source.Info.Type, source.Info.Number, source.Info.Name, null);
-        BlockMonitorAssessment Result(BlockMonitorVerdict verdict, string reason, string? mapping = null) =>
-            new(block, verdict, reason, source.Networks.Count, mapping, File.Exists(Path.Combine(dir, "DebugInfo.xml")), false);
+        bool debugInfo = File.Exists(Path.Combine(dir, "DebugInfo.xml"));
+        BlockMonitorAssessment Result(BlockMonitorVerdict verdict, string reason) =>
+            new(block, verdict, reason, source.Networks.Count, debugInfo, false);
         if (GraphMonitor.IsGraph(source)) return Result(BlockMonitorVerdict.Graph, "GRAPH sequence");
-        string file = Path.Combine(dir, "codepoints.txt");
-        if (!File.Exists(file)) return Result(BlockMonitorVerdict.Refused, "no codepoints.txt: structure only");
-        try
-        {
-            var points = File.ReadAllText(file).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                .Select(c => Convert.ToUInt32(c, 16)).ToList();
-            var monitor = BlockMonitor.Create(source, points);
-            var positions = MonitorSafety.CheckPositions(source, monitor);
-            return Result(positions.Verified ? BlockMonitorVerdict.Verified : BlockMonitorVerdict.Unverified, positions.Reason,
-                monitor.DescribeMapping());
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            return Result(BlockMonitorVerdict.Refused, "model error: " + e.Message);
-        }
+        return debugInfo ? Result(BlockMonitorVerdict.DebugInfo, "the folder holds the debug information of the block")
+                         : Result(BlockMonitorVerdict.Refused, "files: structure only");
     }
 }

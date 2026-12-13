@@ -86,9 +86,9 @@ public partial class MainWindow
                 if (stop.IsCancellationRequested || !ReferenceEquals(_plc, plc)) return;
                 var block = (OnlineBlock)node.Tag!;
                 BlockMonitorAssessment a;
-                try { a = await plc.AssessBlockMonitoringAsync(block.Type, block.Number, null, stop); }
+                try { a = await plc.AssessBlockMonitoringAsync(block.Type, block.Number, stop); }
                 catch (OperationCanceledException) { return; }
-                catch (Exception ex) { a = new BlockMonitorAssessment(block, BlockMonitorVerdict.Refused, ex.Message, 0, null, false, false); }
+                catch (Exception ex) { a = new BlockMonitorAssessment(block, BlockMonitorVerdict.Refused, ex.Message, 0, false, false); }
                 _assessments[block.Type + block.Number] = a;
                 MarkBlock(node, a);
                 OnlineLog($"{block.Type}{block.Number} {block.Name}: {OnlineViews.VerdictWord(a.Verdict)} ({a.Reason})");
@@ -304,7 +304,7 @@ public partial class MainWindow
                     if (_onlineDictionaries)
                         yield return ("Assessment", () => FromCpu(async () =>
                         {
-                            var a = await plc.AssessBlockMonitoringAsync(block.Type, block.Number, null, stop);
+                            var a = await plc.AssessBlockMonitoringAsync(block.Type, block.Number, stop);
                             _assessments[block.Type + block.Number] = a;
                             MarkBlock(node, a);
                             return OnlineViews.Assessment(a);

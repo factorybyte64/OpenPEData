@@ -187,29 +187,21 @@ internal static class OnlineViews
     /// <summary>Colour, word and meaning of the verdicts (the same in the tree and in the tabs).</summary>
     internal static Brush VerdictBrush(BlockMonitorVerdict verdict) => LadDiagram.Fill(verdict switch
     {
-        BlockMonitorVerdict.Verified or BlockMonitorVerdict.DebugInfo => "#2E9E5B",
-        BlockMonitorVerdict.Unverified => "#C98204",
+        BlockMonitorVerdict.DebugInfo => "#2E9E5B",
         BlockMonitorVerdict.Refused => "#C0362C",
-        BlockMonitorVerdict.NeedsProbing => "#3B6FD8",
         _ => "#00808B",
     });
 
     internal static string VerdictWord(BlockMonitorVerdict verdict) => verdict switch
     {
-        BlockMonitorVerdict.Verified => "verified",
-        BlockMonitorVerdict.Unverified => "unverified",
-        BlockMonitorVerdict.Refused => "refused",
-        BlockMonitorVerdict.NeedsProbing => "measuring points not known yet",
+        BlockMonitorVerdict.Refused => "not available",
         BlockMonitorVerdict.Graph => "GRAPH",
         _ => "from debug information",
     };
 
     internal static string VerdictMeaning(BlockMonitorVerdict verdict) => verdict switch
     {
-        BlockMonitorVerdict.Verified => "The positions of the measuring points are verified: values are shown at the right statement or rung.",
-        BlockMonitorVerdict.Unverified => "The positions of the measuring points are not verified: monitoring is refused.",
         BlockMonitorVerdict.Refused => "The program status of this block cannot be shown.",
-        BlockMonitorVerdict.NeedsProbing => "Monitoring determines the measuring points first, then the positions are checked.",
         BlockMonitorVerdict.Graph => "GRAPH sequence: monitored with one measuring point at the start of the block.",
         _ => "The measuring points come from the debug information the CPU holds for the block, as in the block editor.",
     };
@@ -224,22 +216,8 @@ internal static class OnlineViews
         ["Know-how protected", a.KnowHowProtected ? "yes" : "no"],
     ];
 
-    /// <summary>The assessment of a block with the mapping of its measuring points.</summary>
-    public static UIElement Assessment(BlockMonitorAssessment a)
-    {
-        var panel = new DockPanel();
-        var rows = KeyValues(AssessmentRows(a), VerdictBrush(a.Verdict));
-        DockPanel.SetDock(rows, Dock.Top);
-        panel.Children.Add(rows);
-        panel.Children.Add(new TextBox
-        {
-            Text = a.MeasuringPoints ?? "The mapping of the measuring points is known after the block was monitored once.",
-            IsReadOnly = true, BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = (Brush)Application.Current.FindResource("Line"),
-            Padding = new Thickness(14, 10, 14, 10), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        });
-        return panel;
-    }
+    /// <summary>The assessment of a block.</summary>
+    public static UIElement Assessment(BlockMonitorAssessment a) => KeyValues(AssessmentRows(a), VerdictBrush(a.Verdict));
 
     internal static List<string[]> RuleRows(MonitorSafetyInfo info) => [.. info.Rules.Select(r => new[] { r.Name, r.State })];
 

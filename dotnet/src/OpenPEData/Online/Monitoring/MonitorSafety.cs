@@ -26,38 +26,6 @@ internal static class MonitorSafety
         ["4.1"] = "CPU 1512SP-1 PN V4.1",
     };
 
-    /// <summary>
-    /// Trigger kinds that may be used (see <see cref="BlockMonitor.CodePointKinds"/>). Not in the list and therefore
-    /// refused: <c>scl-call</c> and <c>before-fc-call</c> (the point right before the call of an FC without
-    /// parameters: STOP 16#2576 on V2.9) and every kind the model does not know.
-    /// </summary>
-    public static readonly IReadOnlySet<string> AllowedTriggerKinds = new HashSet<string>
-    {
-        "entry", "network-start", "lad-point", "stl-point", "block-end", "graph-entry",
-        "scl-start", "scl-cond", "scl-elsif", "scl-jump", "scl-init", "scl-end", "scl-return", "scl-store",
-    };
-
-    /// <summary>
-    /// Set for firmware V2.x (and any firmware whose version cannot be read): a block that calls an FC without
-    /// parameters is refused completely (no probing, no monitoring), see <see cref="BlockMonitor.PrepareAsync"/>.
-    /// Fail-closed: <c>true</c> until a caller has read the firmware and clears it (<see cref="HasBeforeCallStop"/>).
-    /// </summary>
-    public static bool RefuseParameterlessFcCalls { get; set; } = true;
-
-    /// <summary>
-    /// Set for firmware V2.x (and unknown firmware): no code point probing at all. Probing has to request
-    /// addresses that are not debug points; in the simulated 1511 V2.9 such a request after a job at a block call's
-    /// code point crashed the CPU reproducibly, independent of pacing, and the first STOPs
-    /// of the real V2.9 CPU happened during probing. Only code points already cached for the exact
-    /// block version are used, a block without them is refused.
-    /// Fail-closed: <c>true</c> until a caller has read the firmware and clears it (<see cref="HasBeforeCallStop"/>).
-    /// </summary>
-    public static bool RefuseProbing { get; set; } = true;
-
-    /// <summary>True when the firmware has the known STOP at a before-call point (V2.x) or is unknown.</summary>
-    public static bool HasBeforeCallStop(string? firmware) =>
-        FirmwareKey(firmware) is not { } k || int.Parse(k.Split('.')[0]) < 3;
-
     /// <summary>Set by the caller for simulations only (PLCSIM Advanced): allows firmware not in <see cref="VerifiedFirmware"/>.
     /// Default false.</summary>
     public static bool AllowUnverifiedFirmware { get; set; }
@@ -72,63 +40,6 @@ internal static class MonitorSafety
         System.Net.IPAddress.TryParse(host, out var ip) &&
         ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
         ip.GetAddressBytes() is [169, 254, _, _];
-
-    /// <summary>
-    /// Whether the measuring point POSITIONS of a block may be trusted: the block version
-    /// is one of the verified block versions (<see cref="VerifiedBlocks"/>), or every construct of the block is in
-    /// the verified vocabulary (<see cref="PositionCoverage"/>) and the model predicts the CPU's code point count
-    /// exactly. Fail-closed: anything else is unverified.
-    /// </summary>
-    public static (bool Verified, string Reason) CheckPositions(BlockSource source, BlockMonitor monitor, string? firmware = null)
-    {
-        if (VerifiedBlocks.Contains(source.Info.Type, source.Info.Number, monitor.CodePoints))
-            return (true, "verified block version");
-        // The vocabulary rules hold for the firmware in VocabularyEvidenceFirmware: V2.9, and V4.1, for which the
-        // compiler emits identical code. On any other firmware only the verified block versions are accepted (fail
-        // closed). Offline callers pass no firmware.
-        if (firmware is not null && (FirmwareKey(firmware) is not { } key || !VocabularyEvidenceFirmware.Contains(key)))
-            return (false, $"the construct vocabulary is verified only on code compiled for V{string.Join(", V", VocabularyEvidenceFirmware)}, " +
-                           $"not for firmware {firmware}; only the verified block versions are accepted there");
-        // some classes were checked for V2.9 only: on V4.1 only the classes checked there count
-        return CheckVocabulary(source, monitor, firmwareKey: firmware is null ? null : FirmwareKey(firmware));
-    }
-
-    /// <summary>Firmware the vocabulary rules hold for: V2.9 and V4.1 (identical compiled code).</summary>
-    public static readonly IReadOnlySet<string> VocabularyEvidenceFirmware = new HashSet<string>(StringComparer.Ordinal) { "2.9", "4.1" };
-
-    /// <summary>The vocabulary part of <see cref="CheckPositions"/> (without the list of verified block versions).</summary>
-    /// <param name="unlocked">Construct classes to accept besides <see cref="PositionCoverage.Unlocked"/> (tests
-    /// evaluate a class with it before the class is unlocked; the monitor never passes it).</param>
-    /// <param name="firmwareKey">"2.9", "4.1" … : only the classes checked for that firmware
-    /// (<see cref="PositionCoverage.UnlockedFor"/>); null: all unlocked classes (offline).</param>
-    public static (bool Verified, string Reason) CheckVocabulary(BlockSource source, BlockMonitor monitor, IReadOnlySet<string>? unlocked = null,
-                                                                 string? firmwareKey = null)
-    {
-        var baseSet = PositionCoverage.UnlockedFor(firmwareKey);
-        var gaps = PositionCoverage.Uncovered(source, unlocked is null ? baseSet
-            : new HashSet<string>(baseSet.Concat(unlocked), StringComparer.Ordinal));
-        if (gaps.Count > 0)
-            return (false, $"{gaps.Count} construct(s) outside the verified vocabulary, first: {gaps[0]}");
-        if (!monitor.MappingExact)
-            return (false, "all constructs are covered, but the code point count differs from the model (" + monitor.MappingInfo + ")");
-        // An FB starts network 1 at code point 0, unless the compiler puts an entry prologue in front of it. On
-        // every FB checked, the prologue is there when the block accesses a global DB (DB parameters of a call are
-        // the exception, outside the vocabulary). The model can only
-        // infer a prologue from a count one higher than expected, which an unmodelled extra point would also
-        // explain: a covered FB is accepted only when the assumed entry matches this rule.
-        // Whole UDT / Struct arguments of a global DB open no prologue (PositionCoverage.ExpectsEntryPrologue). Where the
-        // entry is assumed, it must be at least as long as the shortest known prologue: an unmodelled extra point taken for the entry
-        // sits elsewhere
-        if (source.Info.Type == "FB" && monitor.EntryPointAssumed != PositionCoverage.ExpectsEntryPrologue(source))
-            return (false, "all constructs are covered, but the entry point " + (monitor.EntryPointAssumed ? "assumed by the count" : "missing") +
-                           " does not match the FB's global DB accesses (ambiguous)");
-        if (source.Info.Type == "FB" && monitor.EntryPointAssumed &&
-            (monitor.CodePoints.Count < 2 || monitor.CodePoints.OrderBy(c => c).ElementAt(1) < PositionCoverage.MinPrologueEnd))
-            return (false, "all constructs are covered, but the assumed entry prologue is shorter than any known one (ambiguous)");
-        if (source.Info.Type != "FB" && !monitor.EntryPointAssumed)
-            return (false, "all constructs are covered, but the block has no separate entry point 0 (unexpected for an FC/OB)");
-        return (true, "every construct is in the verified vocabulary and the code point count is exact");
-    }
 
     /// <summary>"V2.9.9" → "2.9"; null when the version cannot be read.</summary>
     public static string? FirmwareKey(string? firmware) =>
@@ -211,32 +122,6 @@ internal static class MonitorSafety
             $"{MinimumFirmware} and later). Refused to protect the CPU.");
     }
 
-    /// <summary>Set by the caller to request probing with started jobs. Default false.</summary>
-    public static bool AllowFastProbe { get; set; }
-
-    /// <summary>Probing with started jobs (faster) is only allowed on request and only on verified firmware V3 or later.</summary>
-    public static bool FastProbeAllowed(string? firmware) =>
-        AllowFastProbe &&
-        FirmwareKey(firmware) is { } k && VerifiedFirmware.ContainsKey(k) && int.Parse(k.Split('.')[0]) >= 3;
-
-    /// <summary>
-    /// Validates every address of a watch job before it is sent: each trigger must be a code point the CPU itself
-    /// confirmed for this block (probing) and of an allowed kind; each operand address must be one of the forms
-    /// seen in TIA traffic. Nothing computed or guessed is ever sent.
-    /// </summary>
-    public static void CheckLayout(BlockMonitor mon, WatchJobLayout layout)
-    {
-        var confirmed = mon.CodePoints.ToHashSet();
-        foreach (var t in layout.Triggers)
-            if (!confirmed.Contains(t.CodePoint))
-                throw new MonitorSafetyException($"Code point 0x{t.CodePoint:X} was not confirmed by the CPU for this block. Refused.");
-        CheckJob(mon, layout.Triggers.Select(t => t.CodePoint));
-        foreach (var o in layout.Operands)
-            if (!IsKnownOperandForm(o.Address.Bytes) && !(AllowCapturedForms && IsCapturedTiaForm(o.Address.Bytes)))
-                throw new MonitorSafetyException($"Operand address {Convert.ToHexString(o.Address.Bytes)} ({o.Address.Text}) " +
-                                                 "is not a verified address form. Refused.");
-    }
-
     /// <summary>The operand address forms the model generates (and TIA uses): I/Q/M bit or byte, global DB, own instance.</summary>
     public static bool IsKnownOperandForm(byte[] a)
     {
@@ -306,20 +191,6 @@ internal static class MonitorSafety
                 throw new MonitorSafetyException($"Operand address {Convert.ToHexString(o.Address.Bytes)} is not a verified address form. Refused.");
     }
 
-    /// <summary>Throws when a job would use a trigger that is not allowed, or when the mapping is not exact.</summary>
-    public static void CheckJob(BlockMonitor mon, IEnumerable<uint> triggers)
-    {
-        if (!mon.MappingExact)
-            throw new MonitorSafetyException("The code point model of this block is not exact, so the kind of each " +
-                                             "code point is not known. Refused to protect the CPU.");
-        foreach (var cp in triggers)
-        {
-            string kind = mon.CodePointKinds.TryGetValue(cp, out var k) ? k : "unknown";
-            if (!AllowedTriggerKinds.Contains(kind))
-                throw new MonitorSafetyException($"Code point 0x{cp:X} is of kind '{kind}', which is not verified as safe " +
-                                                 "for a watch job trigger. Refused to protect the CPU.");
-        }
-    }
 }
 
 /// <summary>A monitoring request was refused because it is not verified as safe for the CPU.</summary>

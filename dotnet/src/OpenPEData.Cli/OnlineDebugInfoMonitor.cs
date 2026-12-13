@@ -23,8 +23,7 @@ static class OnlineDebugInfoMonitor
         string host = args[1], type = args[2].ToUpperInvariant();
         int number = int.Parse(args[3]), samples = 1;
         double timeoutS = 5;
-        bool v2DiTriggers = false;
-        bool trace = false, real = false, modelGate = false, planOnly = false, elements = false, structs = false;
+        bool trace = false, real = false, planOnly = false, elements = false, structs = false;
         int? idb = null, condDb = null;
         string? callPath = null, instancePath = null;
         bool listCalls = false;
@@ -36,10 +35,6 @@ static class OnlineDebugInfoMonitor
                 case "--timeout": timeoutS = double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;
                 case "--trace": trace = true; break;
                 case "--real-readonly": real = true; break;
-                case "--model-gate": modelGate = true; break;
-                // firmware V2.x without the code point model gate: only the trigger points of the debug information
-                // itself, never an operand address. A real CPU only with the release of its owner for this mode.
-                case "--v2-di-triggers": v2DiTriggers = true; break;
                 case "--plan-only": planOnly = true; break;   // build and print the jobs, send nothing
                 case "--elements": elements = true; break;    // print the value of every editor element (calculators included)
                 case "--structs": structs = true; break;      // expand structs into members, like TIA's "Monitor value" tab
@@ -181,27 +176,6 @@ static class OnlineDebugInfoMonitor
         if (structs) await ExpandStructsAsync(client, diw, all, idb, type == "FB" ? src.Xml("2544") : null);
         var plan = diw.Plan;
         var skipped = diw.Skipped;
-        // Firmware V2.x (known STOPs at before-FC-call and SCL call points): every trigger
-        // must also be a code point cached for this exact block version whose kind the model allows (no probing).
-        BlockMonitor? gate = null;
-        if (v2DiTriggers && !modelGate)
-            Console.WriteLine("V2.x gate off (--v2-di-triggers): only the debug information's trigger points are used.");
-        else if ((!sim && MonitorSafety.HasBeforeCallStop(cpu.Firmware)) || modelGate)
-        {
-            MonitorSafety.RefuseParameterlessFcCalls = MonitorSafety.HasBeforeCallStop(cpu.Firmware);
-            MonitorSafety.RefuseProbing = true;
-            var msrc = await OpenPEData.Online.Monitoring.BlockSource.LoadAsync(client, blk, decomp);
-            gate = await BlockMonitor.PrepareAsync(client, msrc, OnlineTools.Cache(host), new Progress<string>(Console.WriteLine));
-            if (!gate.MappingExact) { Console.Error.WriteLine("REFUSED: the code point model of this block is not exact (" + gate.MappingInfo + ")."); return 5; }
-            var known = gate.CodePoints.ToHashSet();
-            var dropped = plan.Where(p => !known.Contains(p.Sac) || !gate.CodePointKinds.TryGetValue(p.Sac, out var k) ||
-                                          !MonitorSafety.AllowedTriggerKinds.Contains(k)).ToList();
-            foreach (var d in dropped)
-                Console.WriteLine($"Model gate: trigger 0x{d.Sac:X} dropped (" +
-                                  (known.Contains(d.Sac) ? "kind " + (gate.CodePointKinds.TryGetValue(d.Sac, out var k2) ? k2 : "unknown") : "not a cached code point") +
-                                  $"), {d.Values.Count} value(s) not shown");
-            plan = plan.Except(dropped).ToList();
-        }
         Console.WriteLine($"{type}{number} \"{blk.Name}\": {plan.Sum(p => p.Values.Count)} encodable debug values at {plan.Count} code points, " +
                           $"{skipped.Count} not encodable ({string.Join(", ", skipped.GroupBy(s => s).Select(g => $"{g.Key} x{g.Count()}"))})");
 
@@ -209,7 +183,6 @@ static class OnlineDebugInfoMonitor
         var jobs = diw.BuildJobs(plan);
         foreach (var l in jobs)
         {
-            if (gate is not null) MonitorSafety.CheckLayout(gate, l);
             foreach (var o in l.Operands)
                 if (!MonitorSafety.IsKnownOperandForm(o.Address.Bytes) && !MonitorSafety.IsCapturedTiaForm(o.Address.Bytes))
                     throw new MonitorSafetyException($"operand {Convert.ToHexString(o.Address.Bytes)} is not a captured TIA form");

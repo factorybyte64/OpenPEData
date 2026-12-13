@@ -8,14 +8,14 @@ using OpenPEData.Online.Protocol;
 
 namespace OpenPEData.Online.Monitoring;
 
-/// <summary>A block prepared for TIA-exact monitoring from the CPU's own debug information (attribute 2589).</summary>
+/// <summary>A block prepared for monitoring from the CPU's own debug information (attribute 2589).</summary>
 internal sealed class DebugInfoPrepared
 {
     public required BlockSource Source { get; init; }
     public required DebugInfoWatch Watch { get; init; }
     public required IReadOnlyList<WatchJobLayout> Jobs { get; init; }
     public required WatchBlockRef WatchRef { get; init; }
-    /// <summary>A real CPU (read-only release): its operating state is checked before and after every job.</summary>
+    /// <summary>A real CPU: its operating state is checked before and after every job.</summary>
     public required bool RealCpu { get; init; }
     public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
     /// <summary>Know-how protected block: values from the debug information, no source (no networks to draw).</summary>
@@ -24,13 +24,9 @@ internal sealed class DebugInfoPrepared
 
 /// <summary>
 /// Program status from the compiler debug information the CPU serves (attribute 2589): triggers and operands come
-/// from it, every location encoded with the address forms TIA Portal uses. No code point probing, no position model,
-/// no project.
+/// from it, every location encoded with the address forms TIA Portal uses.
 /// <list type="bullet">
-/// <item>PLCSIM adapter range: allowed.</item>
-/// <item>A real CPU only with the caller's explicit release (<c>realReleased</c>), in RUN, CPU type and firmware on the
-/// allowlist; on firmware V2.x every trigger must also be a cached code
-/// point of an allowed kind, the rest is dropped.</item>
+/// <item>A real CPU: in RUN, CPU type and firmware supported; the operating state is checked after every sample.</item>
 /// <item>Every operand must be a known TIA address form; nothing else is sent.</item>
 /// </list>
 /// </summary>
@@ -56,16 +52,14 @@ internal static class DebugInfoPipeline
         MonitorSafety.FirmwareKey(cpu.Firmware) == "4.7";
 
     /// <summary>
-    /// Prepare TIA-exact monitoring. Returns null when this path does not apply (real CPU without release, block without
-    /// debug information, GRAPH): the caller then uses the code point model path. Throws
-    /// <see cref="MonitorSafetyException"/> for everything the gates refuse.
+    /// Prepare the monitoring of a block from its debug information. Returns null for a block without debug
+    /// information and for a GRAPH sequence (<see cref="MonitorPipeline.PrepareGraphAsync"/>). Throws
+    /// <see cref="MonitorSafetyException"/> for everything the checks refuse.
     /// </summary>
     public static async Task<DebugInfoPrepared?> PrepareAsync(S7CommPlusClient client, string host, BlockInfo block,
-        BlobDecompressor decomp, string cacheDir, bool realReleased, IProgress<string>? log = null, CancellationToken ct = default,
-        string? instance = null, bool v2DiTriggers = false)
+        BlobDecompressor decomp, IProgress<string>? log = null, CancellationToken ct = default, string? instance = null)
     {
         bool sim = MonitorSafety.IsSimulatorHost(host);
-        if (!sim && !realReleased) return null;
         if (!sim && MonitorSafety.AllowUnverifiedFirmware)
             throw new MonitorSafetyException("AllowUnverifiedFirmware is set; it is for simulators only.");
         var cpu = await client.ReadCpuStatusAsync(ct).ConfigureAwait(false);
@@ -123,29 +117,11 @@ internal static class DebugInfoPipeline
         if (diw.Skipped.Count > 0)
             notes.Add($"{diw.Skipped.Count} location(s) not watched: " + string.Join(", ", diw.Skipped.GroupBy(s => s).Select(g => $"{g.Key} x{g.Count()}")));
 
-        // Firmware V2.x on a real CPU (known STOPs at before-FC-call and SCL call points): only triggers that are cached
-        // code points of an allowed kind (no probing); the rest is dropped.
-        BlockMonitor? gate = null;
-        if (!sim && MonitorSafety.HasBeforeCallStop(cpu.Firmware) && v2DiTriggers)
-            // released by the caller for this CPU: only the debug information's own trigger points (never an operand
-            // address)
-            notes.Add("Firmware V2.x: debug information trigger points only (released by the caller for this CPU).");
-        else if (!sim && MonitorSafety.HasBeforeCallStop(cpu.Firmware))
-        {
-            gate = await MonitorPipeline.PrepareModelGateAsync(src, cacheDir, cpu.Firmware, ct).ConfigureAwait(false);
-            if (!gate.MappingExact) throw new MonitorSafetyException("The code point model of this block is not exact (" + gate.MappingInfo + "), required on firmware V2.x.");
-            var known = gate.CodePoints.ToHashSet();
-            var dropped = plan.Where(p => !known.Contains(p.Sac) || !gate.CodePointKinds.TryGetValue(p.Sac, out var k) ||
-                                          !MonitorSafety.AllowedTriggerKinds.Contains(k)).ToList();
-            if (dropped.Count > 0) notes.Add($"Firmware V2.x model gate: {dropped.Count} trigger(s) dropped, {dropped.Sum(d => d.Values.Count)} value(s) not shown");
-            plan = plan.Except(dropped).ToList();
-        }
-
+        // only the trigger points of the debug information are used, never an operand address
         MonitorSafety.AllowCapturedForms = true;
         var jobs = diw.BuildJobs(plan);
         foreach (var l in jobs)
         {
-            if (gate is not null) MonitorSafety.CheckLayout(gate, l);
             foreach (var o in l.Operands)
                 if (!MonitorSafety.IsKnownOperandForm(o.Address.Bytes) && !MonitorSafety.IsCapturedTiaForm(o.Address.Bytes))
                     throw new MonitorSafetyException($"Operand {Convert.ToHexString(o.Address.Bytes)} is not a captured TIA form. Refused.");
@@ -197,7 +173,7 @@ internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared pr
         {
             var layout = prepared.Jobs[_turn];
             var (session, smp) = await WatchSession.StartAndReadAsync(client, prepared.WatchRef, layout, timeout,
-                restartAfter: MonitorRun.RestartAfter, singleResult: true).ConfigureAwait(false);
+                restartAfter: GraphRun.RestartAfter, singleResult: true).ConfigureAwait(false);
             await using var _s = session;
             if (smp is null && !keepWaiting) { TimedOut = true; return null; }
             if (prepared.RealCpu && !DebugInfoPipeline.IsRun(await client.ReadCpuStatusAsync().ConfigureAwait(false)))

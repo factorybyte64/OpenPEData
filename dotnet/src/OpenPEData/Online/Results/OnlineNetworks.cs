@@ -110,14 +110,8 @@ public sealed record OnlineCallEnvironment(string Label, string Path, string? In
 /// <summary>Whether the program status of a block can be shown.</summary>
 public enum BlockMonitorVerdict
 {
-    /// <summary>The positions of the measuring points are verified.</summary>
-    Verified,
-    /// <summary>The positions of the measuring points are not verified: refused.</summary>
-    Unverified,
-    /// <summary>Refused to protect the CPU.</summary>
+    /// <summary>Not shown: the CPU holds no debug information for the block, or monitoring this CPU is refused.</summary>
     Refused,
-    /// <summary>The measuring points are not known yet: monitoring determines them first.</summary>
-    NeedsProbing,
     /// <summary>GRAPH sequence.</summary>
     Graph,
     /// <summary>The measuring points come from the debug information the CPU holds for the block.</summary>
@@ -129,15 +123,13 @@ public enum BlockMonitorVerdict
 /// <param name="Verdict">The verdict.</param>
 /// <param name="Reason">Why.</param>
 /// <param name="Networks">Number of networks.</param>
-/// <param name="MeasuringPoints">How the measuring points map to the networks; null when not known.</param>
 /// <param name="HasDebugInfo">The CPU holds debug information for the block.</param>
 /// <param name="KnowHowProtected">The block is know-how protected.</param>
 public sealed record BlockMonitorAssessment(OnlineBlock Block, BlockMonitorVerdict Verdict, string Reason, int Networks,
-    string? MeasuringPoints, bool HasDebugInfo, bool KnowHowProtected)
+    bool HasDebugInfo, bool KnowHowProtected)
 {
     /// <summary>True when <see cref="PlcConnection.MonitorBlockAsync"/> accepts the block.</summary>
-    public bool CanMonitor => Verdict is BlockMonitorVerdict.Verified or BlockMonitorVerdict.NeedsProbing or BlockMonitorVerdict.Graph
-        or BlockMonitorVerdict.DebugInfo;
+    public bool CanMonitor => Verdict is BlockMonitorVerdict.Graph or BlockMonitorVerdict.DebugInfo;
 }
 
 /// <summary>One rule that protects the CPU while blocks are monitored.</summary>

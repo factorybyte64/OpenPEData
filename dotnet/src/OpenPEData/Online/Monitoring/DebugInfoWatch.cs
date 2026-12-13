@@ -156,10 +156,11 @@ internal sealed class DebugInfoWatch
     static bool IsRlo(XElement loc) =>
         loc.Name.LocalName == "Native" && A(loc, "scope") == "NativeGlobal" && A(loc, "location") == "SlotBit";
 
-    /// <summary>Type name of a MonitoringElement type such as <c>{Scalar"33554433"Bool}</c> (last word).</summary>
+    /// <summary>Type name of a MonitoringElement type such as <c>{Scalar"33554433"Bool}</c> (last word; a length as in
+    /// <c>String[20]</c> is left out).</summary>
     public static string TypeNameOf(string type)
     {
-        var m = Regex.Match(type, "([A-Za-z_][A-Za-z0-9_]*)\\}*$");
+        var m = Regex.Match(type, "([A-Za-z_][A-Za-z0-9_]*)(?:\\[\\d+\\])?\\}*$");
         return m.Success ? m.Groups[1].Value : type;
     }
 
@@ -470,6 +471,8 @@ internal sealed class DebugInfoWatch
         if (v.F is { } f) return f.ToString(CultureInfo.InvariantCulture);
         if (t is "String" && v.Raw is { Length: >= 2 } s)
             return "'" + System.Text.Encoding.Latin1.GetString(s, 2, Math.Min(s[1], s.Length - 2)) + "'";
+        if (t is "WString" && v.Raw is { Length: >= 4 } w)
+            return "'" + System.Text.Encoding.BigEndianUnicode.GetString(w, 4, Math.Min((w[2] << 8 | w[3]) * 2, w.Length - 4)) + "'";
         if (t is "Char" && v.I is { } ch) return "'" + (char)(ch & 0xFF) + "'";
         if (t is "Byte" or "Word" or "DWord" or "LWord" && v.Raw is { } hx) return "16#" + Convert.ToHexString(hx);
         if (t is "Byte" or "Word" or "DWord" && v.I is { } h) return "16#" + h.ToString(t == "Byte" ? "X2" : t == "Word" ? "X4" : "X8");

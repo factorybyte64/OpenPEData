@@ -93,7 +93,7 @@ internal sealed class BlockSource
     /// <summary>
     /// Build the source from a folder with the block attributes as XML files (
     /// <c>2533_*_BodyDescription.xml</c>, <c>2583_*_IntRefData.xml</c>, <c>2544_InterfaceDescription.xml</c>).
-    /// Offline, for the code point model and its verification; timestamps and code size are not known.
+    /// Offline; timestamps and code size are not known.
     /// </summary>
     public static BlockSource FromDirectory(string dir, string type, int number, string name = "")
     {

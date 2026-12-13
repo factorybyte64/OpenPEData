@@ -62,19 +62,10 @@ public static class OnlineMonitoringTests
     {
         var c = new Check("monitor safety");
         c.True(!MonitorSafety.AllowUnverifiedFirmware, "unverified firmware is off by default");
-        c.True(MonitorSafety.RefuseProbing, "probing refused by default");
-        c.True(MonitorSafety.RefuseParameterlessFcCalls, "parameterless FC calls refused by default");
-        c.True(CodePointProber.SafeConnectionFactory is null, "no probe connection by default");
-        c.True(!CodePointProber.AllowStartedProbeJobs, "no started probe jobs by default");
-        // refused before anything is sent: the client is not connected
-        c.True(Refused(() => CodePointProber.ProbeAsync(new S7CommPlusClient(), default!, 0x10).GetAwaiter().GetResult()), "probe refused");
-
         foreach (var (fw, ok) in new (string?, bool)[] { ("V2.5.0", true), ("V2.9.9", true), ("V4.1.0", true), ("V3.1.2", true), ("V2.4.9", false), ("V2.0.5", false), ("V1.8.0", false), (null, false) })
             c.Eq(ok, !Refused(() => MonitorSafety.CheckFirmware(fw)), "firmware " + fw);
-        c.True(!MonitorSafety.FastProbeAllowed("V2.9.9"), "no fast probing on V2");
-        foreach (var kind in new[] { "before-fc-call", "scl-call", "unknown" })
-            c.True(!MonitorSafety.AllowedTriggerKinds.Contains(kind), "trigger kind " + kind);
-
+        c.Eq("Bool", DebugInfoWatch.TypeNameOf("{Scalar\"33554433\"Bool}"), "type name of a debug value");
+        c.Eq("String", DebugInfoWatch.TypeNameOf("{Scalar\"34209812\"String[20]}"), "type name without the length");
         c.True(MonitorSafety.IsKnownOperandForm(OperandAddress.Memory(83, true).Bytes), "memory bit form");
         c.True(MonitorSafety.IsKnownOperandForm(OperandAddress.Db(300, 32)!.Bytes), "DB form");
         c.True(MonitorSafety.IsKnownOperandForm(OperandAddress.Instance(80)!.Bytes), "instance form");

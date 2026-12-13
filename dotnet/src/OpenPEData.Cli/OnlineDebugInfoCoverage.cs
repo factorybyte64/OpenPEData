@@ -6,7 +6,7 @@ using OpenPEData.Online.Monitoring;
 namespace OpenPEData.Cli;
 
 /// <summary>
-/// dicover [--real-readonly] [--model-gate] [--tsv file]
+/// dicover [--real-readonly] [--tsv file]
 /// Read-only coverage list (no watch job is sent): for every code block of the CPU, whether its program status can be
 /// shown from the debug information the CPU holds (attribute 2589), and if not, why. Reads the block list and each
 /// code block's attributes with Explore, nothing else. With --model-gate (always on for a real V2.x CPU) the V2.x code
@@ -29,9 +29,9 @@ static class OnlineDebugInfoCoverage
 
     public static async Task<int> RunAsync(string[] args)
     {
-        if (args.Length < 2) { Console.Error.WriteLine("usage: dicover [--real-readonly] [--model-gate] [--tsv file]"); return 2; }
+        if (args.Length < 2) { Console.Error.WriteLine("usage: dicover [--real-readonly] [--tsv file]"); return 2; }
         string host = args[1];
-        bool real = args.Contains("--real-readonly"), modelGate = args.Contains("--model-gate");
+        bool real = args.Contains("--real-readonly");
         int ti = Array.IndexOf(args, "--tsv");
         string? tsv = ti >= 0 && ti + 1 < args.Length ? args[ti + 1] : null;
         bool sim = MonitorSafety.IsSimulatorHost(host);
@@ -58,12 +58,9 @@ static class OnlineDebugInfoCoverage
             Console.Error.WriteLine("REFUSED: the real CPU is not in RUN.");
             return 5;
         }
-        bool v2 = MonitorSafety.HasBeforeCallStop(cpu.Firmware);
-        bool gateOn = modelGate || (!sim && v2);
-        if (gateOn) { MonitorSafety.RefuseParameterlessFcCalls = v2; MonitorSafety.RefuseProbing = true; }
 
         var all = await client.ListBlocksAsync();
-        var rows = new List<string> { "block\tname\tlang\tknowhow\tdebuginfo\tgenerator\telements\tobservable\tstructs\tgaps\tgate\tverdict" };
+        var rows = new List<string> { "block\tname\tlang\tknowhow\tdebuginfo\tgenerator\telements\tobservable\tstructs\tgaps\tverdict" };
         var verdicts = new Dictionary<string, int>();
         foreach (var blk in all.Where(b => b.Type is "OB" or "FB" or "FC" or "SFB" or "SFC").OrderBy(b => b.Type).ThenBy(b => b.Number))
         {
@@ -82,7 +79,7 @@ static class OnlineDebugInfoCoverage
                            : di2589.Error is not null ? "undecodable" : "no <DebugInfo>";
             string gen = xml is not null && Regex.Match(xml, "generatorVersion=\"([^\"]*)\"") is { Success: true } gm ? gm.Groups[1].Value
                        : xml is not null ? "(short form)" : "";
-            string elems = "", obs = "", structs = "", gaps = "", gate = "", verdict;
+            string elems = "", obs = "", structs = "", gaps = "", verdict;
             if (xml is null)
             {
                 verdict = blk.Type is "SFB" or "SFC" ? "not observable: system/library block without debug information"
@@ -100,41 +97,14 @@ static class OnlineDebugInfoCoverage
                                      .GroupBy(m => m).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} x{g.Count()}").ToList();
                 elems = c.Elements.ToString(); obs = c.Observable.ToString(); structs = complex.ToString();
                 gaps = string.Join("; ", other);
-                int dropped = 0;
-                if (gateOn)
-                {
-                    try
-                    {
-                        var msrc = await OpenPEData.Online.Monitoring.BlockSource.LoadAsync(client, blk, decomp);
-                        var bm = await BlockMonitor.PrepareAsync(client, msrc, OnlineTools.Cache(host), null);
-                        if (!bm.MappingExact) gate = "refused: code point model not exact (" + bm.MappingInfo + ")";
-                        else
-                        {
-                            var known = bm.CodePoints.ToHashSet();
-                            var drop = diw.Plan.Where(p => !known.Contains(p.Sac) || !bm.CodePointKinds.TryGetValue(p.Sac, out var k) ||
-                                                           !MonitorSafety.AllowedTriggerKinds.Contains(k)).ToList();
-                            dropped = drop.Count;
-                            gate = dropped == 0 ? "all triggers allowed" : $"{dropped} of {diw.Plan.Count} triggers dropped ({drop.Sum(d => d.Values.Count)} values)";
-                        }
-                    }
-                    catch (MonitorSafetyException e) { gate = "refused: " + e.Message; }
-                    catch (Exception e) { gate = "refused: " + e.GetType().Name + " " + e.Message; }
-                }
-                // the gate decides the verdict only where dimonitor applies it (a real V2.x CPU); on a simulator it is
-                // reported in its own column as what a real CPU with this firmware would do
-                bool gateApplies = !sim && v2;
-                bool gateRefused = gateApplies && gate.StartsWith("refused", StringComparison.Ordinal);
-                if (!gateApplies) dropped = 0;
                 if (c.Elements == 0) verdict = "nothing to show (no editor elements)";
-                else if (gateRefused) verdict = "not observable on this firmware: V2.x gate";
-                else if (other.Count == 0 && dropped == 0) verdict = (complex == 0 ? "TIA-like" : "TIA-like (structs on request)") +
+                else if (other.Count == 0) verdict = (complex == 0 ? "TIA-like" : "TIA-like (structs on request)") +
                                                                    (knowhow ? " + know-how protected (TIA itself needs the password)" : "");
-                else if (other.Count == 0) verdict = "partly: V2.x gate drops triggers";
                 else verdict = "partly: " + string.Join(", ", other.Select(o => o.Split(' ')[0]).Distinct());
             }
             string key = Regex.Replace(verdict, @"\(.*\)", "").Trim();
             verdicts[key] = verdicts.GetValueOrDefault(key) + 1;
-            rows.Add($"{id}\t{blk.Name}\t{lang}\t{knowhow}\t{diState}\t{gen}\t{elems}\t{obs}\t{structs}\t{gaps}\t{gate}\t{verdict}");
+            rows.Add($"{id}\t{blk.Name}\t{lang}\t{knowhow}\t{diState}\t{gen}\t{elems}\t{obs}\t{structs}\t{gaps}\t{verdict}");
             Console.WriteLine(rows[^1]);
         }
         var stateNow = (await client.ReadCpuStatusAsync()).OperatingState;

@@ -19,7 +19,7 @@ internal static class DebugInfoStatus
     {
         var byCu = values.GroupBy(v => v.Network).ToDictionary(g => g.Key, g => g.ToList());
         ILookup<int, SclStatement>? scl = null;
-        try { scl = BlockMonitor.Create(src, new List<uint>()).SclStatements().ToLookup(x => x.Network, x => x.Statement); }
+        try { scl = NetworkStatusText.SclStatements(src).ToLookup(x => x.Network, x => x.Statement); }
         catch { /* statements only for SCL text */ }
         var result = new List<NetworkStatus>();
         for (int i = 0; i < src.Networks.Count; i++)
