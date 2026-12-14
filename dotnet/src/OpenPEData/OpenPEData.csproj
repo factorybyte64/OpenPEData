@@ -97,11 +97,17 @@ One dependency: BouncyCastle.Cryptography. Not affiliated with Siemens AG.</Pack
     <!-- public surface: TiaProject and its result, option and exception types; the reader itself is internal -->
     <InternalsVisibleTo Include="OpenPEData.Tests" />
     <InternalsVisibleTo Include="OpenPEData.Cli" />
+    <!-- the viewer sets the project data of the screen renderer itself and paints its drawings -->
+    <InternalsVisibleTo Include="OpenPEData.Viewer" />
+    <InternalsVisibleTo Include="OpenPEData.Viewer.Tests" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Openness enum names of Unified style values -->
     <EmbeddedResource Include="Data\unified_enums.json" LogicalName="OpenPEData.Data.V21.unified_enums.json" />
+    <!-- Rendering: default values of the screen item types -->
+    <EmbeddedResource Include="Rendering\Hmi\HmiDefaults.json" LogicalName="HmiDefaults.json" />
+    <EmbeddedResource Include="Rendering\Hmi\HmiClassicDefaults.json" LogicalName="HmiClassicDefaults.json" />
   </ItemGroup>
 
 </Project>

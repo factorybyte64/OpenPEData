@@ -9,7 +9,7 @@ public static class Program
     const string Usage = """
         OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal.
 
-        Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--comm] [--state]
+        Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--screens=<folder>] [--comm] [--state]
                OpenPEData online <host> <command> ...   connects to a CPU; "OpenPEData online" lists the commands
           --json     JSON output (default: indented text tree)
           --keys     include record keys (typeLo:typeHi:oid) in the JSON output
@@ -20,6 +20,9 @@ public static class Program
                      block name -> one XML text per network, null for networks in other languages)
           --sources=<folder> write every block and PLC data type as a source file into the folder, as TIA "Generate source
                      from blocks": .scl, .awl, .db, .udt; LAD/FBD/GRAPH as SimaticML .xml. Prints one line per file
+          --screens=<folder> write every HMI screen and faceplate type as an SVG image into the folder
+                     (<HMI>/<screen>.svg, faceplates/<type>.svg). Prints one line per file.
+                     --lang=<culture> text language (for example en-US), --runtime-visibility leaves out hidden items
           --comm     communication data of every PLC: network interfaces, access settings, OPC UA server and
                      interfaces, symbols (PLC tags, data block members) (always JSON)
           --state    also one line "state: {...}" on stderr: time of the save that was read, save id, whether XRef.db
@@ -113,6 +116,16 @@ public static class Program
                 Print(stderr, $"{r.Sources.Count} source files in {r.Folder}, {r.Skipped.Count} blocks skipped");
                 return 0;
             }
+            if (argv.FirstOrDefault(a => a.StartsWith("--screens=", StringComparison.Ordinal)) is { } sc)
+            {
+                var dir = sc["--screens=".Length..];
+                if (dir.Length == 0)
+                {
+                    Print(stderr, Usage);
+                    return 2;
+                }
+                return Screens(p, dir, argv, stdout, stderr);
+            }
             if (argv.Contains("--simaticml"))
             {
                 var o = new System.Text.Json.Nodes.JsonObject();
@@ -129,5 +142,41 @@ public static class Program
                     Print(stderr, $"not readable: {e.Object}: {e.Message}");
             return 0;
         }
+    }
+
+    /// <summary>--screens: every screen and faceplate type as an SVG file.</summary>
+    static int Screens(TiaProject p, string dir, string[] argv, Stream stdout, Stream stderr)
+    {
+        static string Safe(string name) => string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+        var options = new OpenPEData.Rendering.ImageOptions
+        {
+            Language = argv.FirstOrDefault(a => a.StartsWith("--lang=", StringComparison.Ordinal))?["--lang=".Length..],
+            RuntimeVisibility = argv.Contains("--runtime-visibility"),
+        };
+        var renderer = new OpenPEData.Rendering.HmiRenderer(p);
+        int done = 0, failed = 0;
+        void Write(string file, Func<OpenPEData.Rendering.RenderedImage> draw)
+        {
+            try
+            {
+                var img = draw();
+                img.Save(file);
+                Print(stdout, file);
+                foreach (var n in img.NotRendered)
+                    Print(stderr, $"note: {Path.GetFileName(file)}: {n} drawn as placeholder");
+                done++;
+            }
+            catch (InvalidOperationException e)
+            {
+                Print(stderr, $"skipped: {file}: {e.Message}");
+                failed++;
+            }
+        }
+        foreach (var s in renderer.Screens())
+            Write(Path.Combine(dir, Safe(s.Hmi), Safe(s.Screen) + ".svg"), () => renderer.RenderScreen(s.Hmi, s.Screen, options));
+        foreach (var f in renderer.Faceplates().Where(f => f.IsDefault))
+            Write(Path.Combine(dir, "faceplates", Safe(f.Type) + ".svg"), () => renderer.RenderFaceplate(f.Type, f.Version, options));
+        Print(stderr, $"{done} images in {Path.GetFullPath(dir)}, {failed} skipped");
+        return 0;
     }
 }

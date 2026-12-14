@@ -1,7 +1,6 @@
 # OpenPEData for .NET
 
-Library `OpenPEData.dll`, command-line program and test program (.NET 10; one NuGet dependency: BouncyCastle.Cryptography), and the library
-`OpenPEData.Rendering.dll` that draws screens and faceplate types (.NET 10, Windows).
+Library `OpenPEData.dll`, command-line program and test program (.NET 10; one NuGet dependency: BouncyCastle.Cryptography).
 
 ## Build
 
@@ -25,6 +24,7 @@ OpenPEData.Cli.exe <project folder | .ap21 | .zap21 | library folder | .zal21> [
 | `--proginfo` | program information per PLC (JSON) |
 | `--simaticml` | LAD/FBD networks as SimaticML (JSON) |
 | `--sources=<folder>` | blocks, PLC data types and PLC tag tables as source files (`.scl`, `.awl`, `.db`, `.udt`; LAD/FBD/GRAPH and tag tables as SimaticML `.xml`) |
+| `--screens=<folder>` | screens and faceplate types as SVG files; `--lang=<culture>` text language, `--runtime-visibility` leaves out items with Visible false |
 | `--comm` | communication data per PLC: network interfaces, access settings, OPC UA, symbols (JSON) |
 | `--state` | additionally on stderr: time of the save that was read, whether `XRef.db` belongs to it, what of a save in progress was left out (JSON line) |
 
@@ -105,23 +105,31 @@ await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellatio
   debug information the CPU holds for the block.
 - Only the types in the namespace `OpenPEData.Online` are public.
 
-## Screens and faceplate types as images (Windows)
+## Screens and faceplate types as images
 
 ```csharp
 using OpenPEData.Rendering;
 
-var r = new ProjectRenderer(p);                       // p: an open TiaProject
-r.RenderScreen("HMI_1", "Screen_1").Save("Screen_1.png");
-r.RenderFaceplate("FP_Motor", "1.0.0", new ImageOptions { Format = ImageFormat.Svg, Scale = 2 }).Save("FP_Motor.svg");
+var r = new HmiRenderer(p);                           // p: an open TiaProject
+r.RenderScreen("HMI_1", "Screen_1").Save("Screen_1.svg");
+r.RenderFaceplate("FP_Motor", "1.0.0", new ImageOptions { Scale = 2 }).Save("FP_Motor.svg");
+
+ScreenElement screen = r.LoadScreen("HMI_1", "Screen_1");
+foreach (ItemElement item in screen.Descendants())    // screen items with their properties and their part of the drawing
+    Console.WriteLine($"{item.Name} {item.Type}");
 ```
 
-`Screens()` and `Faceplates()` list what can be drawn. The result holds the image, its size and `NotRendered` (items
-drawn as a placeholder). SVG embeds the drawing as a PNG image. The viewer draws with the same code.
+- `Screens()` and `Faceplates()` list what can be drawn. `RenderScreen` and `RenderFaceplate` return an SVG document,
+  its size and `NotRendered` (items drawn as a placeholder).
+- `LoadScreen` and `LoadFaceplate` return the tree of the screen items (`OpenPEData.Rendering.Elements`) and the
+  drawing (`OpenPEData.Rendering.Scene`): groups, paths, text and images that a program can paint itself.
+- Platform independent, no further packages (tested on Windows and Linux). Text is measured with the font files of the system
+  (additional folders: environment variable `OPENPEDATA_FONTS`); without a matching font, widths are estimated.
+- EMF and WMF graphics are embedded in the SVG document but drawn as a frame. The viewer draws with the same code.
 
 ## NuGet package
 
-`dotnet pack dotnet\src\OpenPEData -c Release` creates the package, `dotnet pack dotnet\src\OpenPEData.Rendering -c
-Release` the rendering package. A tag `lib-vX.Y.Z` (`X.Y.Z` = `<Version>` in `OpenPEData.csproj`) publishes
+`dotnet pack dotnet\src\OpenPEData -c Release` creates the package. A tag `lib-vX.Y.Z` (`X.Y.Z` = `<Version>` in `OpenPEData.csproj`) publishes
 `OpenPEData` on nuget.org via `.github/workflows/nuget.yml`.
 
 ## Tests

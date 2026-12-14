@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using System.Windows;
-using System.Windows.Media;
+
+using OpenPEData.Rendering.Layout;
 
 namespace OpenPEData.Rendering;
 
@@ -10,7 +10,7 @@ namespace OpenPEData.Rendering;
 /// part of the include scope), LocalProps.*, ParamProps.*, SysProps.*, Layout.ActualWidth/ActualHeight; an enum
 /// literal Hmi&lt;Enum&gt;.&lt;Name&gt; is its name (item properties carry enum names). Functions: and, or, not, gt, ge,
 /// lt, le, eq, ne, floor, ceil, abs, has and Converter.* (colours, text measure, min/max).</summary>
-public sealed class TemplateScope
+internal sealed class TemplateScope
 {
     public JsonObject Hmi = new();
     public Dictionary<string, object?> Local = new();
@@ -57,13 +57,13 @@ public sealed class TemplateScope
 
 /// <summary>Value of an enum in a template expression: the name as Openness shows it and its number. Compares with a
 /// name by name, with a number by number; calculates with the number.</summary>
-public sealed record EnumValue(string Name, double Value)
+internal sealed record EnumValue(string Name, double Value)
 {
     public override string ToString() => Name;
 }
 
 /// <summary>WinCC Unified enum types (embedded table of the library: property -> enum type -> names and values).</summary>
-public static class HmiEnums
+internal static class HmiEnums
 {
     private static readonly Lazy<(Dictionary<string, string> Props, Dictionary<string, (bool Flags, Dictionary<string, double> Values)> Types)> Table = new(Load);
 
@@ -109,7 +109,7 @@ public static class HmiEnums
     }
 }
 
-public static class TemplateExpr
+internal static class TemplateExpr
 {
     /// <summary>Evaluates an attribute value: "{{ expr }}", "{ expr }" or a literal (returned as string).</summary>
     public static object? EvalAttr(string text, TemplateScope s)
@@ -367,9 +367,8 @@ public static class TemplateExpr
     {
         var size = font?["Size"] is JsonValue sv && sv.TryGetValue<double>(out var fs) ? fs : 14;
         var family = font?["Name"]?.ToString() ?? "SiemensSans";
-        var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface(FontFamilyOf(family), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, Brushes.Black, 1.0);
-        return new Size(ft.WidthIncludingTrailingWhitespace, ft.Height);
+        var face = Text.FontCatalog.Resolve(FontFamilyOf(family).Source);
+        return new Size(face.Width(text, size), face.LineSpacing * size);
     }
 
     public static FontFamily FontFamilyOf(string name) =>

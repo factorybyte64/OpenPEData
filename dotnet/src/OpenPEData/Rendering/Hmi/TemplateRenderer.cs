@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 using System.Xml.Linq;
+
+using OpenPEData.Rendering.Layout;
 
 namespace OpenPEData.Rendering;
 
@@ -13,7 +12,7 @@ namespace OpenPEData.Rendering;
 /// into plain SVG (bindings evaluated, hmi:if applied, localDef evaluated in order, hmi:include expanded with its own
 /// scope) and drawn with SvgRenderer. hmi-element:textField becomes single-line text; other runtime controls
 /// (hmi-element:table, chart, ...), master-include, actions and events are not supported yet (left out).</summary>
-public static partial class TemplateRenderer
+internal static partial class TemplateRenderer
 {
     private static readonly XNamespace Hmi = "http://svg.siemens.com/hmi/";
     private static readonly XNamespace Bind = "http://svg.siemens.com/hmi/bind/";

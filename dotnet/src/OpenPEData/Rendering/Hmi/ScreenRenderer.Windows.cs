@@ -1,9 +1,8 @@
 ﻿using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
+
+using OpenPEData.Rendering.Layout;
 
 namespace OpenPEData.Rendering;
 
@@ -13,7 +12,7 @@ namespace OpenPEData.Rendering;
 /// module function that passes its parameter on to ChangeScreen, and through a local variable that holds the name),
 /// and assignments such as FindItem("window").ScreenName = "screen". A screen that is loaded into a window can be
 /// drawn inside the screen that holds the window. Screens set through a tag are known only at runtime.</summary>
-public static partial class ScreenRenderer
+internal static partial class ScreenRenderer
 {
     /// <summary>Per screen (by reference): the screen and the window it is shown in.</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, WindowHost> Hosts = new();
@@ -461,7 +460,7 @@ public static partial class ScreenRenderer
         var thumb = new SolidColorBrush(Color.FromRgb(0xC2, 0xC2, 0xC2));
         void Rect(double x, double y, double rw, double rh, Brush b)
         {
-            var r = new System.Windows.Shapes.Rectangle { Width = Math.Max(0, rw), Height = Math.Max(0, rh), Fill = b };
+            var r = new Layout.Shapes.Rectangle { Width = Math.Max(0, rw), Height = Math.Max(0, rh), Fill = b };
             Canvas.SetLeft(r, x);
             Canvas.SetTop(r, y);
             area.Children.Add(r);

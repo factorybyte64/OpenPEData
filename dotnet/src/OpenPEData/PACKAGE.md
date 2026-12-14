@@ -38,6 +38,19 @@ A connection only reads. Writing values needs `OnlineOptions.AllowWrite`, changi
 dictionary files in the folder `dictionaries` that the package copies next to the application (third-party files under
 LGPL-3.0, see `THIRD-PARTY-NOTICES.md`).
 
+## Screens as SVG
+
+```csharp
+using OpenPEData.Rendering;
+
+var renderer = new HmiRenderer(project);
+foreach (var s in renderer.Screens())
+    renderer.RenderScreen(s.Hmi, s.Screen).Save($"{s.Hmi}_{s.Screen}.svg");
+```
+
+Draws the screens (WinCC Unified, WinCC Classic) and faceplate types of a project. `LoadScreen` returns the screen
+items as a tree with their drawing. Values come from the project, not from a runtime.
+
 ## License
 
 Mozilla Public License 2.0. Not affiliated with Siemens AG. SIMATIC, STEP 7, TIA Portal and WinCC are trademarks of

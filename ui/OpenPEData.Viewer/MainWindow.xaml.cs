@@ -189,11 +189,11 @@ public partial class MainWindow : Window
             App.BatchFail("no screen selected (--select <HMI>/Screens/<screen>)");
             return;
         }
-        var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.RenderInWindows(screen, TreeBuilder.Arr(screen["items"])));
-        ScreenRenderer.SavePng(bmp, file);
+        var bmp = ScreenPreview.Bitmap(screen, TreeBuilder.Arr(screen["items"]));
+        ScenePainter.SavePng(bmp, file);
         if (reference == null) return;
         var cmp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, Path.GetFileNameWithoutExtension(file) + "_cmp.png");
-        var share = ScreenRenderer.Compare(bmp, reference, cmp);
+        var share = ScenePainter.Compare(bmp, reference, cmp);
         File.WriteAllText(file + ".txt", string.Format(CultureInfo.InvariantCulture, "differing pixels: {0:P2}\n", share));
     }
 

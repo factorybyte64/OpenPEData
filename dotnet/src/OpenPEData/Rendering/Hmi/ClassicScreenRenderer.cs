@@ -1,10 +1,8 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
+using OpenPEData.Rendering.Layout.Shapes;
+
+using OpenPEData.Rendering.Layout;
 
 namespace OpenPEData.Rendering;
 
@@ -13,7 +11,7 @@ namespace OpenPEData.Rendering;
 /// the Openness defaults of its type (HmiClassicDefaults.json, from the WithDefaults export of sample C01), the
 /// stored properties, and for an item linked to a style item (parser styleItem) the values of that style item of the
 /// device (parser style.values, DeviceStyleInstance). Reference: runtime simulation screenshots of sample C01.</summary>
-public static class ClassicScreenRenderer
+internal static class ClassicScreenRenderer
 {
     private static readonly Lazy<JsonObject> Defaults = new(() =>
     {
@@ -113,14 +111,18 @@ public static class ClassicScreenRenderer
             var p = Props(it);
             ApplyDynamics(it, p);
             if (p["Visible"] is JsonValue vv && vv.TryGetValue<bool>(out var vis) && !vis) continue;
+            var collector = ScreenRenderer.Collector;
+            collector?.Open(it, p);
             if (JsonValues.Str(it["type"]) == "FaceplateInstance")
             {
-                AddItems(canvas, FaceplateItems(it, p));
+                try { AddItems(canvas, FaceplateItems(it, p)); }
+                finally { collector?.Close(null); }
                 continue;
             }
-            FrameworkElement? el;
+            FrameworkElement? el = null;
             try { el = Item(JsonValues.Str(it["type"]) ?? "", p); }
             catch (Exception e) { el = Placeholder(p, JsonValues.Str(it["name"]) + ": " + e.GetType().Name); }
+            finally { collector?.Close(el); }
             if (el == null) continue;
             if (FocusItem != null ? JsonValues.Str(it["name"]) == FocusItem
                 : _firstButton == null && JsonValues.Str(it["type"]) == "Button" && Bool(p["Enabled"], true)) _firstButton = p;
@@ -593,7 +595,7 @@ public static class ClassicScreenRenderer
         var o = Snap(lw);
         var l = (Num(p["Left"]) ?? 0) - o;
         var t = (Num(p["Top"]) ?? 0) - o;
-        return new System.Windows.Shapes.Line
+        return new Layout.Shapes.Line
         {
             X1 = x1 - l, Y1 = y1 - t, X2 = x2 - l, Y2 = y2 - t,
             Stroke = SB(p["Color"], Colors.Black),
@@ -798,12 +800,9 @@ public static class ClassicScreenRenderer
     private static FrameworkElement StretchedImage(ImageSource img, double w, double h, double inset)
     {
         var (dw, dh) = ((int)Math.Round(w), (int)Math.Round(h));
-        if (img is BitmapSource bs && dw > 0 && dh > 0 && (bs.PixelWidth != dw || bs.PixelHeight != dh))
+        if (img is BitmapSource bs && dw > 0 && dh > 0 && (bs.PixelWidth != dw || bs.PixelHeight != dh) && bs.Pixels() is { } sp)
         {
-            var src = bs.Format == PixelFormats.Bgra32 ? bs : new FormatConvertedBitmap(bs, PixelFormats.Bgra32, null, 0);
-            var (sw, sh) = (src.PixelWidth, src.PixelHeight);
-            var sp = new byte[sw * sh * 4];
-            src.CopyPixels(sp, sw * 4, 0);
+            var (sw, sh) = (bs.PixelWidth, bs.PixelHeight);
             var dp = new byte[dw * dh * 4];
             for (var y = 0; y < dh; y++)
             {
@@ -814,9 +813,7 @@ public static class ClassicScreenRenderer
                     Buffer.BlockCopy(sp, (sy * sw + sx) * 4, dp, (y * dw + x) * 4, 4);
                 }
             }
-            var scaled = BitmapSource.Create(dw, dh, 96, 96, PixelFormats.Bgra32, null, dp, dw * 4);
-            scaled.Freeze();
-            img = scaled;
+            img = BitmapSource.Create(dw, dh, dp);
         }
         var image = new Image { Source = img, Stretch = Stretch.Fill, Width = Math.Max(w, 0), Height = Math.Max(h, 0), Margin = new Thickness(inset),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
@@ -832,19 +829,14 @@ public static class ClassicScreenRenderer
     {
         if (ScreenRenderer.Graphic(name) is not { } img) return null;
         var gif = string.Equals(JsonValues.Str(ScreenRenderer.GraphicInfo(name)?["extension"]), ".gif", StringComparison.OrdinalIgnoreCase);
-        if (!gif && transparent == null || img is not BitmapSource bs) return img;
-        var src = new FormatConvertedBitmap(bs, gif ? PixelFormats.Bgr32 : PixelFormats.Bgra32, null, 0);
-        var (pw, ph) = (src.PixelWidth, src.PixelHeight);
-        var px = new byte[pw * ph * 4];
-        src.CopyPixels(px, pw * 4, 0);
+        if (!gif && transparent == null || img is not BitmapSource bs || bs.Pixels() is not { } source) return img;
+        var px = (byte[])source.Clone();
         for (var i = 0; i < px.Length; i += 4)
         {
             if (gif) px[i + 3] = 255;
             if (transparent is { } t && px[i] == t.B && px[i + 1] == t.G && px[i + 2] == t.R) px[i + 3] = 0;
         }
-        var res = BitmapSource.Create(pw, ph, 96, 96, PixelFormats.Bgra32, null, px, pw * 4);
-        res.Freeze();
-        return res;
+        return BitmapSource.Create(bs.PixelWidth, bs.PixelHeight, px);
     }
 
     /// <summary>Button by mode (runtime, sample C05): Text (TextOff), TextList (entry of TextList for the process
@@ -974,7 +966,7 @@ public static class ClassicScreenRenderer
         var halves = c.Children.OfType<Border>().ToList();
         if (halves.Count == 2)
         {
-            static double X(UIElement e) => double.IsNaN(Canvas.GetLeft(e)) ? 0 : Canvas.GetLeft(e);
+            static double X(FrameworkElement e) => double.IsNaN(Canvas.GetLeft(e)) ? 0 : Canvas.GetLeft(e);
             var (l, r) = X(halves[0]) <= X(halves[1]) ? (halves[0], halves[1]) : (halves[1], halves[0]);
             (l.Background, r.Background) = (r.Background, l.Background);
             var (lt, rt) = (l.Child, r.Child);
@@ -1051,12 +1043,7 @@ public static class ClassicScreenRenderer
                 var o = (y * 16 + x) * 4;
                 (px[o], px[o + 1], px[o + 2], px[o + 3]) = (c.B, c.G, c.R, 255);
             }
-        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null, px, 64);
-        bmp.Freeze();
-        var b = new ImageBrush(bmp) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 16, 16), ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
-        RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.NearestNeighbor);
-        b.Freeze();
-        return b;
+        return new TileBrush(BitmapSource.Create(16, 16, px));
     }
 
     // ---------- bar, slider, gauge, clock ----------
@@ -1328,7 +1315,7 @@ public static class ClassicScreenRenderer
                 var wr = innerR + 1;
                 fig.Segments.Add(new LineSegment(P(a1, wr), true));
                 fig.Segments.Add(new ArcSegment(P(a0 + 360, wr), new Size(wr, wr), 0, 360 - (a1 - a0) > 180, SweepDirection.Clockwise, true));
-                c.Children.Add(new System.Windows.Shapes.Path { Data = new PathGeometry([fig]), Fill = dialBrush });
+                c.Children.Add(new Layout.Shapes.Path { Data = new PathGeometry([fig]), Fill = dialBrush });
             }
         }
         var min = Num(p["MinimumValue"]) ?? 0;
@@ -1349,10 +1336,10 @@ public static class ClassicScreenRenderer
             fig.Segments.Add(new ArcSegment(P(e, ringOut), new Size(ringOut, ringOut), 0, e - s > 180, SweepDirection.Clockwise, true));
             fig.Segments.Add(new LineSegment(P(e, bandIn), true));
             fig.Segments.Add(new ArcSegment(P(s, bandIn), new Size(bandIn, bandIn), 0, e - s > 180, SweepDirection.Counterclockwise, true));
-            c.Children.Add(new System.Windows.Shapes.Path { Data = new PathGeometry([fig]), Fill = new SolidColorBrush(col) });
+            c.Children.Add(new Layout.Shapes.Path { Data = new PathGeometry([fig]), Fill = new SolidColorBrush(col) });
             var edge = new PathFigure { StartPoint = P(s, ringOut) };
             edge.Segments.Add(new ArcSegment(P(e, ringOut), new Size(ringOut, ringOut), 0, e - s > 180, SweepDirection.Clockwise, true));
-            c.Children.Add(new System.Windows.Shapes.Path { Data = new PathGeometry([edge]), Stroke = SB(p["ScaleTickColor"], Colors.Black), StrokeThickness = 1 });
+            c.Children.Add(new Layout.Shapes.Path { Data = new PathGeometry([edge]), Stroke = SB(p["ScaleTickColor"], Colors.Black), StrokeThickness = 1 });
         }
         var warn = Num(p["RangeUpper1Start"]) ?? max;
         var danger = Num(p["RangeUpper2Start"]) ?? max;
@@ -1369,7 +1356,7 @@ public static class ClassicScreenRenderer
             var a = A(v);
             var major = i % 2 == 0;
             var (q0, q1) = (P(a, tickIn), P(a, major ? tickOut : minorOut));
-            c.Children.Add(new System.Windows.Shapes.Line { X1 = q0.X, Y1 = q0.Y, X2 = q1.X, Y2 = q1.Y, Stroke = tickBrush, StrokeThickness = 1 });
+            c.Children.Add(new Layout.Shapes.Line { X1 = q0.X, Y1 = q0.Y, X2 = q1.X, Y2 = q1.Y, Stroke = tickBrush, StrokeThickness = 1 });
             if (!major) continue;
             var tb = TextBlockOf(p, Fmt(v), "ScaleLabelFont", "ScaleLabelColor");
             tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -1383,7 +1370,7 @@ public static class ClassicScreenRenderer
         {
             // the peak value pointer without a tag points at 0 (runtime C02 MinimumValue −100: straight up)
             var pk = P(A(Math.Clamp(0, Math.Min(min, max), Math.Max(min, max))), tickOut);
-            c.Children.Add(new System.Windows.Shapes.Line { X1 = cx, Y1 = cy, X2 = pk.X, Y2 = pk.Y, Stroke = SB(p["DangerRangeColor"], Colors.Red), StrokeThickness = 1 });
+            c.Children.Add(new Layout.Shapes.Line { X1 = cx, Y1 = cy, X2 = pk.X, Y2 = pk.Y, Stroke = SB(p["DangerRangeColor"], Colors.Red), StrokeThickness = 1 });
         }
         var pa = A(val);
         var nl = (Num(p["NeedleHeight"]) ?? 0.66) * r * 1.03;
@@ -1533,7 +1520,7 @@ public static class ClassicScreenRenderer
             var (s0, e0) = (A(from), A(to));
             var fig = new PathFigure { StartPoint = P(s0, rad) };
             fig.Segments.Add(new ArcSegment(P(e0, rad), new Size(rad, rad), 0, e0 - s0 > 180, SweepDirection.Clockwise, true));
-            c.Children.Add(new System.Windows.Shapes.Path { Data = new PathGeometry([fig]), Stroke = stroke, StrokeThickness = th });
+            c.Children.Add(new Layout.Shapes.Path { Data = new PathGeometry([fig]), Stroke = stroke, StrokeThickness = th });
         }
         var warn = Num(p["RangeUpper1Start"]) ?? max;
         var danger = Num(p["RangeUpper2Start"]) ?? max;
@@ -1551,7 +1538,7 @@ public static class ClassicScreenRenderer
             var v = min + (max - min) * i / Math.Max(n, 1);
             var a = A(v);
             var (q0, q1) = (P(a, sr - 1), P(a, sr + 3));
-            c.Children.Add(new System.Windows.Shapes.Line { X1 = q0.X, Y1 = q0.Y, X2 = q1.X, Y2 = q1.Y, Stroke = tick, StrokeThickness = 1 });
+            c.Children.Add(new Layout.Shapes.Line { X1 = q0.X, Y1 = q0.Y, X2 = q1.X, Y2 = q1.Y, Stroke = tick, StrokeThickness = 1 });
             var tb = TextBlockOf(p, Fmt(v), "ScaleLabelFont", "ScaleLabelColor");
             tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var lp = P(a, labelR);
@@ -1609,7 +1596,7 @@ public static class ClassicScreenRenderer
                 var five = i % 5 == 0;
                 var inner = td * (quarter ? 0.87 : five ? 0.92 : 0.955);
                 var (a, b) = (P(i * 6, inner), P(i * 6, td));
-                c.Children.Add(new System.Windows.Shapes.Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, Stroke = ticks, StrokeThickness = quarter ? 2 : five ? 1.5 : 1 });
+                c.Children.Add(new Layout.Shapes.Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, Stroke = ticks, StrokeThickness = quarter ? 2 : five ? 1.5 : 1 });
             }
         if (Enum(p["NumberStyle"], "NoNumber", "Arabic", "Roman") != "NoNumber" || p["NumberStyle"] is null)
         {
@@ -1649,7 +1636,7 @@ public static class ClassicScreenRenderer
         return c;
     }
 
-    private static T At<T>(T el, double x, double y) where T : UIElement
+    private static T At<T>(T el, double x, double y) where T : FrameworkElement
     {
         Canvas.SetLeft(el, x);
         Canvas.SetTop(el, y);
@@ -1989,9 +1976,9 @@ public static class ClassicScreenRenderer
                     _ => (Colors.Transparent, (byte)0),
                 };
                 var o = (y * iw + x) * 4;
-                px[o] = (byte)(c.B * a / 255); px[o + 1] = (byte)(c.G * a / 255); px[o + 2] = (byte)(c.R * a / 255); px[o + 3] = a;
+                px[o] = c.B; px[o + 1] = c.G; px[o + 2] = c.R; px[o + 3] = a;
             }
-        var bmp = BitmapSource.Create(iw, ih, 96, 96, PixelFormats.Pbgra32, null, px, iw * 4);
+        var bmp = BitmapSource.Create(iw, ih, px);
         var img = new Image { Source = bmp, Width = iw, Height = ih, Stretch = Stretch.None };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
         into.Children.Add(At(img, l + ic.X + Math.Round((w - bw0) / 2), t + ic.Y + Math.Round((h - bh0) / 2)));
@@ -2409,7 +2396,7 @@ public static class ClassicScreenRenderer
         {
             var f = new Border { Width = 95, Height = 28, Background = Brushes.White, BorderBrush = frame, BorderThickness = new Thickness(3) };
             if (text.Length > 0) f.Child = At(Plain(text, size, Colors.Black), 0, 0);
-            ((FrameworkElement?)f.Child)?.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 0, 0, 0));
+            if (f.Child != null) f.Child.Margin = new Thickness(4, 0, 0, 0);
             c.Children.Add(At(f, x, h - 33));
         }
         return c;

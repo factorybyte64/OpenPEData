@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using System.Windows;
 using System.Xml.Linq;
+
+using OpenPEData.Rendering.Layout;
 
 namespace OpenPEData.Rendering;
 
@@ -13,7 +14,7 @@ namespace OpenPEData.Rendering;
 /// calibrated against the runtime (164, 2026-10-31): offsets are measured from the dial line along the outward
 /// normal (arc: away from the centre); a tick runs from offset to offset + length; a label sits with its centre at
 /// the offset.</summary>
-public static partial class TemplateRenderer
+internal static partial class TemplateRenderer
 {
     private static readonly XNamespace Feature = "http://svg.siemens.com/hmi/feature/";
 

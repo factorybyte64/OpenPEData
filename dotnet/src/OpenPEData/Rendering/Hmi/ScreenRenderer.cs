@@ -1,17 +1,15 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+
+using OpenPEData.Rendering.Layout;
 
 namespace OpenPEData.Rendering;
 
 /// <summary>Draws a WinCC Unified screen with its screen items (Z1.5). <see cref="Render"/> gives the screen at 1:1 in
 /// screen pixels; the preview tab wraps it in a scalable frame, <see cref="SavePng"/> and <see cref="Compare"/> serve
 /// the comparison with runtime / editor screenshots (options --screen-png, --compare).</summary>
-public static partial class ScreenRenderer
+internal static partial class ScreenRenderer
 {
     /// <summary>Openness defaults per screen item type (HmiDefaults.json, generated from the Openness export of test
     /// project 165). Only for drawing: the parser output holds just what the file stores.</summary>
@@ -296,60 +294,29 @@ public static partial class ScreenRenderer
         return img;
     }
 
-    /// <summary>Image of a parser graphic object (extension, data = the file as base64).</summary>
+    /// <summary>Image of a parser graphic object (extension, data = the file as base64): bitmaps and metafiles as
+    /// files, svg as a drawing.</summary>
     internal static ImageSource? Image(JsonNode g)
     {
         var ext = (JsonValues.Str(g["extension"]) ?? "").ToLowerInvariant();
-        if (JsonValues.Str(g["data"]) is { } b64 && ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".tif" or ".tiff")
+        if (JsonValues.Str(g["data"]) is not { } b64) return null;
+        try
         {
-            try
-            {
-                var bi = new BitmapImage();
-                bi.BeginInit();
-                bi.CacheOption = BitmapCacheOption.OnLoad;
-                bi.StreamSource = new MemoryStream(Convert.FromBase64String(b64));
-                bi.EndInit();
-                bi.Freeze();
-                return bi;
-            }
-            catch (Exception) { return null; }
+            if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".tif" or ".tiff" or ".emf" or ".wmf")
+                return BitmapSource.Load(Convert.FromBase64String(b64));
+            if (ext == ".svg")
+                return SvgRenderer.Load(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(b64)).TrimStart('\uFEFF'));
         }
-        if (JsonValues.Str(g["data"]) is { } mf64 && ext is ".emf" or ".wmf")
-        {
-            try { return MetafileImage.Load(Convert.FromBase64String(mf64)); }
-            catch (Exception) { return null; }
-        }
-        if (JsonValues.Str(g["data"]) is { } svg64 && ext == ".svg")
-        {
-            try { return SvgRenderer.Load(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(svg64)).TrimStart('﻿')); }
-            catch (Exception) { return null; }
-        }
+        catch (Exception) { /* unreadable file: no image */ }
         return null;
     }
 
-    /// <summary>Preview tab of a graphic (project graphic, library image type or version): the image at its size,
-    /// scaled down to the available space; a note when it cannot be drawn (unknown format or unreadable file).</summary>
-    public static UIElement GraphicPreview(JsonNode g)
-    {
-        var img = Image(g);
-        if (img == null)
-            return new TextBlock
-            {
-                Text = $"Graphic {JsonValues.Str(g["extension"]) ?? "without file type"} cannot be drawn.",
-                Margin = new Thickness(12),
-            };
-        var image = new Image { Source = img, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
-        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        return new Border
-        {
-            BorderBrush = Brushes.Gray,
-            BorderThickness = new Thickness(1),
-            Child = image,
-            Margin = new Thickness(12),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-    }
+    /// <summary>A graphic (project graphic, library image type or version) as a drawing of its own size; null when it
+    /// cannot be drawn (unknown format or unreadable file).</summary>
+    internal static Scene.SceneDrawing? GraphicDrawing(JsonNode g) =>
+        Image(g) is { Width: > 0, Height: > 0 } img
+            ? new Image { Source = img, Width = img.Width, Height = img.Height, Stretch = Stretch.Fill }.ToDrawing()
+            : null;
 
     /// <summary>Indexes of the layers hidden in the TIA screen editor ("visible in ES" off): on a screen the parser layer
     /// objects with esVisible false, in faceplate content the names in esHiddenLayers (index = position in layers).</summary>
@@ -493,9 +460,21 @@ public static partial class ScreenRenderer
         return null;
     }
 
+    /// <summary>Collects the items of the screen being drawn while set (<see cref="HmiRenderer"/>).</summary>
+    [ThreadStatic] internal static Elements.ElementCollector? Collector;
+
     private static FrameworkElement? Item(JsonNode it)
     {
+        if (Collector is not { } collector) return ItemCore(it, Props(it));
         var p = Props(it);
+        collector.Open(it, p);
+        FrameworkElement? el = null;
+        try { return el = ItemCore(it, p); }
+        finally { collector.Close(el); }
+    }
+
+    private static FrameworkElement? ItemCore(JsonNode it, JsonObject p)
+    {
         var type = JsonValues.Str(it["type"]) ?? "";
         // Visible=false: the TIA screen editor draws the item as usual (164 Screen_R8 ScrWin_V, 2026-11-01), the runtime
         // not (RuntimeVisibility, used for the runtime comparison). A touch area or an alarm indicator without alarms
@@ -691,7 +670,7 @@ public static partial class ScreenRenderer
         {
             "Flat" => PenLineCap.Flat, "Square" => PenLineCap.Square, _ => PenLineCap.Round,
         };
-        var line = new System.Windows.Shapes.Line
+        var line = new Layout.Shapes.Line
         {
             X1 = Num(p["X1"]) ?? 0,
             Y1 = Num(p["Y1"]) ?? 0,
@@ -712,7 +691,7 @@ public static partial class ScreenRenderer
     /// <summary>Line end (HmiLineEndType) at <paramref name="at"/>, the line coming from <paramref name="from"/>.
     /// Arrow as in the TIA screen editor: filled, tip on the end point, 2 × LineWidth long, 3 × LineWidth wide (real
     /// project, LineWidth 4, 2026-11-01); the other kinds in the same size, not yet compared.</summary>
-    private static System.Windows.Shapes.Shape? LineEnd(string? kind, Point at, Point from, System.Windows.Shapes.Line line)
+    private static Layout.Shapes.Shape? LineEnd(string? kind, Point at, Point from, Layout.Shapes.Line line)
     {
         if (kind is null or "Line") return null;
         var d = at - from;
@@ -723,13 +702,13 @@ public static partial class ScreenRenderer
         bool filled = kind is "Arrow" or "ReversedArrow" or "Circle";
         if (kind is "Circle" or "EmptyCircle")
         {
-            var el = new System.Windows.Shapes.Ellipse { Width = 2 * half, Height = 2 * half, Stroke = line.Stroke, StrokeThickness = filled ? 0 : 1, Fill = filled ? line.Stroke : Brushes.White };
+            var el = new Layout.Shapes.Ellipse { Width = 2 * half, Height = 2 * half, Stroke = line.Stroke, StrokeThickness = filled ? 0 : 1, Fill = filled ? line.Stroke : Brushes.White };
             Canvas.SetLeft(el, at.X - half);
             Canvas.SetTop(el, at.Y - half);
             return el;
         }
         var (tip, baseC) = kind == "ReversedArrow" ? (at - d * len, at) : (at, at - d * len);
-        return new System.Windows.Shapes.Polygon
+        return new Layout.Shapes.Polygon
         {
             Points = [tip, baseC + n * half, baseC - n * half],
             Fill = filled ? line.Stroke : Brushes.White,
@@ -790,7 +769,7 @@ public static partial class ScreenRenderer
                 new(Darker(0.1), 0), new(Darker(1.0 / 3), 0.5), new(Darker(0.4), 0.5), new(Darker(0.4), 1),
             }, 90),
         };
-        button.Children.Add(new System.Windows.Shapes.Path
+        button.Children.Add(new Layout.Shapes.Path
         {
             Data = Geometry.Parse("M 0,0 L 8,0 L 4,4 Z"),
             Fill = Brush(JsonValues.Str(p["ForeColor"])) ?? Brushes.Black,
@@ -815,7 +794,7 @@ public static partial class ScreenRenderer
             BorderThickness = new Thickness(bw),
         };
         var d = Math.Max(0, h - 4 * bw - 4);
-        var knob = new System.Windows.Shapes.Ellipse
+        var knob = new Layout.Shapes.Ellipse
         {
             Width = d,
             Height = d,
@@ -852,7 +831,7 @@ public static partial class ScreenRenderer
             var y = pt + i * rowH;
             if (radio == null && i % 2 == 1 && Brush(JsonValues.Str(p["AlternateBackColor"])) is { } alt)
             {
-                var band = new System.Windows.Shapes.Rectangle { Width = Math.Max(0, w - 2 * bw), Height = rowH, Fill = alt };
+                var band = new Layout.Shapes.Rectangle { Width = Math.Max(0, w - 2 * bw), Height = rowH, Fill = alt };
                 Canvas.SetTop(band, y);
                 rows.Children.Add(band);
             }
@@ -861,7 +840,7 @@ public static partial class ScreenRenderer
             {
                 // Flat styles (runtime 166/167): plain selector, BackColor without gradient, square corners, frame 2 px
                 var size = radio.Value ? 22.0 : flat ? 24.0 : 28.0;
-                var sel = new System.Windows.Shapes.Path
+                var sel = new Layout.Shapes.Path
                 {
                     Data = radio.Value
                         ? new EllipseGeometry(new Point(pl + rowH / 2, y + rowH / 2), size / 2, size / 2)
@@ -925,7 +904,7 @@ public static partial class ScreenRenderer
         var c = new Canvas { Width = iw, Height = ih, ClipToBounds = true };
         void Band(double y, double bh, Brush? fill)
         {
-            var r = new System.Windows.Shapes.Rectangle { Width = iw, Height = Math.Max(0, bh), Fill = fill };
+            var r = new Layout.Shapes.Rectangle { Width = iw, Height = Math.Max(0, bh), Fill = fill };
             Canvas.SetTop(r, y);
             c.Children.Add(r);
         }
@@ -935,13 +914,13 @@ public static partial class ScreenRenderer
             var sym = Brush(JsonValues.Str((p["Caption"] as JsonObject)?["ForeColor"])) ?? Brushes.Black;
             if (flags.Contains("CanMaximize"))
             {
-                var max = new System.Windows.Shapes.Rectangle { Width = 11, Height = 8, Stroke = sym, StrokeThickness = 1 };
+                var max = new Layout.Shapes.Rectangle { Width = 11, Height = 8, Stroke = sym, StrokeThickness = 1 };
                 Canvas.SetLeft(max, iw - 54.5);
                 Canvas.SetTop(max, 11.5);
                 c.Children.Add(max);
             }
             if (flags.Contains("CanClose"))
-                c.Children.Add(new System.Windows.Shapes.Path
+                c.Children.Add(new Layout.Shapes.Path
                 {
                     Data = Geometry.Parse($"M {Fmt(iw - 30)},10 L {Fmt(iw - 20)},20 M {Fmt(iw - 20)},10 L {Fmt(iw - 30)},20"),
                     Stroke = sym,
@@ -994,7 +973,7 @@ public static partial class ScreenRenderer
         // PLC code viewer: divider between overview and detail at OverviewDetailRatio (10 px, 7C7D85 measured)
         if (type == "HmiProcessDiagnosisPlcCodeViewerControl")
         {
-            var div = new System.Windows.Shapes.Rectangle
+            var div = new Layout.Shapes.Rectangle
             {
                 Width = 10, Height = Math.Max(0, bottom - caption),
                 Fill = new SolidColorBrush(Color.FromRgb(0x7C, 0x7D, 0x85)),
@@ -1031,8 +1010,8 @@ public static partial class ScreenRenderer
             {
                 // small controls (F01): tool and status bar can leave no room for the table
                 var head = new Canvas { Width = 54, Height = Math.Max(0, bottom - 2 - caption), ClipToBounds = true };
-                head.Children.Add(new System.Windows.Shapes.Rectangle { Width = 52, Height = head.Height, Fill = Brush(JsonValues.Str(hs?["HeaderBackColor"])) });
-                var sep = new System.Windows.Shapes.Rectangle { Width = 2, Height = head.Height, Fill = line };
+                head.Children.Add(new Layout.Shapes.Rectangle { Width = 52, Height = head.Height, Fill = Brush(JsonValues.Str(hs?["HeaderBackColor"])) });
+                var sep = new Layout.Shapes.Rectangle { Width = 2, Height = head.Height, Fill = line };
                 Canvas.SetLeft(sep, 52);
                 head.Children.Add(sep);
                 var n = 1;
@@ -1104,7 +1083,7 @@ public static partial class ScreenRenderer
                 c.Children.Add(cell);
             }
         }
-        var line = new System.Windows.Shapes.Rectangle { Width = 2, Height = Math.Max(0, c.Height - top), Fill = Brush(JsonValues.Str(p["LineColor"])) };
+        var line = new Layout.Shapes.Rectangle { Width = 2, Height = Math.Max(0, c.Height - top), Fill = Brush(JsonValues.Str(p["LineColor"])) };
         Canvas.SetLeft(line, iw - 63);
         Canvas.SetTop(line, top);
         c.Children.Add(line);
@@ -1176,7 +1155,7 @@ public static partial class ScreenRenderer
     {
         var gname = JsonValues.Str(p["Graphic"]);
         var img = Graphic(gname);
-        UIElement? child = img != null
+        FrameworkElement? child = img != null
             ? new Image
             {
                 Source = img,
@@ -1217,7 +1196,7 @@ public static partial class ScreenRenderer
         Height = h,
         Children =
         {
-            new System.Windows.Shapes.Path
+            new Layout.Shapes.Path
             {
                 Data = g,
                 Fill = Brush(JsonValues.Str(p["BackColor"])),
@@ -1248,7 +1227,7 @@ public static partial class ScreenRenderer
             fig.Segments.Add(new ArcSegment(At(start + range), new Size(rx, ry), 0, Math.Abs(range) > 180,
                 range >= 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, true));
         var cap = JsonValues.Str(p["CapType"]) switch { "Flat" => PenLineCap.Flat, "Square" => PenLineCap.Square, _ => PenLineCap.Round };
-        return new System.Windows.Shapes.Path
+        return new Layout.Shapes.Path
         {
             Width = w,
             Height = h,
@@ -1267,15 +1246,15 @@ public static partial class ScreenRenderer
     {
         var pts = new PointCollection(JsonValues.Arr(p["Points"]).Select(q => new Point(Num(q["X"]) ?? 0, Num(q["Y"]) ?? 0)));
         var join = JsonValues.Str(p["JoinType"]) switch { "Miter" => PenLineJoin.Miter, "Bevel" => PenLineJoin.Bevel, _ => PenLineJoin.Round };
-        System.Windows.Shapes.Shape s = closed
-            ? new System.Windows.Shapes.Polygon
+        Layout.Shapes.Shape s = closed
+            ? new Layout.Shapes.Polygon
             {
                 Points = pts,
                 Fill = Brush(JsonValues.Str(p["BackColor"])),
                 Stroke = Brush(JsonValues.Str(p["BorderColor"])),
                 StrokeThickness = Num(p["BorderWidth"]) ?? 0,
             }
-            : new System.Windows.Shapes.Polyline
+            : new Layout.Shapes.Polyline
             {
                 Points = pts,
                 Stroke = Brush(JsonValues.Str(p["LineColor"])),
@@ -1367,78 +1346,6 @@ public static partial class ScreenRenderer
     {
         "Dash" => [4, 2], "Dot" => [1, 2], "DashDot" => [4, 2, 1, 2], "DashDotDot" => [4, 2, 1, 2, 1, 2], _ => null,
     };
-
-    // ---------- PNG export and comparison ----------
-
-    /// <summary>Renders the element at 96 dpi (1 screen pixel = 1 image pixel) to a bitmap.</summary>
-    public static BitmapSource ToBitmap(FrameworkElement el)
-    {
-        el.Measure(new Size(el.Width, el.Height));
-        el.Arrange(new Rect(0, 0, el.Width, el.Height));
-        el.UpdateLayout();
-        var bmp = new RenderTargetBitmap((int)Math.Ceiling(el.Width), (int)Math.Ceiling(el.Height), 96, 96, PixelFormats.Pbgra32);
-        bmp.Render(el);
-        bmp.Freeze();
-        return bmp;
-    }
-
-    public static void SavePng(BitmapSource bmp, string file)
-    {
-        var enc = new PngBitmapEncoder();
-        enc.Frames.Add(BitmapFrame.Create(bmp));
-        if (Path.GetDirectoryName(Path.GetFullPath(file)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-        using var fs = File.Create(file);
-        enc.Save(fs);
-    }
-
-    /// <summary>Compares the viewer image with a reference (cropped at its top left corner to the viewer size).
-    /// Writes <paramref name="outFile"/> as "reference | viewer | difference" (differing pixels red) and returns the
-    /// share of pixels whose largest channel difference exceeds <paramref name="tolerance"/>.</summary>
-    public static double Compare(BitmapSource viewer, string referenceFile, string outFile, int tolerance = 24)
-    {
-        var refImg = new FormatConvertedBitmap(new BitmapImage(new Uri(Path.GetFullPath(referenceFile))), PixelFormats.Bgra32, null, 0);
-        var vImg = new FormatConvertedBitmap(viewer, PixelFormats.Bgra32, null, 0);
-        int w = vImg.PixelWidth, h = vImg.PixelHeight;
-        var a = Pixels(refImg, w, h);
-        var b = Pixels(vImg, w, h);
-        var d = new byte[w * h * 4];
-        long diff = 0;
-        for (var i = 0; i < w * h; i++)
-        {
-            var o = i * 4;
-            var m = Math.Max(Math.Abs(a[o] - b[o]), Math.Max(Math.Abs(a[o + 1] - b[o + 1]), Math.Abs(a[o + 2] - b[o + 2])));
-            var bad = m > tolerance;
-            if (bad) diff++;
-            // difference image: matching pixels as a faint grey copy, differing ones red
-            var g = (byte)(200 + (a[o] + a[o + 1] + a[o + 2]) / 3 * 55 / 255);
-            d[o] = bad ? (byte)0 : g;
-            d[o + 1] = bad ? (byte)0 : g;
-            d[o + 2] = bad ? (byte)255 : g;
-            d[o + 3] = 255;
-        }
-        const int gap = 8;
-        var all = new WriteableBitmap(w * 3 + gap * 2, h, 96, 96, PixelFormats.Bgra32, null);
-        all.WritePixels(new Int32Rect(0, 0, w, h), a, w * 4, 0);
-        all.WritePixels(new Int32Rect(w + gap, 0, w, h), b, w * 4, 0);
-        all.WritePixels(new Int32Rect(2 * (w + gap), 0, w, h), d, w * 4, 0);
-        SavePng(all, outFile);
-        return (double)diff / (w * h);
-    }
-
-    /// <summary>BGRA pixels of the top left w×h area; outside the source (smaller reference) white.</summary>
-    private static byte[] Pixels(BitmapSource src, int w, int h)
-    {
-        var res = new byte[w * h * 4];
-        Array.Fill(res, (byte)255);
-        int cw = Math.Min(w, src.PixelWidth), ch = Math.Min(h, src.PixelHeight);
-        var row = new byte[cw * 4];
-        for (var y = 0; y < ch; y++)
-        {
-            src.CopyPixels(new Int32Rect(0, y, cw, 1), row, cw * 4, 0);
-            Buffer.BlockCopy(row, 0, res, y * w * 4, cw * 4);
-        }
-        return res;
-    }
 
     // ---------- helpers ----------
 
