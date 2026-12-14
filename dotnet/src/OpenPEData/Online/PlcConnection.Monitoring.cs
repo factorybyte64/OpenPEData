@@ -43,6 +43,22 @@ public sealed record BlockMonitorSample(int Number, DateTime Timestamp, string T
 
 public sealed partial class PlcConnection
 {
+    // A cancelled monitoring gives up its wait, deletes its job and then ends the session, so nothing is left in the
+    // CPU. A CPU that does not answer any more is given this long for it; then the connection is dropped.
+    private static readonly TimeSpan EndGrace = TimeSpan.FromSeconds(5);
+
+    private static async Task<T> EndInTime<T>(Task<T> step, CancellationToken cancelled)
+    {
+        if (!step.IsCompleted)
+        {
+            var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = cancelled.Register(() => asked.TrySetResult());
+            if (await Task.WhenAny(step, asked.Task).ConfigureAwait(false) != step)
+                return await step.WaitAsync(EndGrace).ConfigureAwait(false);
+        }
+        return await step.ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Program status of a code block, as "Monitoring on" in the block editor: one sample per execution until
     /// <paramref name="cancellationToken"/> is canceled. Only reads; uses a connection of its own on port 102.
@@ -76,11 +92,12 @@ public sealed partial class PlcConnection
             while (!cancellationToken.IsCancellationRequested)
             {
                 (int Number, List<ElementValue> Values)? sample;
-                try { sample = await exactRun.NextAsync().WaitAsync(cancellationToken).ConfigureAwait(false); }
-                catch (OperationCanceledException) { break; }
+                try { sample = await EndInTime(exactRun.NextAsync(cancellationToken), cancellationToken).ConfigureAwait(false); }
+                catch (TimeoutException) { break; }
                 catch (Exception e) { throw Wrap(e, Host, "monitor the block"); }
                 if (sample is null)
                 {
+                    if (cancellationToken.IsCancellationRequested) break;
                     if (exactRun.LeftRun) throw new PlcConnectionException("The CPU left RUN: monitoring stopped.", Host);
                     break;
                 }
@@ -105,11 +122,12 @@ public sealed partial class PlcConnection
         while (!cancellationToken.IsCancellationRequested)
         {
             (int Number, List<GraphStepStatus> Steps, List<GraphTransitionStatus> Transitions)? snapshot;
-            try { snapshot = await run.NextAsync().WaitAsync(cancellationToken).ConfigureAwait(false); }
-            catch (OperationCanceledException) { break; }
+            try { snapshot = await EndInTime(run.NextAsync(cancellationToken), cancellationToken).ConfigureAwait(false); }
+            catch (TimeoutException) { break; }
             catch (Exception e) { throw Wrap(e, Host, "monitor the block"); }
             if (snapshot is null)
             {
+                if (cancellationToken.IsCancellationRequested) break;
                 if (run.LeftRun) throw new PlcConnectionException("The CPU left RUN: monitoring stopped.", Host);
                 break;
             }

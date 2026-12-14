@@ -16,6 +16,8 @@ public partial class MainWindow
     private CancellationTokenSource? _onlineCts;
     /// <summary>The running program status; one at a time.</summary>
     private CancellationTokenSource? _monitorCts;
+    /// <summary>The running monitoring; it removes its measuring points and ends its session when it is cancelled.</summary>
+    private Task? _monitorPump;
 
     internal static bool IsOnline(NodeKind kind) => kind is NodeKind.Online or NodeKind.OnlineStatus or NodeKind.OnlineBlocks
         or NodeKind.OnlineBlock or NodeKind.OnlineTags or NodeKind.OnlineDiagnostics;
@@ -184,6 +186,8 @@ public partial class MainWindow
     protected override void OnClosed(EventArgs e)
     {
         _monitorCts?.Cancel();
+        // a monitoring in progress removes its measuring points and ends its session before the process ends
+        try { _monitorPump?.Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
         _onlineCts?.Cancel();
         _plc?.Dispose();
         _plc = null;
@@ -478,6 +482,7 @@ public partial class MainWindow
                         Interlocked.Increment(ref samples);
                     }
                 });
+                _monitorPump = pump;
                 var pause = TimeSpan.FromMilliseconds(250);
                 int counted = 0;
                 bool idle = false;

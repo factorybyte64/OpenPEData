@@ -161,8 +161,9 @@ internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared pr
     /// <summary>True when the real CPU left RUN: the run stopped.</summary>
     public bool LeftRun { get; private set; }
 
-    /// <summary>The value of every editor element in the next sample; null on timeout or when the CPU left RUN.</summary>
-    public async Task<(int Number, List<ElementValue> Values)?> NextAsync()
+    /// <summary>The value of every editor element in the next sample; null on timeout, when the CPU left RUN or when
+    /// <paramref name="abort"/> fires. On abort only the wait is given up: the job is deleted before this returns.</summary>
+    public async Task<(int Number, List<ElementValue> Values)?> NextAsync(CancellationToken abort = default)
     {
         if (TimedOut || LeftRun) return null;
         // The CPU runs one job of a block at a time, so the jobs take turns. Every job that has recorded gives a sample
@@ -172,9 +173,10 @@ internal sealed class DebugInfoRun(S7CommPlusClient client, DebugInfoPrepared pr
         do
         {
             var layout = prepared.Jobs[_turn];
-            var (session, smp) = await WatchSession.StartAndReadAsync(client, prepared.WatchRef, layout, timeout,
+            var (session, smp) = await WatchSession.StartAndReadAsync(client, prepared.WatchRef, layout, timeout, abort: abort,
                 restartAfter: GraphRun.RestartAfter, singleResult: true).ConfigureAwait(false);
             await using var _s = session;
+            if (abort.IsCancellationRequested) return null;
             if (smp is null && !keepWaiting) { TimedOut = true; return null; }
             if (prepared.RealCpu && !DebugInfoPipeline.IsRun(await client.ReadCpuStatusAsync().ConfigureAwait(false)))
             {
