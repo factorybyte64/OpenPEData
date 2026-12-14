@@ -43,6 +43,22 @@ public sealed record BlockMonitorSample(int Number, DateTime Timestamp, string T
 
 public sealed partial class PlcConnection
 {
+    // A cancelled monitoring gives up its wait, deletes its job and then ends the session, so nothing is left in the
+    // CPU. A CPU that does not answer any more is given this long for it; then the connection is dropped.
+    private static readonly TimeSpan EndGrace = TimeSpan.FromSeconds(5);
+
+    private static async Task<T> EndInTime<T>(Task<T> step, CancellationToken cancelled)
+    {
+        if (!step.IsCompleted)
+        {
+            var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = cancelled.Register(() => asked.TrySetResult());
+            if (await Task.WhenAny(step, asked.Task).ConfigureAwait(false) != step)
+                return await step.WaitAsync(EndGrace).ConfigureAwait(false);
+        }
+        return await step.ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Program status of a code block, as "Monitoring on" in the block editor: one sample per execution until
     /// <paramref name="cancellationToken"/> is canceled. Only reads; uses a connection of its own on port 102.
@@ -54,7 +70,6 @@ public sealed partial class PlcConnection
     /// after every sample and monitoring ends when the CPU leaves RUN. It is refused for a block without debug
     /// information, for CPU types it was not verified with and for firmware older than V2.5; a fail-safe CPU is refused
     /// unless it is a simulation.
-    /// Needs <see cref="OnlineOptions.DictionaryPath"/>.
     /// </remarks>
     /// <param name="type">"OB", "FB" or "FC".</param>
     /// <param name="number">Block number.</param>
@@ -67,7 +82,7 @@ public sealed partial class PlcConnection
         ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= new BlockMonitorOptions();
         if (_dictionaries.DictionaryCount == 0)
-            throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to monitor blocks.", Host);
+            throw new PlcConnectionException(NoDictionaries, Host);
         var (client, exact, prepared) = await PrepareMonitorAsync(type, number, options, cancellationToken).ConfigureAwait(false);
         if (exact is not null)
         {
@@ -77,11 +92,12 @@ public sealed partial class PlcConnection
             while (!cancellationToken.IsCancellationRequested)
             {
                 (int Number, List<ElementValue> Values)? sample;
-                try { sample = await exactRun.NextAsync().WaitAsync(cancellationToken).ConfigureAwait(false); }
-                catch (OperationCanceledException) { break; }
+                try { sample = await EndInTime(exactRun.NextAsync(cancellationToken), cancellationToken).ConfigureAwait(false); }
+                catch (TimeoutException) { break; }
                 catch (Exception e) { throw Wrap(e, Host, "monitor the block"); }
                 if (sample is null)
                 {
+                    if (cancellationToken.IsCancellationRequested) break;
                     if (exactRun.LeftRun) throw new PlcConnectionException("The CPU left RUN: monitoring stopped.", Host);
                     break;
                 }
@@ -106,11 +122,12 @@ public sealed partial class PlcConnection
         while (!cancellationToken.IsCancellationRequested)
         {
             (int Number, List<GraphStepStatus> Steps, List<GraphTransitionStatus> Transitions)? snapshot;
-            try { snapshot = await run.NextAsync().WaitAsync(cancellationToken).ConfigureAwait(false); }
-            catch (OperationCanceledException) { break; }
+            try { snapshot = await EndInTime(run.NextAsync(cancellationToken), cancellationToken).ConfigureAwait(false); }
+            catch (TimeoutException) { break; }
             catch (Exception e) { throw Wrap(e, Host, "monitor the block"); }
             if (snapshot is null)
             {
+                if (cancellationToken.IsCancellationRequested) break;
                 if (run.LeftRun) throw new PlcConnectionException("The CPU left RUN: monitoring stopped.", Host);
                 break;
             }
@@ -164,13 +181,13 @@ public sealed partial class PlcConnection
         }, cancellationToken);
 
     /// <summary>Assesses whether the program status of a code block can be shown. Reads the block; sets no measuring
-    /// point. Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>
+    /// point.</summary>
     /// <param name="type">"OB", "FB" or "FC".</param>
     /// <param name="number">Block number.</param>
     public Task<BlockMonitorAssessment> AssessBlockMonitoringAsync(string type, int number, CancellationToken cancellationToken = default)
     {
         if (_dictionaries.DictionaryCount == 0)
-            throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to assess blocks.", Host);
+            throw new PlcConnectionException(NoDictionaries, Host);
         return RunAsync("assess the block", async ct =>
         {
             var blocks = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
@@ -183,8 +200,7 @@ public sealed partial class PlcConnection
     }
 
     /// <summary>Lists the ways a function or function block is called in the program of the CPU, for
-    /// <see cref="BlockMonitorOptions.Instance"/>. Reads the calling blocks; the first call can take a while.
-    /// Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>
+    /// <see cref="BlockMonitorOptions.Instance"/>. Reads the calling blocks; the first call can take a while.</summary>
     /// <param name="type">"FB" or "FC".</param>
     /// <param name="number">Block number.</param>
     public async Task<IReadOnlyList<OnlineCallEnvironment>> ReadCallEnvironmentsAsync(string type, int number,
@@ -192,7 +208,7 @@ public sealed partial class PlcConnection
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_dictionaries.DictionaryCount == 0)
-            throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to read call environments.", Host);
+            throw new PlcConnectionException(NoDictionaries, Host);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -208,8 +224,7 @@ public sealed partial class PlcConnection
         finally { _gate.Release(); }
     }
 
-    /// <summary>Reads the networks of a code block and the operands they use, for a graphic view of LAD and FBD.
-    /// Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>
+    /// <summary>Reads the networks of a code block and the operands they use, for a graphic view of LAD and FBD.</summary>
     /// <param name="type">"OB", "FB" or "FC".</param>
     /// <param name="number">Block number.</param>
     public Task<OnlineBlockNetworks> ReadBlockNetworksAsync(string type, int number, CancellationToken cancellationToken = default) =>
@@ -218,7 +233,7 @@ public sealed partial class PlcConnection
             var blocks = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
             var block = Find(blocks, type, number);
             if (_dictionaries.DictionaryCount == 0)
-                throw new PlcConnectionException("No dictionaries: set OnlineOptions.DictionaryPath to read networks.", Host);
+                throw new PlcConnectionException(NoDictionaries, Host);
             if (block.Type is not ("OB" or "FB" or "FC"))
                 throw new PlcConnectionException($"{block.Type}{block.Number} is not a code block.", Host);
             var source = await BlockSource.LoadAsync(_client, block, _dictionaries, ct).ConfigureAwait(false);

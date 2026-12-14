@@ -216,16 +216,18 @@ internal sealed class GraphRun(S7CommPlusClient client, PreparedGraph prepared, 
     /// <summary>True when a real CPU was found outside RUN: the run is over.</summary>
     public bool LeftRun { get; private set; }
 
-    /// <summary>The next evaluated sample, or null when the run is over (<see cref="TimedOut"/>, <see cref="LeftRun"/>).</summary>
-    public async Task<(int Number, List<GraphStepStatus> Steps, List<GraphTransitionStatus> Transitions)?> NextAsync()
+    /// <summary>The next evaluated sample, or null when the run is over (<see cref="TimedOut"/>, <see cref="LeftRun"/>)
+    /// or <paramref name="abort"/> fires. On abort only the wait is given up; <see cref="DisposeAsync"/> deletes the job.</summary>
+    public async Task<(int Number, List<GraphStepStatus> Steps, List<GraphTransitionStatus> Transitions)?> NextAsync(CancellationToken abort = default)
     {
         if (TimedOut || LeftRun) return null;
         WatchSample? s;
         if (_session is null)
-            (_session, s) = await WatchSession.StartAndReadAsync(client, prepared.WatchRef, prepared.Job, timeout).ConfigureAwait(false);
-        else s = await _session.ReadSampleAsync(timeout).ConfigureAwait(false);
+            (_session, s) = await WatchSession.StartAndReadAsync(client, prepared.WatchRef, prepared.Job, timeout, abort: abort).ConfigureAwait(false);
+        else s = await _session.ReadSampleAsync(timeout, abort).ConfigureAwait(false);
         while (true)
         {
+            if (abort.IsCancellationRequested) return null;
             if (s is null && !keepWaiting) { TimedOut = true; return null; }
             if (prepared.RealCpu && !DebugInfoPipeline.IsRun(await client.ReadCpuStatusAsync().ConfigureAwait(false)))
             {
@@ -233,7 +235,7 @@ internal sealed class GraphRun(S7CommPlusClient client, PreparedGraph prepared, 
                 return null;
             }
             if (s is not null) break;
-            s = await _session.ReadSampleAsync(timeout).ConfigureAwait(false);   // not executed at the moment: the wait goes on
+            s = await _session.ReadSampleAsync(timeout, abort).ConfigureAwait(false);   // not executed at the moment: the wait goes on
         }
         var (steps, trans) = prepared.Graph.Evaluate(s);
         return (++_count, steps, trans);

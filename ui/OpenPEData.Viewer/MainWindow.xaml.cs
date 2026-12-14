@@ -88,7 +88,6 @@ public partial class MainWindow : Window
             var settingsPng = Opt("--settings-snapshot");  // file.png or file.png:Page (documentation of the settings dialog)
             var connect = Opt("--connect");            // address of a CPU to connect to at start (no password)
             var blockFiles = Opt("--blocks");          // folder with block files to open at start
-            _dictionaryOverride = Opt("--dict");     // dictionary folder for this run instead of the one in the settings
             ScreenRenderer.Language = Opt("--lang");
             ScreenRenderer.RuntimeVisibility = args.Remove("--runtime-visibility") || ViewerSettings.Current.RuntimeVisibility;
             ScreenRenderer.InScreenWindows = ViewerSettings.Current.ScreensInWindows;

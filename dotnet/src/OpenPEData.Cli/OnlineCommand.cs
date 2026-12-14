@@ -13,7 +13,7 @@ static class OnlineCommand
         Usage: OpenPEData online <host> <command> [arguments] [switches]
           status                    operating state, identification, cycle times
           blocks                    blocks in the CPU (--all: also system objects)
-          block <type> <number>     source text of one block, e.g. block FB 1 (needs --dict; --out=<folder> writes
+          block <type> <number>     source text of one block, e.g. block FB 1 (--out=<folder> writes
                                     every attribute of the block as a file, the XML parts and the source text)
           dbvalues <number>         current values of a data block (--csv=<file> also writes them as CSV)
           upload [<folder>]         the whole program as files: external sources, SIMATIC SD documents, readable
@@ -35,13 +35,13 @@ static class OnlineCommand
           watch <variable>...       value changes until Ctrl+C (--cycle=<ms>, --count=<n> ends after n changes)
           write <variable>=<value>... writes values; refused without --allow-write (exit code 2)
           setstate run|stop         changes the operating state; refused without --allow-state-change (exit code 2)
-          monitor <type> <number>   program status of a code block until Ctrl+C (needs --dict; --count=<n> ends after
+          monitor <type> <number>   program status of a code block until Ctrl+C (--count=<n> ends after
                                     n samples, --instance=<DB18 | instance path>, --path=<call path> as listed by
                                     callers, --nw=<from>[-<to>] shows these networks only); S7-1500 with firmware
                                     V2.5 or later; refused (exit code 2) for a block without debug information
-          callers <type> <number>   call environments of a function or function block (needs --dict)
+          callers <type> <number>   call environments of a function or function block
           assess [<type> <number>]  whether the program status of the code blocks can be shown, and the rules for
-                                    this CPU; sets no measuring point (needs --dict)
+                                    this CPU; sets no measuring point
 
         Connection tests and raw access (reading only):
           cotp | tls | session      connection without session, with TLS, with a session
@@ -214,7 +214,7 @@ static class OnlineCommand
             if (tool && OwnConnection.Contains(command))
             {
                 // these tools open the sessions they need themselves
-                OnlineTools.DictionaryFolder = options.DictionaryPath ?? "";
+                OnlineTools.DictionaryFolder = options.DictionaryPath ?? Online.Protocol.BlobDecompressor.DefaultFolder;
                 OnlineTools.Dictionaries = Online.Protocol.BlobDecompressor.LoadFrom(OnlineTools.DictionaryFolder);
                 var own = argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !ConnectionSwitches.Any(s => a.StartsWith("--" + s + "=", StringComparison.Ordinal)))
                     .SelectMany(a => a.IndexOf('=') is > 0 and var eq ? new[] { a[..eq] == "--count" ? "--samples" : a[..eq], a[(eq + 1)..] } : [a]).ToList();

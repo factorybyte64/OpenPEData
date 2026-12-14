@@ -34,8 +34,9 @@ IReadOnlyList<OnlineVariable> tags = await plc.ReadTagsAsync();
 ```
 
 A connection only reads. Writing values needs `OnlineOptions.AllowWrite`, changing the operating state
-`OnlineOptions.AllowStateChange`. Block sources and program status need dictionary files that are not part of the
-package (`OnlineOptions.DictionaryPath`).
+`OnlineOptions.AllowStateChange`. Block sources and program status use the
+dictionary files in the folder `dictionaries` that the package copies next to the application (third-party files under
+LGPL-3.0, see `THIRD-PARTY-NOTICES.md`).
 
 ## License
 

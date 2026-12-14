@@ -10,8 +10,8 @@ namespace OpenPEData.Online.Protocol;
 /// compiler settings, body description …). TIA compresses them with a <b>preset dictionary</b>
 /// (zlib FDICT); the dictionary is identified by the Adler-32 DICTID in the zlib header. Blobs carry a
 /// 4-byte version prefix (e.g. 0x98000002) before the zlib stream.
-/// The dictionaries are not part of this library; they are loaded from a directory of
-/// <c>&lt;dictid-hex&gt;.bin</c> files.
+/// The dictionaries are separate files <c>&lt;dictid-hex&gt;.bin</c> in the folder <c>dictionaries</c> next to the
+/// assembly (<see cref="DefaultFolder"/>).
 /// </summary>
 internal sealed class BlobDecompressor
 {
@@ -44,6 +44,9 @@ internal sealed class BlobDecompressor
     /// (XML <c>&lt;DebugInfo&gt;</c>, the same document TIA stores in the project).
     /// </summary>
     public static string KindOf(uint dictId, uint attributeId) => attributeId == 2589 ? "DebugInfo" : KindOf(dictId);
+
+    /// <summary>The folder <c>dictionaries</c> next to the application.</summary>
+    public static string DefaultFolder => Path.Combine(AppContext.BaseDirectory, "dictionaries");
 
     public static BlobDecompressor LoadFrom(string directory)
     {

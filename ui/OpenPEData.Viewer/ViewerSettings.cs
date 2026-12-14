@@ -28,8 +28,6 @@ public sealed class ViewerSettings
     /// <summary>Write CSV files with a UTF-8 byte order mark, so that Excel recognizes umlauts and other characters.</summary>
     public bool CsvByteOrderMark { get; set; } = true;
 
-    /// <summary>Folder with the dictionary files needed to show block sources and program status of a connected CPU.</summary>
-    public string? OnlineDictionaryFolder { get; set; }
 
     /// <summary>Time limit per request to a connected CPU, in seconds.</summary>
     public int OnlineTimeoutSeconds { get; set; } = 10;

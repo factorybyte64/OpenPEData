@@ -461,7 +461,6 @@ public static class Program
         Eq("1|2026-01-02 03:04:05.678|16#400E|incoming|Info|CPU info: WARM RESTART|", string.Join("|", diag[0].Values), "online: diagnostic row");
         var settings = new ViewerSettings();
         Eq(10, settings.OnlineTimeoutSeconds, "online: default time limit");
-        Eq(null, settings.OnlineDictionaryFolder, "online: no dictionary folder by default");
     }
 
     /// <summary>LAD and FBD networks read from a CPU are drawn as diagrams, with and without a sample of the program

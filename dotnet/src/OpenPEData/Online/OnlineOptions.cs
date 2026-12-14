@@ -24,8 +24,7 @@ public sealed record OnlineOptions
     public bool AllowStateChange { get; init; }
 
     /// <summary>Folder with the zlib preset dictionaries of the block attributes, one file <c>&lt;dictid-hex&gt;.bin</c> per
-    /// dictionary. The dictionaries are not part of this library. Without them <see cref="PlcConnection.ReadBlockSourceAsync"/>
-    /// returns no source text (see <see cref="OnlineBlockSource.Error"/>); everything else works.</summary>
+    /// dictionary; null: the folder <c>dictionaries</c> next to the application, which the package fills.</summary>
     public string? DictionaryPath { get; init; }
 }
 
