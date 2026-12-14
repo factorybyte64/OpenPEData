@@ -262,9 +262,6 @@ internal static class OnlineViews
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
     };
 
-    public static UIElement NeedsDictionaries(string what) =>
-        Message(what + (what.EndsWith("s", StringComparison.Ordinal) && what != "Program status" ? " need" : " needs") + " a dictionary folder: choose it in Settings, Online, and connect again.");
-
     public static UIElement Source(OnlineBlockSource source)
     {
         if (source.Source is null)

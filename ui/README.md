@@ -10,8 +10,7 @@ Windows viewer (WPF, .NET 10) for TIA Portal projects and global libraries. It u
   hardware, PROFINET interface and program status of an S7-1200 or S7-1500 CPU. LAD and FBD networks are drawn as
   diagrams, in the program status with signal flow and values; SCL and STL show the values per line, GRAPH the steps
   and transitions. A dot at each code block tells whether its program status can be shown. The viewer only reads from
-  the CPU. Block sources and program status need a dictionary folder (**Settings › Online**); the dictionary files
-  are not part of the viewer.
+  the CPU.
 - **Block files**: code blocks from a folder with their XML parts, as an upload from a CPU writes them.
 
 ## Run
@@ -25,7 +24,7 @@ copies table cells. Settings: gear button in the toolbar.
 
 Command line: `OpenPEData.Viewer.exe <project> [--select "Project/PLC_1/Program blocks/Main"] [--tab <name>]
 [--verify] [--xref] [--proginfo] [--dump <file.txt>] [--snapshot <image.png>] [--connect <CPU address>]
-[--dict <dictionary folder>] [--blocks <folder with block files>] [--monitor]`.
+[--blocks <folder with block files>] [--monitor]`.
 
 ## Tests
 

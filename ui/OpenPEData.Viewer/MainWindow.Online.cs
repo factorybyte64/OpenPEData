@@ -46,11 +46,6 @@ public partial class MainWindow
         await ConnectAsync(dialog.Host, dialog.Password.Length == 0 ? null : dialog.Password);
     }
 
-    /// <summary>Dictionary folder of this run (start option --dict); null: the folder in the settings.</summary>
-    private string? _dictionaryOverride;
-
-    /// <summary>The connection was opened with a dictionary folder.</summary>
-    private bool _onlineDictionaries;
 
     /// <summary>Requests to the CPU that fill a tab and have not ended yet.</summary>
     private static int _onlineRequests;
@@ -114,12 +109,10 @@ public partial class MainWindow
     {
         if (_plc != null) Disconnect("Disconnected.");
         var settings = ViewerSettings.Current;
-        var dictionaries = _dictionaryOverride ?? settings.OnlineDictionaryFolder;
         var options = new OnlineOptions
         {
             Password = password,
             Timeout = TimeSpan.FromSeconds(Math.Clamp(settings.OnlineTimeoutSeconds, 1, 600)),
-            DictionaryPath = System.IO.Directory.Exists(dictionaries) ? dictionaries : null,
         };
         ConnectButton.IsEnabled = false;
         SetBusy(true, $"Connecting to {host} …");
@@ -129,7 +122,6 @@ public partial class MainWindow
             plc = await PlcConnection.ConnectAsync(host, options);
             var blocks = await plc.GetBlocksAsync();
             _plc = plc;
-            _onlineDictionaries = options.DictionaryPath != null;
             _onlineCts = new CancellationTokenSource();
             _onlineNode = BuildOnlineNode(host, blocks);
             _top.Add(_onlineNode);
@@ -137,7 +129,7 @@ public partial class MainWindow
             _onlineLog.Clear();
             _onlineSimulation = false;
             OnlineLog($"Connected to {host}, {(plc.IsEncrypted ? "encrypted" : "not encrypted")}, {blocks.Count} blocks");
-            if (_onlineDictionaries) _ = AssessBlocksAsync(plc, _onlineNode, _onlineCts.Token);
+            _ = AssessBlocksAsync(plc, _onlineNode, _onlineCts.Token);
             ConnectText.Text = "Disconnect";
             if (!App.Batch)
             {
@@ -145,8 +137,7 @@ public partial class MainWindow
                 changed.LastOnlineHost = host;
                 changed.Save();
             }
-            SetBusy(false, $"Connected to {host}  ·  {(plc.IsEncrypted ? "encrypted" : "not encrypted")}  ·  read-only" +
-                           (options.DictionaryPath == null ? "  ·  no dictionary folder (Settings, Online): block sources are not available" : ""));
+            SetBusy(false, $"Connected to {host}  ·  {(plc.IsEncrypted ? "encrypted" : "not encrypted")}  ·  read-only");
             _onlineNode.Children[0].IsSelected = true;
         }
         catch (Exception ex)
@@ -288,21 +279,18 @@ public partial class MainWindow
             case NodeKind.OnlineBlock when node.Tag is OnlineBlock block:
                 if (block.Type == "DB")
                     yield return ("Values", () => FromCpu(async () => OnlineViews.DbValues(await plc.ReadDbValuesAsync(block.Number, stop), () => Refresh(node))));
-                if (block.Type is "OB" or "FB" or "FC" && _onlineDictionaries)
+                if (block.Type is "OB" or "FB" or "FC")
                     yield return ("Networks", () => FromCpu(async () =>
                     {
                         var diagrams = new NetworkDiagrams(await plc.ReadBlockNetworksAsync(block.Type, block.Number, stop));
                         // a block without LAD or FBD networks: its source text
                         return diagrams.HasDiagrams ? diagrams.View : OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop));
                     }));
-                yield return ("Source", () => _onlineDictionaries
-                    ? FromCpu(async () => OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop)))
-                    : OnlineViews.NeedsDictionaries("Block sources"));
+                yield return ("Source", () => FromCpu(async () => OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop))));
                 if (block.Type is "OB" or "FB" or "FC")
                 {
-                    yield return ("Program status", () => _onlineDictionaries ? ProgramStatus(plc, block) : OnlineViews.NeedsDictionaries("Program status"));
-                    if (_onlineDictionaries)
-                        yield return ("Assessment", () => FromCpu(async () =>
+                    yield return ("Program status", () => ProgramStatus(plc, block));
+                    yield return ("Assessment", () => FromCpu(async () =>
                         {
                             var a = await plc.AssessBlockMonitoringAsync(block.Type, block.Number, stop);
                             _assessments[block.Type + block.Number] = a;

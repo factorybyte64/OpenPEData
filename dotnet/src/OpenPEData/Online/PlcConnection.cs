@@ -19,6 +19,7 @@ public sealed partial class PlcConnection : IAsyncDisposable, IDisposable
     private readonly OnlineOptions _options;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly BlobDecompressor _dictionaries;
+    private const string NoDictionaries = "The dictionary files were not found (folder \"dictionaries\" next to the application, or OnlineOptions.DictionaryPath).";
     private List<BlockInfo>? _blocks;
     private bool _disposed;
 
@@ -27,7 +28,7 @@ public sealed partial class PlcConnection : IAsyncDisposable, IDisposable
         Host = host;
         _options = options;
         _client = client;
-        _dictionaries = options.DictionaryPath is { Length: > 0 } path ? BlobDecompressor.LoadFrom(path) : new BlobDecompressor();
+        _dictionaries = BlobDecompressor.LoadFrom(options.DictionaryPath is { Length: > 0 } path ? path : BlobDecompressor.DefaultFolder);
     }
 
     /// <summary>Host name or IP address of the CPU.</summary>
@@ -99,7 +100,7 @@ public sealed partial class PlcConnection : IAsyncDisposable, IDisposable
             .ThenBy(b => b.Number).Select(ToPublic).ToList();
     }, cancellationToken);
 
-    /// <summary>Reads a block and creates its source text. Needs <see cref="OnlineOptions.DictionaryPath"/>.</summary>
+    /// <summary>Reads a block and creates its source text.</summary>
     /// <param name="type">OB, FB, FC, DB or UDT.</param>
     /// <param name="number">Block number.</param>
     public Task<OnlineBlockSource> ReadBlockSourceAsync(string type, int number, CancellationToken cancellationToken = default) =>
@@ -108,7 +109,7 @@ public sealed partial class PlcConnection : IAsyncDisposable, IDisposable
             var all = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
             var blk = Find(all, type, number);
             if (_dictionaries.DictionaryCount == 0)
-                return new OnlineBlockSource(ToPublic(blk), null, "No dictionaries: set OnlineOptions.DictionaryPath to read block sources.", false);
+                return new OnlineBlockSource(ToPublic(blk), null, NoDictionaries, false);
             var src = await BlockSourceReader.ReadAsync(_client, blk, all, _dictionaries, ct).ConfigureAwait(false);
             string? error = src.SourceError;
             if (src.Source is null && src.Attributes.FirstOrDefault(a => a.Error is not null) is { } failed)

@@ -19,7 +19,7 @@ public sealed partial class PlcConnection
     /// Reads the whole program of the CPU into a folder: every OB, FB, FC, UDT and DB as external source
     /// (<c>source/</c>: .scl, .db, .udt, .awl), as SIMATIC SD document (<c>sd/</c>: .s7dcl, .s7res) and as readable
     /// text (<c>&lt;type&gt;/</c>), the current values of every data block and the PLC tags as CSV, and an index
-    /// (<c>README.md</c>). Nothing is written to the CPU. Needs <see cref="OnlineOptions.DictionaryPath"/> for code blocks.
+    /// (<c>README.md</c>). Nothing is written to the CPU.
     /// </summary>
     /// <param name="folder">Target folder; created when missing.</param>
     /// <param name="keepXml">Also write the XML parts of every block.</param>

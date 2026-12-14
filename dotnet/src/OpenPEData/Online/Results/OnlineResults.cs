@@ -27,7 +27,7 @@ public sealed record OnlineBlock(string Type, int Number, string Name, string? C
 /// <summary>A block read from the CPU.</summary>
 /// <param name="Block">The block.</param>
 /// <param name="Source">Source text, or null if it could not be created (see <paramref name="Error"/>).</param>
-/// <param name="Error">Why there is no source text, e.g. a missing dictionary (<see cref="OnlineOptions.DictionaryPath"/>).</param>
+/// <param name="Error">Why there is no source text, e.g. a missing dictionary.</param>
 /// <param name="IsKnowHowProtected">The block is know-how protected.</param>
 public sealed record OnlineBlockSource(OnlineBlock Block, string? Source, string? Error, bool IsKnowHowProtected);
 

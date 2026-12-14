@@ -45,6 +45,11 @@ One dependency: BouncyCastle.Cryptography. Not affiliated with Siemens AG.</Pack
     <None Include="..\..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Link="THIRD-PARTY-NOTICES.md" />
   </ItemGroup>
 
+  <!-- Online: zlib preset dictionaries (LGPL-3.0, see THIRD-PARTY-NOTICES.md): separate files in the folder "dictionaries" next to the assembly -->
+  <ItemGroup>
+    <Content Include="Online/Dictionaries/*" Link="dictionaries/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="contentFiles/any/any/dictionaries" PackageCopyToOutput="true" />
+  </ItemGroup>
+
   <!-- Online: keys and data of the HarpoS7 sources (Online/ThirdParty/HarpoS7, MIT, see THIRD-PARTY-NOTICES.md) -->
   <ItemGroup>
     <EmbeddedResource Include="Online/ThirdParty/HarpoS7/Family0/Data/Blobs/Transform12Metadata.bin" LogicalName="OpenPEData.Online.ThirdParty.HarpoS7.Family0.Data.Blobs.Transform12Metadata.bin" />

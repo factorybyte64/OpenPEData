@@ -40,24 +40,22 @@ OpenPEData.Cli.exe online <host> <command> [arguments] [switches]
 | --- | --- |
 | `status` | operating state, identification, cycle times |
 | `blocks` | blocks in the CPU |
-| `block <type> <number>` | source text of a block (needs `--dict`); `--out=<folder>` writes all its parts as files |
+| `block <type> <number>` | source text of a block; `--out=<folder>` writes all its parts as files |
 | `dbvalues <number>` | current values of a data block; `--csv=<file>` |
 | `upload [<folder>]` | the whole program as files: external sources, SIMATIC SD documents, values, PLC tags, index |
 | `tags` | PLC tags with current values |
 | `diag` | diagnostic buffer |
 | `diag overview\|buffer\|hw\|alarms\|pn\|json\|follow\|texts` | state and memory, hardware tree, pending alarms, PROFINET interface, text lists |
 | `watch <variable>...` | value changes until Ctrl+C |
-| `monitor <type> <number>` | program status of a code block (needs `--dict`); `--instance=`, `--path=`, `--nw=` |
+| `monitor <type> <number>` | program status of a code block; `--instance=`, `--path=`, `--nw=` |
 | `callers <type> <number>` | call environments of a function or function block |
 | `assess [<type> <number>]` | whether the program status of the code blocks can be shown; sets no measuring point |
 | `write <variable>=<value>...` | writes values; only with `--allow-write` |
 | `setstate run\|stop` | changes the operating state; only with `--allow-state-change` |
 
-Switches: `--password=`, `--password-file=`, `--user=`, `--port=`, `--timeout=`, `--dict=<folder>`, `--json`.
+Switches: `--password=`, `--password-file=`, `--user=`, `--port=`, `--timeout=`, `--json`.
 `OpenPEData.Cli.exe online` lists all of them, also the connection tests and the tools for the object model of a CPU.
 Exit codes: 0 ok, 1 error, 2 wrong arguments or command refused.
-
-The dictionary files for `--dict` are not part of this repository.
 
 ## Library
 
@@ -101,7 +99,8 @@ await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellatio
 - Also: `UploadProgramAsync` (whole program as files), `ReadAlarmsAsync`, `ReadHardwareAsync`,
   `ReadProfinetInterfaceAsync`, `ReadCallEnvironmentsAsync`, `AssessBlockMonitoringAsync`, `ReadMonitorSafetyAsync`;
   `BlockFiles.Read` reads code blocks from a folder with their XML parts.
-- Block sources, networks, upload of code blocks and program status need dictionary files (`OnlineOptions.DictionaryPath`).
+- Block sources, networks, upload of code blocks and program status use the dictionary files in the folder `dictionaries`
+  next to the application (third-party files under LGPL-3.0, see `THIRD-PARTY-NOTICES.md`).
   `MonitorBlockAsync` supports S7-1500 standard CPUs with firmware V2.5 or later and uses the measuring points of the
   debug information the CPU holds for the block.
 - Only the types in the namespace `OpenPEData.Online` are public.
