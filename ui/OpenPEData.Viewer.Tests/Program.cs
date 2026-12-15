@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using OpenPEData.Rendering;
+using LCanvas = OpenPEData.Rendering.Layout.Canvas;
 using OpenPEData.Viewer;
 using OpenPEData.Viewer.Updates;
 using Velopack;
@@ -206,14 +207,14 @@ public static class Program
         ScreenRenderer.SetGraphics(res.Json["project"]?["graphics"]);
         var statesDir = Directory.Exists(Path.Combine(truth, "states")) ? Path.Combine(truth, "states")
             : Path.Combine(Path.GetDirectoryName(truth)!, "C03_classic_hmi_dyn_truth", "states");
-        void One(string dev, JsonObject s, string label, string refFile, string outFile, Action<Canvas>? overlay = null)
+        void One(string dev, JsonObject s, string label, string refFile, string outFile, Action<LCanvas>? overlay = null)
         {
             try
             {
                 var canvas = ScreenRenderer.Render(s, (s["items"] as JsonArray ?? []).OfType<JsonNode>());
                 overlay?.Invoke(canvas);
-                var bmp = ScreenRenderer.ToBitmap(canvas);
-                var share = ScreenRenderer.Compare(bmp, refFile, outFile);
+                var bmp = ScenePainter.ToBitmap(canvas.ToDrawing());
+                var share = ScenePainter.Compare(bmp, refFile, outFile);
                 total.Add(share);
                 lines.Add(string.Format(CultureInfo.InvariantCulture, "| {0}/{1} | {2:P2} |", dev, label, share));
             }
@@ -257,7 +258,7 @@ public static class Program
                         // state S4 (README of the sample)
                         if (states["4"] is JsonObject s4)
                         {
-                            void Overlay(string suffix, Action<Canvas> add, string? focus)
+                            void Overlay(string suffix, Action<LCanvas> add, string? focus)
                             {
                                 var refFile = Path.Combine(runtimeDir, $"{dev}_{name}_{suffix}_runtime.png");
                                 if (!File.Exists(refFile)) return;
@@ -276,8 +277,8 @@ public static class Program
                                 Overlay("Popup", c =>
                                 {
                                     var pc = ScreenRenderer.Render(pop, ItemsOf(pop));
-                                    Canvas.SetLeft(pc, 200);
-                                    Canvas.SetTop(pc, 120);
+                                    LCanvas.SetLeft(pc, 200);
+                                    LCanvas.SetTop(pc, 120);
                                     c.Children.Add(pc);
                                 }, "Popup"); // the focus stays on the Popup button of the screen: the pop-up window has none
                             if (Kind("SlideinScreen") is { } slide)
@@ -318,10 +319,16 @@ public static class Program
         var symbols = 0;
         void Walk(object o)
         {
-            if (o is TextBlock tb) texts.Add(tb.Text);
-            if (o is Viewbox { Child: Canvas { Children.Count: 1 } c } && c.Children[0] is System.Windows.Shapes.Path) symbols++;
-            if (o is DependencyObject d)
-                foreach (var child in LogicalTreeHelper.GetChildren(d)) Walk(child);
+            if (o is OpenPEData.Rendering.Layout.TextBlock tb) texts.Add(tb.Text);
+            if (o is OpenPEData.Rendering.Layout.Viewbox { Child: LCanvas { Children.Count: 1 } c } && c.Children[0] is OpenPEData.Rendering.Layout.Shapes.Path) symbols++;
+            switch (o)
+            {
+                case OpenPEData.Rendering.Layout.Panel panel:
+                    foreach (var child in panel.Children) Walk(child);
+                    break;
+                case OpenPEData.Rendering.Layout.Border { Child: { } child }: Walk(child); break;
+                case OpenPEData.Rendering.Layout.Viewbox { Child: { } child }: Walk(child); break;
+            }
         }
         Walk(canvas);
         Eq(true, texts.Contains("100") && texts.Contains("0"), $"{mode}: value axis labels 0 and 100");
@@ -377,9 +384,10 @@ public static class Program
         Eq(true, html.Contains("<h2 id=\"plcTags\">PLC tags") && html.Contains("Start; &quot;button&quot;"), "analysis: report has lists, HTML encoded");
     }
 
-    /// <summary>ProjectRenderer (package OpenPEData.Rendering): the screens and faceplate types of a project are listed
-    /// and drawn as PNG and SVG; the PNG of a screen is the one the viewer exports (same renderer); scale and errors.</summary>
-    static void ProjectRendererApi()
+    /// <summary>HmiRenderer (OpenPEData.Rendering): the screens and faceplate types of a project are listed and drawn
+    /// as SVG; the drawing of a screen is the one the viewer shows and exports (same renderer); the tree of the
+    /// screen items; scale and errors.</summary>
+    static void HmiRendererApi()
     {
         var root = AppContext.BaseDirectory;
         while (root != null && !File.Exists(Path.Combine(root, "samples", "174_hmi_scripts.zap21"))) root = Path.GetDirectoryName(root);
@@ -390,23 +398,27 @@ public static class Program
         }
         using (var project = TiaProject.Open(Path.Combine(root, "samples", "174_hmi_scripts.zap21")))
         {
-            var r = new ProjectRenderer(project);
+            var r = new HmiRenderer(project);
             Eq("HMI_1/Screen_1", string.Join(",", r.Screens().Select(s => s.Hmi + "/" + s.Screen)), "render API: screens");
-            var png = r.RenderScreen("HMI_1", "Screen_1");
-            Eq("800x480", $"{png.Width}x{png.Height}", "render API: screen size");
-            Eq(true, png.Data.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }), "render API: PNG signature");
-            Eq(0, png.NotRendered.Count, "render API: every item drawn");
-            // the same image as the viewer export: renderer state from the structure, then Render + ToBitmap
+            var image = r.RenderScreen("HMI_1", "Screen_1");
+            Eq("800x480", $"{image.Width}x{image.Height}", "render API: screen size");
+            Eq(true, image.Svg.StartsWith("<svg ", StringComparison.Ordinal) && image.Svg.TrimEnd().EndsWith("</svg>", StringComparison.Ordinal), "render API: SVG document");
+            Eq(0, image.NotRendered.Count, "render API: every item drawn");
+            var loaded = r.LoadScreen("HMI_1", "Screen_1");
+            Eq("Screen_1 800x480", $"{loaded.Name} {loaded.Width}x{loaded.Height}", "render API: screen element");
+            Eq(true, loaded.Items.Count > 0 && loaded.Descendants().All(i => i.Name.Length > 0 && i.Visual != null), "render API: items with their drawing");
+            Eq(image.Svg, loaded.Drawing.ToSvg(), "render API: the SVG is the drawing of the screen element");
+            // the same drawing as the viewer: renderer state from the structure, then Render + ToDrawing
             var json = project.GetStructure();
             ScreenRenderer.SetGraphics(json["project"]?["graphics"], json["library"]);
             var hmi = json["project"]!["devices"]!.AsArray().SelectMany(d => d!["hmi"] as JsonArray ?? []).First()!;
             ScreenRenderer.UseHmi(hmi);
             var screen = hmi["screens"]!.AsArray().First(s => (string?)s!["name"] == "Screen_1")!.AsObject();
             ScreenRenderer.SetStyle(screen, hmi["style"] as JsonObject);
-            var file = Path.Combine(Path.GetTempPath(), $"opd-render-{Environment.ProcessId}.png");
-            ScreenRenderer.SavePng(ScreenRenderer.ToBitmap(ScreenRenderer.Render(screen, (screen["items"] as JsonArray ?? []).OfType<JsonNode>())), file);
-            Eq(true, File.ReadAllBytes(file).SequenceEqual(png.Data), "render API: PNG equals the viewer export");
-            File.Delete(file);
+            var drawing = ScreenRenderer.Render(screen, (screen["items"] as JsonArray ?? []).OfType<JsonNode>()).ToDrawing();
+            var bmp = ScenePainter.ToBitmap(drawing);
+            Eq("800x480", $"{bmp.PixelWidth}x{bmp.PixelHeight}", "render API: viewer bitmap size");
+            Eq(true, ScenePainter.Pixels(bmp, 800, 480).AsSpan().SequenceEqual(ScenePainter.Pixels(ScenePainter.ToBitmap(loaded.Drawing), 800, 480)), "render API: same pixels as the viewer drawing");
             var big = r.RenderScreen(null, "Screen_1", new ImageOptions { Scale = 2 });
             Eq("1600x960", $"{big.Width}x{big.Height}", "render API: scale 2");
             var thrown = false;
@@ -416,11 +428,10 @@ public static class Program
         }
         using (var project = TiaProject.Open(Path.Combine(root, "samples", "F40_fp_type_scripts.zap21")))
         {
-            var r = new ProjectRenderer(project);
+            var r = new HmiRenderer(project);
             Eq(true, r.Faceplates().Any(f => f.Type == "FP_Script" && f.Version == "0.0.1"), "render API: faceplate types");
-            var svg = r.RenderFaceplate("FP_Script", null, new ImageOptions { Format = ImageFormat.Svg });
-            var text = System.Text.Encoding.UTF8.GetString(svg.Data);
-            Eq(true, text.StartsWith("<svg ", StringComparison.Ordinal) && text.Contains("data:image/png;base64,"), "render API: SVG document");
+            var svg = r.RenderFaceplate("FP_Script");
+            Eq(true, svg.Svg.StartsWith("<svg ", StringComparison.Ordinal) && svg.Svg.Contains("data-name=\"S_Button1\""), "render API: SVG of a faceplate type names its items");
             Eq(true, svg.Width > 0 && svg.Height > 0, "render API: faceplate size");
         }
     }
@@ -584,7 +595,7 @@ public static class Program
         UpdaterReleases();
         ClassicRenderCompare();
         AnalysisLists();
-        ProjectRendererApi();
+        HmiRendererApi();
         OnlineNodes();
         OnlineDiagrams();
         Console.WriteLine($"OpenPEData viewer tests: {_checks - Failures.Count}/{_checks} checks passed");

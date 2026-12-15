@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 
+using OpenPEData.Rendering.Layout;
+
 namespace OpenPEData.Rendering;
 
 /// <summary>The small part of JavaScript that WinCC Unified property scripts use for Visible:
@@ -9,7 +11,7 @@ namespace OpenPEData.Rendering;
 /// Without the runtime a tag reads its default (0, false or "" as the runtime without PLC connection); the caller gives
 /// the faceplate property values. Values are double, bool, string or null (undefined). Anything else (global script
 /// functions, member assignments other than ignored ones) makes Evaluate return Unsupported.</summary>
-public static class ScriptEval
+internal static class ScriptEval
 {
     public static readonly object Unsupported = new();
 

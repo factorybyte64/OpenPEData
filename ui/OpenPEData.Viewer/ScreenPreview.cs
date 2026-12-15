@@ -24,6 +24,35 @@ public static class ScreenPreview
         s.Save();
     }
 
+    /// <summary>The screen (inside its screen window when that is switched on) as a drawing.</summary>
+    public static OpenPEData.Rendering.Scene.SceneDrawing Draw(JsonObject screen, IEnumerable<JsonNode> items) =>
+        ScreenRenderer.RenderInWindows(screen, items).ToDrawing();
+
+    /// <summary>The screen at 1:1 as a bitmap.</summary>
+    public static System.Windows.Media.Imaging.BitmapSource Bitmap(JsonObject screen, IEnumerable<JsonNode> items) =>
+        ScenePainter.ToBitmap(Draw(screen, items));
+
+    /// <summary>Preview tab of a graphic (project graphic, library image type or version): the image at its size,
+    /// scaled down to the available space; a note when it cannot be drawn (unknown format or unreadable file).</summary>
+    public static UIElement GraphicPreview(JsonNode g)
+    {
+        if (ScreenRenderer.GraphicDrawing(g) is not { } drawing)
+            return new TextBlock
+            {
+                Text = $"Graphic {TreeBuilder.Str(g["extension"]) ?? "without file type"} cannot be drawn.",
+                Margin = new Thickness(12),
+            };
+        return new Border
+        {
+            BorderBrush = Brushes.Gray,
+            BorderThickness = new Thickness(1),
+            Child = new Viewbox { Child = ScenePainter.Element(drawing), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly },
+            Margin = new Thickness(12),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+    }
+
     /// <summary>Preview tab: the screen in a frame, scaled to the available space, with a button that saves the screen
     /// at 1:1 as PNG (the same image as the command line option --screen-png).</summary>
     public static UIElement Preview(JsonObject screen, IEnumerable<JsonNode> items)
@@ -33,7 +62,7 @@ public static class ScreenPreview
         {
             BorderBrush = Brushes.Gray,
             BorderThickness = new Thickness(1),
-            Child = ScreenRenderer.RenderInWindows(screen, list),
+            Child = ScenePainter.Element(Draw(screen, list)),
             Margin = new Thickness(12),
         };
         // display mode of this view: like the TIA screen editor (hidden objects drawn) or like the runtime
@@ -101,7 +130,7 @@ public static class ScreenPreview
         if (dlg.ShowDialog() != true) return;
         try
         {
-            ScreenRenderer.SavePng(ScreenRenderer.ToBitmap(ScreenRenderer.RenderInWindows(screen, items)), dlg.FileName);
+            ScenePainter.SavePng(Bitmap(screen, items), dlg.FileName);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

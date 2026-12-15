@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Media;
 using System.Xml.Linq;
+using OpenPEData.Rendering.Scene;
+using OpenPEData.Rendering.Text;
+
+using OpenPEData.Rendering.Layout;
 
 namespace OpenPEData.Rendering;
 
@@ -12,7 +14,7 @@ namespace OpenPEData.Rendering;
 /// Linear and radial gradients (stops, units, gradientTransform, href), clip-path, use (also of a symbol), embedded
 /// images (data URI), single-line text, nested svg viewports (x/y/width/height). The result is a
 /// vector image whose natural size is the viewBox.</summary>
-public static class SvgRenderer
+internal static class SvgRenderer
 {
     private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
 
@@ -28,15 +30,11 @@ public static class SvgRenderer
         var vb = Numbers(root.Attribute("viewBox")?.Value);
         Rect box = vb.Count == 4 ? new Rect(vb[0], vb[1], vb[2], vb[3])
             : new Rect(0, 0, Length(root.Attribute("width")?.Value) ?? 100, Length(root.Attribute("height")?.Value) ?? 100);
-        var group = new DrawingGroup { ClipGeometry = new RectangleGeometry(box) };
-        // transparent frame so the image keeps the viewBox as its size (Stretch then scales like the runtime)
-        group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(box)));
+        var nodes = new List<SceneNode>();
         var style = new Style(gradients, ids).With(root);  // presentation attributes of the svg element itself (fill="none")
-        foreach (var e in root.Elements()) Element(e, group, style);
-        group.Freeze();
-        var img = new DrawingImage(group);
-        img.Freeze();
-        return img;
+        foreach (var e in root.Elements()) Element(e, nodes, style);
+        // the image keeps the viewBox as its size (Stretch then scales like the runtime), drawn parts outside are cut off
+        return new DrawingImage(nodes, box);
     }
 
     /// <summary>Inherited presentation attributes.</summary>
@@ -69,53 +67,50 @@ public static class SvgRenderer
         }
     }
 
-    private static void Element(XElement e, DrawingGroup parent, Style inherited, int depth = 0)
+    private static void Element(XElement e, List<SceneNode> parent, Style inherited, int depth = 0)
     {
         var name = e.Name.LocalName;
         if (name is "defs" or "title" or "desc" or "metadata" or "clipPath" or "linearGradient" or "radialGradient"
             or "style" or "namedview" or "symbol" || depth > 16) return;
         if (e.Attribute("display")?.Value == "none" || e.Attribute("visibility")?.Value is "hidden" or "collapse") return;
         var st = inherited.With(e);
-        var group = new DrawingGroup();
-        if (Number(e.Attribute("opacity")?.Value) is { } op) group.Opacity = op;
-        if (e.Attribute("transform")?.Value is { } tr) group.Transform = Transform(tr);
+        var children = new List<SceneNode>();
+        var opacity = Number(e.Attribute("opacity")?.Value) ?? 1;
+        Matrix2D? transform = e.Attribute("transform")?.Value is { } tr ? Transform(tr) : null;
+        string? clip = null;
         if (st.ClipPath != null && Regex.Match(st.ClipPath, @"url\(#([^)]+)\)") is { Success: true } cm
-            && st.Ids.TryGetValue(cm.Groups[1].Value, out var clip) && Clip(clip, st.Ids) is { } cg)
-            group.ClipGeometry = cg;
+            && st.Ids.TryGetValue(cm.Groups[1].Value, out var clipElement) && Clip(clipElement, st.Ids) is { } cg)
+            clip = cg;
         if (name == "svg" && depth > 0)
         {
             // nested svg (rendering templates): a viewport at x/y, clipped to width/height
             double sx = Length(e.Attribute("x")?.Value) ?? 0, sy = Length(e.Attribute("y")?.Value) ?? 0;
-            var tg = new TransformGroup();
-            if (group.Transform != null) tg.Children.Add(group.Transform);
-            tg.Children.Insert(0, new TranslateTransform(sx, sy));
-            group.Transform = tg;
+            transform = Matrix2D.Translate(sx, sy).Then(transform ?? Matrix2D.Identity);
             if (e.Attribute("overflow")?.Value != "visible"
                 && Length(e.Attribute("width")?.Value) is { } sw && Length(e.Attribute("height")?.Value) is { } sh)
-                group.ClipGeometry = new RectangleGeometry(new Rect(0, 0, Math.Max(0, sw), Math.Max(0, sh)));
+                clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, sw), Math.Max(0, sh))).Data();
         }
         if (name == "text")
         {
-            if (TextGeometry(e, st) is { } tgeo && Paint(st.Fill, st.FillOpacity, st) is { } tfill)
-                group.Children.Add(new GeometryDrawing(tfill, null, tgeo));
+            if (TextNode(e, st) is { } text) children.Add(text);
         }
         else if (name is "g" or "svg" or "a" or "switch")
         {
-            foreach (var c in e.Elements()) Element(c, group, st, depth + 1);
+            foreach (var c in e.Elements()) Element(c, children, st, depth + 1);
         }
         else if (name == "use")
         {
             // the referenced element (a symbol like a group) at x/y, styled by the use element
             if (Href(e) is { } id && st.Ids.TryGetValue(id, out var target))
             {
-                var inner = new DrawingGroup();
+                var inner = new List<SceneNode>();
                 double ux = Length(e.Attribute("x")?.Value) ?? 0, uy = Length(e.Attribute("y")?.Value) ?? 0;
-                if (ux != 0 || uy != 0) inner.Transform = new TranslateTransform(ux, uy);
                 if (target.Name.LocalName == "symbol")
                     foreach (var c in target.Elements()) Element(c, inner, st, depth + 1);
                 else
                     Element(target, inner, st, depth + 1);
-                if (inner.Children.Count > 0) group.Children.Add(inner);
+                if (inner.Count > 0 && (ux != 0 || uy != 0)) children.Add(new SceneGroup { Children = inner, Transform = Matrix2D.Translate(ux, uy) });
+                else children.AddRange(inner);
             }
         }
         else if (name == "image")
@@ -126,63 +121,56 @@ public static class SvgRenderer
             if (m is { Success: true })
                 try
                 {
-                    var bi = new System.Windows.Media.Imaging.BitmapImage();
-                    bi.BeginInit();
-                    bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                    bi.StreamSource = new System.IO.MemoryStream(Convert.FromBase64String(Regex.Replace(m.Groups[1].Value, @"\s", "")));
-                    bi.EndInit();
-                    bi.Freeze();
-                    group.Children.Add(new ImageDrawing(bi, new Rect(Length(e.Attribute("x")?.Value) ?? 0, Length(e.Attribute("y")?.Value) ?? 0,
-                        Length(e.Attribute("width")?.Value) ?? bi.Width, Length(e.Attribute("height")?.Value) ?? bi.Height)));
+                    if (BitmapSource.Load(Convert.FromBase64String(Regex.Replace(m.Groups[1].Value, @"\s", ""))) is { } bi)
+                        children.Add(new SceneImage(bi.Encoded(), bi.MediaType, Length(e.Attribute("x")?.Value) ?? 0, Length(e.Attribute("y")?.Value) ?? 0,
+                            Length(e.Attribute("width")?.Value) ?? bi.Width, Length(e.Attribute("height")?.Value) ?? bi.Height)
+                            { PixelWidth = bi.PixelWidth, PixelHeight = bi.PixelHeight });
                 }
                 catch (Exception) { /* unreadable image data: left out */ }
         }
         else if (Shape(e, name) is { } geo)
         {
-            if (geo.IsFrozen) geo = geo.Clone();  // Geometry.Parse returns a frozen StreamGeometry
-            if (geo is PathGeometry pg) pg.FillRule = st.FillRule == "evenodd" ? FillRule.EvenOdd : FillRule.Nonzero;
-            else if (geo is StreamGeometry sg) sg.FillRule = st.FillRule == "evenodd" ? FillRule.EvenOdd : FillRule.Nonzero;
             var fill = name is "line" or "polyline" && st.Fill == "black" && e.Attribute("fill") == null ? null : Paint(st.Fill, st.FillOpacity, st);
-            Pen? pen = null;
+            Stroke? pen = null;
             if (Paint(st.Stroke, st.StrokeOpacity, st) is { } sb && st.StrokeWidth > 0)
-                pen = new Pen(sb, st.StrokeWidth)
+                pen = new Stroke(sb, st.StrokeWidth)
                 {
-                    StartLineCap = Cap(st.LineCap), EndLineCap = Cap(st.LineCap),
-                    LineJoin = st.LineJoin switch { "round" => PenLineJoin.Round, "bevel" => PenLineJoin.Bevel, _ => PenLineJoin.Miter },
+                    Cap = st.LineCap switch { "round" => LineCap.Round, "square" => LineCap.Square, _ => LineCap.Flat },
+                    Join = st.LineJoin switch { "round" => LineJoin.Round, "bevel" => LineJoin.Bevel, _ => LineJoin.Miter },
                 };
-            group.Children.Add(new GeometryDrawing(fill, pen, geo));
+            if (fill != null || pen != null)
+                children.Add(new ScenePath(geo.Data()) { Fill = fill, Stroke = pen, EvenOdd = st.FillRule == "evenodd" });
         }
-        if (group.Children.Count > 0) parent.Children.Add(group);
+        if (children.Count == 0) return;
+        if (opacity >= 1 && transform == null && clip == null) parent.AddRange(children);
+        else parent.Add(new SceneGroup { Children = children, Opacity = Math.Clamp(opacity, 0, 1), Transform = transform, Clip = clip });
     }
 
-    /// <summary>clipPath (clipPathUnits userSpaceOnUse): union of its shapes, each with its own transform.</summary>
-    private static Geometry? Clip(XElement clip, Dictionary<string, XElement> ids)
+    /// <summary>clipPath (clipPathUnits userSpaceOnUse): union of its shapes, each with its own transform, as path data.</summary>
+    private static string? Clip(XElement clip, Dictionary<string, XElement> ids)
     {
         var gg = new GeometryGroup { FillRule = FillRule.Nonzero };
-        void Add(XElement x, System.Windows.Media.Transform? outer, int depth)
+        void Add(XElement x, Matrix2D outer, int depth)
         {
             if (depth > 8) return;
-            var tg = new TransformGroup();
-            if (x.Attribute("transform")?.Value is { } tr) tg.Children.Add(Transform(tr));
-            if (outer != null) tg.Children.Add(outer);
+            var m = x.Attribute("transform")?.Value is { } tr ? Transform(tr).Then(outer) : outer;
             var name = x.Name.LocalName;
             if (name == "g")
             {
-                foreach (var c in x.Elements()) Add(c, tg, depth + 1);
+                foreach (var c in x.Elements()) Add(c, m, depth + 1);
                 return;
             }
             if (name == "use" && Href(x) is { } id && ids.TryGetValue(id, out var target))
             {
-                Add(target, tg, depth + 1);
+                Add(target, m, depth + 1);
                 return;
             }
             if (Shape(x, name) is not { } geo) return;
-            if (geo.IsFrozen) geo = geo.Clone();
-            geo.Transform = tg;
+            geo.Transform = new MatrixTransform(m);
             gg.Children.Add(geo);
         }
-        foreach (var c in clip.Elements()) Add(c, clip.Attribute("transform")?.Value is { } ct ? Transform(ct) : null, 0);
-        return gg.Children.Count > 0 ? gg : null;
+        foreach (var c in clip.Elements()) Add(c, clip.Attribute("transform")?.Value is { } ct ? Transform(ct) : Matrix2D.Identity, 0);
+        return gg.Children.Count > 0 ? gg.Data() : null;
     }
 
     private static Geometry? Shape(XElement e, string name)
@@ -193,7 +181,7 @@ public static class SvgRenderer
             switch (name)
             {
                 case "path":
-                    return e.Attribute("d")?.Value is { } d ? Geometry.Parse(NormalizePath(d)) : null;
+                    return e.Attribute("d")?.Value is { } d ? Geometry.Parse(d) : null;
                 case "rect":
                     var rx = Length(e.Attribute("rx")?.Value) ?? Length(e.Attribute("ry")?.Value) ?? 0;
                     var ry = Length(e.Attribute("ry")?.Value) ?? rx;
@@ -217,15 +205,7 @@ public static class SvgRenderer
         return null;
     }
 
-    /// <summary>WPF path markup is close to SVG; it needs blanks between numbers like "1-2" or ".5.5" and knows no "e" exponent issues.</summary>
-    private static string NormalizePath(string d)
-    {
-        d = Regex.Replace(d, @"(?<=\d)-", " -");
-        d = Regex.Replace(d, @"(\.\d+)(?=\.)", "$1 ");
-        return d.Replace(",", " ");
-    }
-
-    private static Brush? Paint(string v, double opacity, Style st)
+    private static Paint? Paint(string v, double opacity, Style st)
     {
         v = v.Trim();
         if (v is "none" or "transparent" or "") return null;
@@ -234,22 +214,20 @@ public static class SvgRenderer
             return st.Gradients.TryGetValue(m.Groups[1].Value, out var grad) ? Gradient(grad, opacity, st.Gradients) : null;
         var c = ParseColor(v);
         if (c == null) return null;
-        var b = new SolidColorBrush(c.Value) { Opacity = opacity };
-        b.Freeze();
-        return b;
+        return new SolidPaint(c.Value.ToScene()) { Opacity = opacity };
     }
 
     /// <summary>linearGradient (x1, y1, x2, y2) and radialGradient (cx, cy, r, fx, fy) with stops (offset, stop-color,
     /// stop-opacity), gradientUnits (objectBoundingBox = relative, userSpaceOnUse = absolute), gradientTransform,
     /// spreadMethod; stops and attributes missing on the element come from the gradient named in xlink:href.</summary>
-    private static Brush? Gradient(XElement g, double opacity, Dictionary<string, XElement> all)
+    private static Paint? Gradient(XElement g, double opacity, Dictionary<string, XElement> all)
     {
         var chain = new List<XElement> { g };
         for (var x = g; chain.Count < 8 && Href(x) is { } id && all.TryGetValue(id, out var next) && !chain.Contains(next); x = next)
             chain.Add(next);
         string? Attr(string n) => chain.Select(x => x.Attribute(n)?.Value).FirstOrDefault(a => a != null);
         var stopsOf = chain.FirstOrDefault(x => x.Elements().Any(s => s.Name.LocalName == "stop"));
-        var stops = new GradientStopCollection();
+        var stops = new List<Scene.GradientStop>();
         foreach (var s in stopsOf?.Elements().Where(s => s.Name.LocalName == "stop") ?? [])
         {
             var sc = s.Attribute("stop-color")?.Value ?? StyleValue(s.Attribute("style")?.Value, "stop-color") ?? "black";
@@ -258,7 +236,8 @@ public static class SvgRenderer
             var o = (Number(off) ?? 0) / (off.EndsWith('%') ? 100 : 1);
             if (ParseColor(sc) is not { } col) continue;
             col.A = (byte)Math.Round(col.A * Math.Clamp(so, 0, 1));
-            stops.Add(new GradientStop(col, Math.Clamp(o, 0, 1)));
+            // offsets never fall: a stop takes at least the offset of the stop before it
+            stops.Add(new Scene.GradientStop(Math.Max(Math.Clamp(o, 0, 1), stops.Count > 0 ? stops[^1].Offset : 0), col.ToScene()));
         }
         if (stops.Count == 0) return null;
         var user = Attr("gradientUnits") == "userSpaceOnUse";
@@ -268,27 +247,20 @@ public static class SvgRenderer
             if (a == null || Number(a) is not { } num) return def;
             return a.Trim().EndsWith('%') ? num / 100 : num;
         }
-        GradientBrush brush;
+        GradientPaint brush;
         if (g.Name.LocalName == "radialGradient")
         {
             double cx = P("cx", 0.5), cy = P("cy", 0.5), r = P("r", 0.5);
-            brush = new RadialGradientBrush(stops)
-            {
-                Center = new Point(cx, cy), GradientOrigin = new Point(P("fx", cx), P("fy", cy)), RadiusX = r, RadiusY = r,
-            };
+            brush = new RadialGradientPaint(cx, cy, r, r, P("fx", cx), P("fy", cy));
         }
         else
-            brush = new LinearGradientBrush(stops, new Point(P("x1", 0), P("y1", 0)), new Point(P("x2", 1), P("y2", 0)));
-        brush.MappingMode = user ? BrushMappingMode.Absolute : BrushMappingMode.RelativeToBoundingBox;
-        brush.SpreadMethod = Attr("spreadMethod") switch { "reflect" => GradientSpreadMethod.Reflect, "repeat" => GradientSpreadMethod.Repeat, _ => GradientSpreadMethod.Pad };
-        if (Attr("gradientTransform") is { } gt)
+            brush = new LinearGradientPaint(P("x1", 0), P("y1", 0), P("x2", 1), P("y2", 0));
+        return brush with
         {
-            if (user) brush.Transform = Transform(gt);
-            else brush.RelativeTransform = Transform(gt);
-        }
-        brush.Opacity = opacity;
-        brush.Freeze();
-        return brush;
+            Stops = stops, RelativeToBounds = !user, Opacity = opacity,
+            Spread = Attr("spreadMethod") switch { "reflect" => GradientSpread.Reflect, "repeat" => GradientSpread.Repeat, _ => GradientSpread.Pad },
+            Transform = Attr("gradientTransform") is { } gt ? Transform(gt) : null,
+        };
     }
 
     private static string? Href(XElement e)
@@ -310,60 +282,51 @@ public static class SvgRenderer
         if (m.Success)
             return Color.FromRgb(byte.Parse(m.Groups[1].Value), byte.Parse(m.Groups[2].Value), byte.Parse(m.Groups[3].Value));
         if (Regex.IsMatch(v, "^#[0-9a-fA-F]{3}$")) v = "#" + string.Concat(v.Skip(1).Select(ch => $"{ch}{ch}"));
-        try { return (Color)ColorConverter.ConvertFromString(v); }
-        catch (Exception) { return null; }
+        return Colors.Parse(v);
     }
 
-    private static Transform Transform(string t)
+    private static Matrix2D Transform(string t)
     {
-        var res = new TransformGroup();
+        var res = Matrix2D.Identity;
         foreach (Match m in Regex.Matches(t, @"(\w+)\s*\(([^)]*)\)"))
         {
             var n = Numbers(m.Groups[2].Value);
-            System.Windows.Media.Transform? x = m.Groups[1].Value switch
+            Matrix2D? x = m.Groups[1].Value switch
             {
-                "matrix" when n.Count == 6 => new MatrixTransform(n[0], n[1], n[2], n[3], n[4], n[5]),
-                "translate" when n.Count >= 1 => new TranslateTransform(n[0], n.Count > 1 ? n[1] : 0),
-                "scale" when n.Count >= 1 => new ScaleTransform(n[0], n.Count > 1 ? n[1] : n[0]),
-                "rotate" when n.Count >= 1 => new RotateTransform(n[0], n.Count > 2 ? n[1] : 0, n.Count > 2 ? n[2] : 0),
-                "skewX" when n.Count == 1 => new SkewTransform(n[0], 0),
-                "skewY" when n.Count == 1 => new SkewTransform(0, n[0]),
+                "matrix" when n.Count == 6 => new Matrix2D(n[0], n[1], n[2], n[3], n[4], n[5]),
+                "translate" when n.Count >= 1 => Matrix2D.Translate(n[0], n.Count > 1 ? n[1] : 0),
+                "scale" when n.Count >= 1 => Matrix2D.Scale(n[0], n.Count > 1 ? n[1] : n[0]),
+                "rotate" when n.Count >= 1 => Matrix2D.Rotate(n[0], n.Count > 2 ? n[1] : 0, n.Count > 2 ? n[2] : 0),
+                "skewX" when n.Count == 1 => new SkewTransform(n[0], 0).Value,
+                "skewY" when n.Count == 1 => new SkewTransform(0, n[0]).Value,
                 _ => null,
             };
             // SVG applies the list from right to left: the last transform acts first on the element
-            if (x != null) res.Children.Insert(0, x);
+            if (x != null) res = x.Value.Then(res);
         }
         return res;
     }
 
     /// <summary>text (single line): x/y = start of the baseline, text-anchor start/middle/end, font-family, font-size,
     /// font-weight (number or name), font-style, text-decoration.</summary>
-    private static Geometry? TextGeometry(XElement e, Style st)
+    private static SceneText? TextNode(XElement e, Style st)
     {
         var text = string.Concat(e.DescendantNodes().OfType<XText>().Select(t => t.Value)).Trim();
-        if (text.Length == 0) return null;
+        if (text.Length == 0 || Paint(st.Fill, st.FillOpacity, st) is not { } fill) return null;
         string? A(string n) => e.Attribute(n)?.Value;
         var size = Length(A("font-size")) ?? 14;
-        var weight = A("font-weight") switch
-        {
-            null or "normal" or "Normal" or "400" => FontWeights.Normal,
-            "bold" or "Bold" or "700" => FontWeights.Bold,
-            { } w when int.TryParse(w, out var wn) => FontWeight.FromOpenTypeWeight(Math.Clamp(wn, 1, 999)),
-            { } w => new FontWeightConverter().ConvertFromInvariantString(w) is FontWeight fw ? fw : FontWeights.Normal,
-        };
-        var style = A("font-style") is "italic" or "Italic" ? FontStyles.Italic : FontStyles.Normal;
-        var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface(TemplateExpr.FontFamilyOf(A("font-family") ?? "SiemensSans"), style, weight, FontStretches.Normal),
-            size, Brushes.Black, 1.0);
+        var weight = A("font-weight") is { } w ? (FontWeights.Parse(w) ?? FontWeights.Normal).Value : 400;
+        var italic = A("font-style") is "italic" or "Italic";
+        var family = TemplateExpr.FontFamilyOf(A("font-family") ?? "SiemensSans").Source;
         var deco = A("text-decoration");
-        if (deco == "underline") ft.SetTextDecorations(TextDecorations.Underline);
-        else if (deco == "line-through") ft.SetTextDecorations(TextDecorations.Strikethrough);
-        double x = Length(A("x")) ?? 0, y = Length(A("y")) ?? 0;
-        x -= A("text-anchor") switch { "middle" => ft.WidthIncludingTrailingWhitespace / 2, "end" => ft.WidthIncludingTrailingWhitespace, _ => 0 };
-        return ft.BuildGeometry(new Point(x, y - ft.Baseline));
+        return new SceneText(text, Length(A("x")) ?? 0, Length(A("y")) ?? 0,
+            new SceneFont(family, size) { Weight = weight, Italic = italic, Underline = deco == "underline", Strikethrough = deco == "line-through" })
+        {
+            Fill = fill,
+            Anchor = A("text-anchor") switch { "middle" => TextAnchor.Middle, "end" => TextAnchor.End, _ => TextAnchor.Start },
+            Width = FontCatalog.Resolve(family, weight, italic).Width(text, size),
+        };
     }
-
-    private static PenLineCap Cap(string v) => v switch { "round" => PenLineCap.Round, "square" => PenLineCap.Square, _ => PenLineCap.Flat };
 
     private static List<double> Numbers(string? s) =>
         s == null ? [] : Regex.Matches(s, @"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")

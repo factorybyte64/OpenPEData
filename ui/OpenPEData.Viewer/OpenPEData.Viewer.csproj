@@ -21,11 +21,10 @@
     <PackageReference Include="Velopack" />
   </ItemGroup>
 
-  <!-- The parser runs in process: the library OpenPEData.dll (dotnet\src\OpenPEData); screens are drawn by
-       OpenPEData.Rendering.dll (dotnet\src\OpenPEData.Rendering). -->
+  <!-- The parser runs in process: the library OpenPEData.dll (dotnet\src\OpenPEData). It also draws the screens
+       (OpenPEData.Rendering); the viewer paints the drawing with WPF (ScenePainter). -->
   <ItemGroup>
     <ProjectReference Include="..\..\dotnet\src\OpenPEData\OpenPEData.csproj" />
-    <ProjectReference Include="..\..\dotnet\src\OpenPEData.Rendering\OpenPEData.Rendering.csproj" />
   </ItemGroup>
 
   <ItemGroup>

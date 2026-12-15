@@ -61,9 +61,9 @@ public static class DetailViews
             tabs.Add(("Preview", () => ScreenPreview.Preview(content, Arr(content["items"]))));
         // library image types: the image of the version, on the type that of its default version
         if (node.Kind == NodeKind.LibVersion && obj["image"] is JsonObject image)
-            tabs.Add(("Preview", () => ScreenRenderer.GraphicPreview(image)));
+            tabs.Add(("Preview", () => ScreenPreview.GraphicPreview(image)));
         if (node.Kind == NodeKind.LibType && ScreenRenderer.TypeImage(obj) is { } typeImage)
-            tabs.Add(("Preview", () => ScreenRenderer.GraphicPreview(typeImage)));
+            tabs.Add(("Preview", () => ScreenPreview.GraphicPreview(typeImage)));
 
         foreach (var (path, arr) in ObjectLists(obj, "", 0))
         {

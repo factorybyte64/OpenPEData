@@ -1,14 +1,13 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
+
+using OpenPEData.Rendering.Layout;
 
 namespace OpenPEData.Rendering;
 
 /// <summary>Content of the trend controls (trend areas with value and time axes, grid and legend) and the symbols of
 /// the control tool bars.</summary>
-public static partial class ScreenRenderer
+internal static partial class ScreenRenderer
 {
     // ---------- trend content ----------
 
@@ -109,7 +108,7 @@ public static partial class ScreenRenderer
         double pl = x + left.Sum(AxisWidth), pr = x + w - right.Sum(AxisWidth);
         double pt = y + Math.Max(half, topAxes.Sum(AxisHeight)), pb = y + h - bottomAxes.Sum(AxisHeight) - (bottomAxes.Count > 0 ? 2 : 0);
         if (pr - pl < 10 || pb - pt < 10) return;
-        var plot = new System.Windows.Shapes.Rectangle { Width = pr - pl, Height = pb - pt, Fill = Brush(JsonValues.Str(area["BackColor"])) ?? Brushes.White };
+        var plot = new Layout.Shapes.Rectangle { Width = pr - pl, Height = pb - pt, Fill = Brush(JsonValues.Str(area["BackColor"])) ?? Brushes.White };
         Canvas.SetLeft(plot, pl);
         Canvas.SetTop(plot, pt);
         c.Children.Add(plot);
@@ -238,7 +237,7 @@ public static partial class ScreenRenderer
             lastRight = lx + sz.Width;
             var tb = Label(text, font, color);
             tb.TextAlignment = TextAlignment.Center;
-            UIElement el = tb;
+            FrameworkElement el = tb;
             if (!valueAxis)
             {
                 tb.Width = sz.Width;
@@ -301,11 +300,11 @@ public static partial class ScreenRenderer
         {
             n++;
             var color = Brush(JsonValues.Str(t["LineColor"])) ?? Brushes.Green;
-            var line = new System.Windows.Shapes.Rectangle { Width = 20, Height = 2, Fill = color };
+            var line = new Layout.Shapes.Rectangle { Width = 20, Height = 2, Fill = color };
             Canvas.SetLeft(line, lx);
             Canvas.SetTop(line, cy - 1);
             c.Children.Add(line);
-            var dot = new System.Windows.Shapes.Ellipse { Width = 10, Height = 10, Fill = color };
+            var dot = new Layout.Shapes.Ellipse { Width = 10, Height = 10, Fill = color };
             Canvas.SetLeft(dot, lx + 5);
             Canvas.SetTop(dot, cy - 5);
             c.Children.Add(dot);
@@ -326,7 +325,7 @@ public static partial class ScreenRenderer
     private static void Line(Canvas c, double xa, double xb, double ya, double? yb, Brush stroke)
     {
         // 1 px lines on the pixel grid
-        c.Children.Add(new System.Windows.Shapes.Line
+        c.Children.Add(new Layout.Shapes.Line
         {
             X1 = Math.Round(xa) + 0.5, X2 = Math.Round(xb) + 0.5, Y1 = Math.Round(ya) + 0.5, Y2 = Math.Round(yb ?? ya) + 0.5,
             Stroke = stroke, StrokeThickness = 1, SnapsToDevicePixels = true,
@@ -404,13 +403,13 @@ public static partial class ScreenRenderer
 
     /// <summary>The symbol of button <paramref name="index"/> of the default tool bar of a control type; null if the
     /// type has no known symbols.</summary>
-    internal static UIElement? ToolBarIcon(string type, int index, Brush? fore, double size)
+    internal static FrameworkElement? ToolBarIcon(string type, int index, Brush? fore, double size)
     {
         if (!ToolBarSymbols.TryGetValue(type, out var symbols) || index >= symbols.Length
             || !SymbolPaths.TryGetValue(symbols[index], out var data)) return null;
         var color = fore ?? new SolidColorBrush(Color.FromRgb(0x3C, 0x3C, 0x3B));
         var filled = FilledSymbols.Contains(symbols[index]);
-        var path = new System.Windows.Shapes.Path
+        var path = new Layout.Shapes.Path
         {
             Data = Geometry.Parse(data),
             Stroke = color,
