@@ -9,6 +9,7 @@ namespace OpenPEData.Blocks.Mc7
     Mc7Mnemonics: German = 1
     Mc7Mnemonics: International = 0
   sealed class Mc7Names
+    Mc7Names: System.Collections.Generic.IReadOnlyDictionary<System.Int32, System.String> Labels { get; set; }
     Mc7Names: System.Collections.Generic.IReadOnlyList<System.String> Parameters { get; set; }
     Mc7Names: System.Func<System.Int32, System.Int32, System.String> Instance { get; set; }
     Mc7Names: System.Func<System.Int32, System.Int32, System.String> Local { get; set; }
@@ -19,6 +20,7 @@ namespace OpenPEData.Blocks.Mc7
     Mc7Statement: System.Int32 JumpTarget { get; }
     Mc7Statement: System.Int32 Length { get; }
     Mc7Statement: System.Int32 Offset { get; }
+    Mc7Statement: System.String Comment { get; }
     Mc7Statement: System.String Label { get; }
     Mc7Statement: System.String Operand { get; }
     Mc7Statement: System.String Operation { get; }
@@ -851,6 +853,7 @@ namespace OpenPEData.Projects.Step7
     Step7Issue: static System.Boolean op_Equality(OpenPEData.Projects.Step7.Step7Issue left, OpenPEData.Projects.Step7.Step7Issue right)
     Step7Issue: static System.Boolean op_Inequality(OpenPEData.Projects.Step7.Step7Issue left, OpenPEData.Projects.Step7.Step7Issue right)
   sealed class Step7Network
+    Step7Network: System.Collections.Generic.IReadOnlyList<OpenPEData.Blocks.Mc7.Mc7Statement> Lines { get; }
     Step7Network: System.Collections.Generic.IReadOnlyList<OpenPEData.Blocks.Mc7.Mc7Statement> Statements { get; }
     Step7Network: System.Int32 CodeLength { get; }
     Step7Network: System.Int32 CodeOffset { get; }

@@ -109,7 +109,7 @@ public static class Step7ProjectTests
         c.Eq("    OB1  STL  Main cycle", text[2], "block");
         c.Eq("      Network 1: Cycle counter", text[3], "network");
         c.True(text.Contains("              A I 0.2"), "statement");
-        c.True(text.Contains("        M001: NOP 0"), "label");
+        c.True(text.Contains("        nocn: NOP 0"), "label");
         c.True(text.Contains("    basic_en  STL source"), "source");
         c.True(p.ToText(OpenPEData.Blocks.Mc7.Mc7Mnemonics.German).Contains("              U E 0.2\n"), "German mnemonics");
 

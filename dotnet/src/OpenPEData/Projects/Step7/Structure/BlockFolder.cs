@@ -136,11 +136,88 @@ internal static class BlockFolder
         return result;
     }
 
+    /// <summary>What follows the lengths of the networks in the additional part of a compiled block: the jumps that
+    /// lead to a named label, as offsets in the code.</summary>
+    public static IReadOnlyList<int> LabelJumps(byte[] additional)
+    {
+        var o = 2 + NetworkLengths(additional).Count * 2;
+        if (o + 2 > additional.Length)
+            return [];
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(additional.AsSpan(o));
+        if (o + 2 + count * 2 > additional.Length)
+            return [];
+        var jumps = new int[count];
+        for (var i = 0; i < count; i++)
+            jumps[i] = BinaryPrimitives.ReadUInt16LittleEndian(additional.AsSpan(o + 2 + i * 2)) * 2;
+        return jumps;
+    }
+
+    /// <summary>What follows the lengths of the networks in the additional part of a comment record: the names of
+    /// the jump labels, in the order of the jumps of the compiled block; five bytes each: up to four characters and
+    /// a zero byte.</summary>
+    public static IReadOnlyList<string> LabelNames(byte[] additional)
+    {
+        var o = 2 + NetworkLengths(additional).Count * 2;
+        if (o + 2 > additional.Length)
+            return [];
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(additional.AsSpan(o));
+        o += 2;
+        var names = new List<string>();
+        for (var i = 0; i < count && o + 5 <= additional.Length; i++, o += 5)
+        {
+            var end = Array.IndexOf(additional, (byte)0, o, 5);
+            names.Add(Ansi.Default.GetString(additional, o, (end < 0 ? o + 4 : end) - o));
+        }
+        return names;
+    }
+
+    /// <summary>The comments of the lines of the networks from the code part of the comment record. They follow title
+    /// and comment of a network: length of the text, lines since the entry before, flags, one byte, text.</summary>
+    public static IReadOnlyList<IReadOnlyList<LineComment>> LineComments(byte[] part, IReadOnlyList<int> lengths)
+    {
+        var result = new List<IReadOnlyList<LineComment>>(lengths.Count);
+        var start = 0;
+        foreach (var length in lengths)
+        {
+            var comments = new List<LineComment>();
+            result.Add(comments);
+            if (length < 5 || start + length > part.Length)
+            {
+                start += Math.Max(length, 0);
+                continue;
+            }
+            var end = start + length;
+            var o = start + BinaryPrimitives.ReadUInt16LittleEndian(part.AsSpan(start + 3));
+            var line = 0;
+            while (o >= start + 5 && o + 6 <= end)
+            {
+                var size = BinaryPrimitives.ReadUInt16LittleEndian(part.AsSpan(o));
+                if (o + 6 + size > end)
+                    break;
+                line += BinaryPrimitives.ReadUInt16LittleEndian(part.AsSpan(o + 2));
+                comments.Add(new LineComment(line, part[o + 4], Ansi.Default.GetString(part, o + 6, size)));
+                o += 6 + size;
+            }
+            start = end;
+        }
+        return result;
+    }
+
     private static string Text(byte[] data, int start)
     {
         var end = Array.IndexOf(data, (byte)0, start);
         return Ansi.Default.GetString(data, start, (end < 0 ? data.Length : end) - start);
     }
+}
+
+/// <summary>A comment of a line of a network. Line counts the lines of the network as the editor shows them, from 1:
+/// a block call is one line plus one per parameter, a data block access with its block (DB1.DBW 0) is one line.</summary>
+internal sealed record LineComment(int Line, int Flags, string Text)
+{
+    /// <summary>The comment stands behind the statement of the line; otherwise it is a line of its own behind that line.</summary>
+    public bool BehindStatement => (Flags & 0x80) != 0;
+    /// <summary>The statement of the line opens a data block and is not written together with the access that follows.</summary>
+    public bool OpensBlockAlone => (Flags & 0x40) != 0;
 }
 
 /// <summary>Finds files of a project by name without telling upper and lower case apart: STEP 7 writes the names in

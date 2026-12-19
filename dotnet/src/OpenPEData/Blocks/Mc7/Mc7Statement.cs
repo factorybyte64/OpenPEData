@@ -17,7 +17,7 @@ public sealed class Mc7Statement
     /// <summary>Length in bytes.</summary>
     public int Length { get; internal init; }
     /// <summary>The jump label in front of the statement when a jump of the block leads here, e.g. M001. The compiled code
-    /// holds no label names, so they are numbered in the order of the code.</summary>
+    /// holds no label names; without given names they are numbered in the order of the code.</summary>
     public string Label { get; internal set; } = "";
     /// <summary>The operation with international mnemonics, e.g. A, L, JC, CALL.</summary>
     public string Operation { get; internal init; } = "";
@@ -30,6 +30,10 @@ public sealed class Mc7Statement
     /// <summary>Offset of the statement a jump leads to; -1 for other statements.</summary>
     public int JumpTarget { get; internal init; } = -1;
 
+    /// <summary>The comment behind the statement. The compiled code holds no comments; a project adds them. A line
+    /// that is only a comment has an empty operation.</summary>
+    public string Comment { get; internal init; } = "";
+
     /// <summary>Operation and operand with international mnemonics, without the label.</summary>
     public override string ToString() => ToString(Mc7Mnemonics.International);
 
@@ -38,6 +42,8 @@ public sealed class Mc7Statement
     {
         var operation = mnemonics == Mc7Mnemonics.German ? GermanOperation(Operation) : Operation;
         var operand = mnemonics == Mc7Mnemonics.German && JumpTarget < 0 ? GermanOperand(Operand) : Operand;
+        if (operation.Length == 0)
+            return operand;
         return operand.Length == 0 ? operation : operation + " " + operand;
     }
 
@@ -82,5 +88,6 @@ public sealed class Mc7Statement
             return operand;
         if (peripheral == false && area.Length == 1 || area.Length >= 2)
             return (peripheral ? "P" : "") + (area[letter] == 'I' ? "E" : "A") + operand[(letter + 1)..];
-        return operand;    }
+        return operand;
+    }
 }

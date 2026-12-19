@@ -5282,3 +5282,46 @@ TITLE =LAR2 P##PAR5
       LAR2 P##PAR5;
 END_FUNCTION
 
+FUNCTION FC 122 : VOID
+TITLE =Comments
+//Block comment, first line
+//second line
+VERSION : 0.1
+
+BEGIN
+NETWORK
+TITLE =First network
+//Network comment, first line
+//second line
+
+      A     I      0.0; // Start button
+      A     I      0.1; 
+      =     Q      0.0; // Lamp
+NETWORK
+TITLE =Second network
+
+      A     I      0.2; 
+      JC    done; // Leave
+// A line of its own
+      NOP   0; 
+done: NOP   0; // Target
+NETWORK
+TITLE =
+
+      L     DB1.DBW    0; // Combined access
+      OPN   DB     1; 
+      L     DBW    0; // Two statements
+      T     MW   100; 
+NETWORK
+TITLE =Calls
+
+      CALL FC 1 (// Scale
+           Raw                      := MW 10,// The raw value
+           Factor                   := 2,
+           RET_VAL                  := MW 12,// The result
+           Overflow                 := M 1.0);
+      A     M      1.0; // After the call
+      CALL FC 2; // Plain call
+      NOP   0; // Last
+END_FUNCTION
+

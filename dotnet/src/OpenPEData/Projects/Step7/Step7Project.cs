@@ -129,9 +129,9 @@ public sealed class Step7Project : IDisposable
                     if (network.Title.Length > 0)
                         text.Append(": ").Append(network.Title);
                     text.Append('\n');
-                    foreach (var s in network.Statements)
+                    foreach (var s in network.Lines)
                     {
-                        text.Append("        ").Append(s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ").Append(s.ToString(mnemonics)).Append('\n');
+                        text.Append("        ").Append(s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ").Append(Line(s, mnemonics, false)).Append('\n');
                         foreach (var parameter in s.Parameters)
                             text.Append("                ").Append(parameter).Append('\n');
                     }
@@ -141,6 +141,15 @@ public sealed class Step7Project : IDisposable
                 text.Append("    ").Append(source.Name).Append("  ").Append(source.Language).Append(" source\n");
         }
         return text.ToString();
+    }
+
+    /// <summary>A line as text: label, statement, comment.</summary>
+    internal static string Line(Mc7Statement s, Mc7Mnemonics mnemonics, bool label = true)
+    {
+        var text = (label && s.Label.Length > 0 ? s.Label + ": " : "") + s.ToString(mnemonics);
+        if (s.Comment.Length > 0 || s.Operation.Length == 0)
+            text += (text.Length > 0 ? " " : "") + "//" + s.Comment;
+        return text;
     }
 
     /// <summary>Writes the sources of the project as files into a folder: one folder per S7 program, the files named
@@ -339,7 +348,21 @@ public sealed class Step7Project : IDisposable
         var declarationText = raw.Declaration is null ? "" : Ansi.Default.GetString(raw.Declaration.Code);
         var declaration = DeclarationText.Parse(declarationText);
         var code = raw.Compiled?.Code ?? [];
-        var statements = codeLengths.Count > 0 ? Mc7Decoder.Decode(code, Names(type, declaration, typeOf)) : [];
+        var names = Names(type, declaration, typeOf);
+        var labelNames = raw.Comments is null || raw.Compiled is null ? [] : BlockFolder.LabelNames(raw.Comments.Additional);
+        if (codeLengths.Count > 0 && labelNames.Count > 0)
+        {
+            // the compiled block lists the jumps to the named labels, the comment record the names
+            var jumps = BlockFolder.LabelJumps(raw.Compiled!.Additional);
+            var byOffset = Mc7Decoder.Decode(code).Where(s => s.JumpTarget >= 0).ToDictionary(s => s.Offset, s => s.JumpTarget);
+            var labels = new Dictionary<int, string>();
+            for (var i = 0; i < jumps.Count && i < labelNames.Count; i++)
+                if (byOffset.TryGetValue(jumps[i], out var target))
+                    labels.TryAdd(target, labelNames[i]);
+            names = new Mc7Names { Parameters = names.Parameters, Local = names.Local, Instance = names.Instance, Labels = labels };
+        }
+        var statements = codeLengths.Count > 0 ? Mc7Decoder.Decode(code, names) : [];
+        var lineComments = raw.Comments is null ? [] : BlockFolder.LineComments(raw.Comments.Code, BlockFolder.NetworkLengths(raw.Comments.Additional));
         var networks = new List<Step7Network>();
         var start = 0;
         for (var i = 0; i < Math.Max(codeLengths.Count, type is "DB" or "SDB" or "UDT" or "VAT" ? 0 : titles.Count); i++)
@@ -355,6 +378,7 @@ public sealed class Step7Project : IDisposable
                 CodeLength = length,
                 Statements = [.. statements.Where(s => s.Offset >= from && s.Offset < to)],
             });
+            networks[^1] = Lined(networks[^1], i < lineComments.Count ? lineComments[i] : []);
             start = to;
         }
 
@@ -379,6 +403,17 @@ public sealed class Step7Project : IDisposable
             Networks = networks,
         };
     }
+
+    private static Step7Network Lined(Step7Network n, IReadOnlyList<LineComment> comments) => new()
+    {
+        Number = n.Number,
+        Title = n.Title,
+        Comment = n.Comment,
+        CodeOffset = n.CodeOffset,
+        CodeLength = n.CodeLength,
+        Statements = n.Statements,
+        Lines = StatementLines.Build(n.Statements, comments),
+    };
 
     private static Step7Variable Variable(DeclaredVariable v) => new()
     {

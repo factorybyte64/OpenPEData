@@ -50,7 +50,7 @@ public static partial class Mc7DecoderTests
     {
         var c = new Check("MC7 statements of the source");
         using var p = Step7Project.Open(Sample());
-        var blocks = p.GetContent().Programs[0].Blocks.Where(b => b.Type == "FC" && b.Number >= 100).ToList();
+        var blocks = p.GetContent().Programs[0].Blocks.Where(b => b.Type == "FC" && b.Number is >= 100 and <= 121).ToList();
         c.Eq(8, blocks.Count, "functions with statements");
         int networks = 0, calls = 0;
         foreach (var n in blocks.SelectMany(b => b.Networks))
@@ -102,7 +102,7 @@ public static partial class Mc7DecoderTests
         // jumps and their labels
         var fb1 = blocks.Single(b => b.Name == "FB1");
         var jumps = Mc7Decoder.Decode(fb1.Code.Span).Where(s => s.JumpTarget >= 0).ToList();
-                c.Eq(2, jumps.Count, "jumps of FB1");
+        c.Eq(2, jumps.Count, "jumps of FB1");
 
         // the parameters of a function, with and without names
         var fc1 = blocks.Single(b => b.Name == "FC1");
@@ -120,10 +120,7 @@ public static partial class Mc7DecoderTests
         c.Done();
     }
 
-    [GeneratedRegex(@"^(\w+):\s*(.*)$")]
-    private static partial Regex LabelledLine();
-
-    /// <summary>The networks of a block of an STL source: the statements with single spaces, labels numbered.</summary>
+    /// <summary>The networks of a block of an STL source: the statements with single spaces.</summary>
     static List<string> SourceNetworks(string source, string blockLine)
     {
         var lines = source.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
@@ -145,22 +142,11 @@ public static partial class Mc7DecoderTests
         if (current is not null)
             networks.Add(string.Join(" ; ", current));
 
-        // the labels of the block, numbered like the decoder does: in the order of the code
-        var labels = networks.SelectMany(n => n.Split(" ; ")).Select(s => LabelledLine().Match(s)).Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
-        return [.. networks.Select(n => string.Join(" ; ", n.Split(" ; ").Select(s =>
-        {
-            var words = s.Split(' ');
-            for (var w = 0; w < words.Length; w++)
-            {
-                var name = words[w].TrimEnd(':');
-                if (labels.Contains(name))
-                    words[w] = "M" + (labels.IndexOf(name) + 1).ToString("000") + (words[w].EndsWith(':') ? ":" : "");
-            }
-            var text = string.Join(' ', words);
-            var qualified = QualifiedAccess().Match(text);
-            return qualified.Success ? QualifiedAccess().Replace(text, "OPN DB $2 ; $1 $3 $4") : text;
-        })))];
+        return networks;
     }
+
+    static string LineText(Step7Network n) =>
+        string.Join(" ; ", n.Lines.Select(s => (s.Label.Length > 0 ? s.Label + ": " : "") + s));
 
     [Test]
     public static void LikeTheSource()
@@ -176,7 +162,7 @@ public static partial class Mc7DecoderTests
             c.Eq(written.Count, block.Networks.Count, $"{name}: networks");
             for (var i = 0; i < written.Count && i < block.Networks.Count; i++)
             {
-                var decoded = Text(block.Networks[i]);
+                var decoded = LineText(block.Networks[i]);
                 if (written[i].Contains("CALL "))
                 {
                     // a call is kept as the statements that pass the parameters; what follows it reads like the source
@@ -202,6 +188,30 @@ public static partial class Mc7DecoderTests
         var udt = program.Blocks.Single(b => b.Type == "UDT");
         c.Eq("Label : STRING[8]", udt.Interface[0].Variables[^1].ToString(), "string");
         c.Eq("'M1'", udt.Interface[0].Variables[^1].InitialValue, "initial value of the string");
+        c.Done();
+    }
+
+    [Test]
+    public static void LinesWithComments()
+    {
+        var c = new Check("MC7 lines with comments");
+        using var p = Step7Project.Open(Sample());
+        var fc = p.GetContent().Programs[0].Blocks.Single(b => b.Name == "FC122");
+        static string Lines(Step7Network n) => string.Join(" | ", n.Lines.Select(s => (s.Label.Length > 0 ? s.Label + ": " : "") + s + (s.Comment.Length > 0 ? " //" + s.Comment : "")));
+        c.Eq("Comments", fc.Title, "title");
+        c.Eq("Block comment, first line\nsecond line\n", fc.Comment, "comment of the block");
+        c.Eq("Network comment, first line\nsecond line", fc.Networks[0].Comment, "comment of the network");
+        c.Eq("A I 0.0 // Start button | A I 0.1 | = Q 0.0 // Lamp", Lines(fc.Networks[0]), "comments behind statements");
+        c.Eq("A I 0.2 | JC done // Leave |  // A line of its own | NOP 0 | done: NOP 0 // Target", Lines(fc.Networks[1]), "label and a line of comment");
+        c.Eq("L DB1.DBW 0 // Combined access | OPN DB 1 | L DBW 0 // Two statements | T MW 100", Lines(fc.Networks[2]), "access with the data block");
+        c.Eq("", fc.Networks[1].Lines[2].Operation, "a line of comment has no operation");
+        c.Eq("OPN DB 1 ; L DBW 0 ; OPN DB 1 ; L DBW 0 ; T MW 100", Text(fc.Networks[2]), "the statements of the code");
+        var access = fc.Networks[2].Lines[0];
+        c.Eq((fc.Networks[2].CodeOffset, 6), (access.Offset, access.Length), "the line covers both statements");
+        c.Eq("L DB1.DBW 0", access.ToString(Mc7Mnemonics.German), "German mnemonics of the access");
+        c.Eq("L DB1.DBW 0 // Combined access", fc.Networks[2].ToJson()["lines"]![0]!.GetValue<string>(), "JSON");
+        c.Eq("done: NOP 0 // Target", fc.Networks[1].ToJson()["lines"]![4]!.GetValue<string>(), "JSON with label");
+        c.True(p.ToText().Contains("              JC done // Leave\n              // A line of its own\n"), "text");
         c.Done();
     }
 

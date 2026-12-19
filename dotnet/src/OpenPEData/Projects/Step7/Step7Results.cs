@@ -196,6 +196,9 @@ public sealed class Step7Network
     public int CodeLength { get; internal init; }
     /// <summary>The statements of the network, decoded from the compiled code.</summary>
     public IReadOnlyList<Mc7Statement> Statements { get; internal init; } = [];
+    /// <summary>The statements as the editor shows them: the access to a data block with its block as one statement
+    /// (L DB1.DBW 0), with the comments of the lines and the lines that are only a comment.</summary>
+    public IReadOnlyList<Mc7Statement> Lines { get; internal init; } = [];
 
     public override string ToString() => $"Network {Number}: {Title}";
 
@@ -206,6 +209,7 @@ public sealed class Step7Network
         ["comment"] = Comment,
         ["codeLength"] = CodeLength,
         ["statements"] = new JsonArray([.. Statements.Select(s => (JsonNode)((s.Label.Length > 0 ? s.Label + ": " : "") + s))]),
+        ["lines"] = new JsonArray([.. Lines.Select(s => (JsonNode)Step7Project.Line(s, Mc7Mnemonics.International))]),
     };
 }
 

@@ -26,14 +26,19 @@ public static class Mc7Decoder
         if (o < c.Length)
             list.Add(Unknown(c, o, c.Length - o));
 
-        // labels: numbered in the order of the code
+        // labels: the given names, the others numbered in the order of the code
         var byOffset = new Dictionary<int, Mc7Statement>();
         foreach (var s in list)
             byOffset[s.Offset] = s;
         var number = 0;
         foreach (var target in list.Where(s => s.JumpTarget >= 0).Select(s => s.JumpTarget).Distinct().Order())
             if (byOffset.TryGetValue(target, out var at))
-                at.Label = "M" + (++number).ToString("000", CultureInfo.InvariantCulture);
+            {
+                number++;
+                at.Label = names.Labels is not null && names.Labels.TryGetValue(target, out var name) && name.Length > 0
+                    ? name
+                    : "M" + number.ToString("000", CultureInfo.InvariantCulture);
+            }
         foreach (var s in list.Where(s => s.JumpTarget >= 0))
             if (byOffset.TryGetValue(s.JumpTarget, out var at))
                 s.Operand = at.Label;
@@ -632,6 +637,8 @@ public sealed class Mc7Names
     /// <summary>The name of the variable of a function block at a bit address of its instance with a size of 1, 8, 16 or
     /// 32 bits; null when there is none.</summary>
     public Func<int, int, string?>? Instance { get; init; }
+    /// <summary>The names of jump labels by the offset of the statement they stand in front of.</summary>
+    public IReadOnlyDictionary<int, string>? Labels { get; init; }
 
     internal string Parameter(int number) =>
         "#" + (number >= 1 && number <= Parameters.Count && Parameters[number - 1].Length > 0 ? Parameters[number - 1] : "PAR" + number);
