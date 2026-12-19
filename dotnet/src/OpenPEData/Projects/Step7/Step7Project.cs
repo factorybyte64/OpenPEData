@@ -182,12 +182,30 @@ public sealed class Step7Project : IDisposable
         var raw = Try(key, () => BlockFolder.Read(folder));
         if (raw is null)
             return [];
+        // the declarations of data types and function blocks, for variables of these types
+        var declarations = new Dictionary<string, List<DeclaredSection>?>(StringComparer.Ordinal);
+        List<DeclaredSection>? TypeOf(string type)
+        {
+            if (declarations.TryGetValue(type, out var known))
+                return known;
+            declarations[type] = null;   // a type that contains itself ends here
+            var space = type.IndexOf(' ');
+            if (space > 0 && int.TryParse(type.AsSpan(space + 1), out var number))
+            {
+                var code = type[..space] switch { "UDT" => 0, "FB" => 14, "SFB" => 15, _ => -1 };
+                var block = raw.FirstOrDefault(b => b.TypeCode == code && b.Number == number && b.Declaration is not null);
+                if (block is not null)
+                    declarations[type] = DeclarationText.Parse(Ansi.Default.GetString(block.Declaration!.Code));
+            }
+            return declarations[type];
+        }
+
         var blocks = new List<Step7Block>();
         foreach (var r in raw)
         {
             try
             {
-                blocks.Add(ToBlock(r));
+                blocks.Add(ToBlock(r, TypeOf));
             }
             catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException)
             {
@@ -197,7 +215,7 @@ public sealed class Step7Project : IDisposable
         return [.. blocks.OrderBy(x => Array.IndexOf(TypeOrder, x.Type) is var i && i < 0 ? TypeOrder.Length : i).ThenBy(x => x.Number)];
     }
 
-    private static Step7Block ToBlock(RawBlock raw)
+    private static Step7Block ToBlock(RawBlock raw, Func<string, List<DeclaredSection>?> typeOf)
     {
         var type = raw.TypeCode switch
         {
@@ -229,8 +247,10 @@ public sealed class Step7Project : IDisposable
 
         var codeLengths = raw.Compiled is null || type is "DB" or "SDB" ? [] : BlockFolder.NetworkLengths(raw.Compiled.Additional);
         var titles = raw.Comments is null ? [] : BlockFolder.NetworkTitles(raw.Comments.Code, BlockFolder.NetworkLengths(raw.Comments.Additional));
+        var declarationText = raw.Declaration is null ? "" : Ansi.Default.GetString(raw.Declaration.Code);
+        var declaration = DeclarationText.Parse(declarationText);
         var code = raw.Compiled?.Code ?? [];
-        var statements = codeLengths.Count > 0 ? Mc7Decoder.Decode(code) : [];
+        var statements = codeLengths.Count > 0 ? Mc7Decoder.Decode(code, Names(type, declaration, typeOf)) : [];
         var networks = new List<Step7Network>();
         var start = 0;
         for (var i = 0; i < Math.Max(codeLengths.Count, type is "DB" or "SDB" or "UDT" or "VAT" ? 0 : titles.Count); i++)
@@ -265,8 +285,50 @@ public sealed class Step7Project : IDisposable
             InterfaceModified = raw.Compiled is null ? null : Step7Time.Read(raw.Compiled.Row.Bytes("TIMESTAMP2")),
             IsKnowHowProtected = (raw.Compiled?.Row.Int("PASSWORD") ?? 0) != 0,
             Code = code,
-            Declaration = raw.Declaration is null ? "" : Ansi.Default.GetString(raw.Declaration.Code),
+            Declaration = declarationText,
+            Interface = [.. declaration.Select(s => new Step7InterfaceSection { Name = s.Name, Variables = [.. s.Variables.Select(Variable)] })],
             Networks = networks,
+        };
+    }
+
+    private static Step7Variable Variable(DeclaredVariable v) => new()
+    {
+        Name = v.Name,
+        DataType = v.Type,
+        InitialValue = v.Initial,
+        Comment = v.Comment,
+        Members = [.. v.Members.Select(Variable)],
+    };
+
+    /// <summary>The names the statements of a block use: the parameters of a function by their number, the variables
+    /// of a function block by their address in the instance, temporary variables by their address in the local data.</summary>
+    private static Mc7Names Names(string type, List<DeclaredSection> declaration, Func<string, List<DeclaredSection>?> typeOf)
+    {
+        static Func<int, int, string?>? Lookup(DeclarationLayout layout)
+        {
+            if (layout.Placed.Count == 0)
+                return null;
+            var byAddress = new Dictionary<(int, int), string>();
+            foreach (var p in layout.Placed)
+                byAddress.TryAdd((p.BitAddress, p.Bits), p.Path);
+            return (address, bits) => byAddress.GetValueOrDefault((address, bits));
+        }
+
+        var temporary = new DeclarationLayout(typeOf);
+        temporary.Place(declaration.Where(s => s.Name == "TEMP"));
+        var parameters = declaration.Where(s => s.Name is "IN" or "OUT" or "IN_OUT");
+        Func<int, int, string?>? instance = null;
+        if (type is "FB" or "SFB")
+        {
+            var layout = new DeclarationLayout(typeOf);
+            layout.Place(declaration.Where(s => s.Name != "TEMP"));
+            instance = Lookup(layout);
+        }
+        return new Mc7Names
+        {
+            Parameters = type is "FC" or "SFC" ? [.. parameters.SelectMany(s => s.Variables).Select(v => v.Name)] : [],
+            Local = Lookup(temporary),
+            Instance = instance,
         };
     }
 

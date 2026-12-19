@@ -103,6 +103,9 @@ public sealed class Step7Block
     public int CodeLength => Code.Length;
     /// <summary>The declaration as STEP 7 stores it as text; empty when the project holds none.</summary>
     public string Declaration { get; internal init; } = "";
+    /// <summary>The declaration in sections: IN, OUT, IN_OUT, STAT, TEMP. A data block or data type has the one
+    /// section STAT.</summary>
+    public IReadOnlyList<Step7InterfaceSection> Interface { get; internal init; } = [];
     public IReadOnlyList<Step7Network> Networks { get; internal init; } = [];
 
     public override string ToString() => Name;
@@ -124,8 +127,58 @@ public sealed class Step7Block
         ["knowHowProtected"] = IsKnowHowProtected,
         ["codeLength"] = CodeLength,
         ["declaration"] = Declaration,
+        ["interface"] = new JsonArray([.. Interface.Select(s => s.ToJson())]),
         ["networks"] = new JsonArray([.. Networks.Select(n => n.ToJson())]),
     };
+}
+
+/// <summary>A section of the declaration of a block.</summary>
+public sealed class Step7InterfaceSection
+{
+    internal Step7InterfaceSection() { }
+
+    /// <summary>IN, OUT, IN_OUT, STAT or TEMP.</summary>
+    public string Name { get; internal init; } = "";
+    public IReadOnlyList<Step7Variable> Variables { get; internal init; } = [];
+
+    public override string ToString() => Name;
+
+    public JsonObject ToJson() => new()
+    {
+        ["name"] = Name,
+        ["variables"] = new JsonArray([.. Variables.Select(v => v.ToJson())]),
+    };
+}
+
+/// <summary>A variable of the declaration of a block.</summary>
+public sealed class Step7Variable
+{
+    internal Step7Variable() { }
+
+    public string Name { get; internal init; } = "";
+    /// <summary>E.g. INT, UDT 1, ARRAY [1..4] OF WORD, STRING[8], STRUCT.</summary>
+    public string DataType { get; internal init; } = "";
+    /// <summary>The initial value as written in the declaration; empty when there is none.</summary>
+    public string InitialValue { get; internal init; } = "";
+    public string Comment { get; internal init; } = "";
+    /// <summary>The members of a structure.</summary>
+    public IReadOnlyList<Step7Variable> Members { get; internal init; } = [];
+
+    public override string ToString() => $"{Name} : {DataType}";
+
+    public JsonObject ToJson()
+    {
+        var json = new JsonObject
+        {
+            ["name"] = Name,
+            ["dataType"] = DataType,
+            ["initialValue"] = InitialValue,
+            ["comment"] = Comment,
+        };
+        if (Members.Count > 0)
+            json["members"] = new JsonArray([.. Members.Select(m => m.ToJson())]);
+        return json;
+    }
 }
 
 /// <summary>A network of a code block.</summary>

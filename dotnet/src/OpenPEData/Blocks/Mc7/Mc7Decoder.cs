@@ -9,20 +9,17 @@ public static class Mc7Decoder
     /// <summary>The statements of a block or of a part of it. Bytes that are no known statement come back as statements
     /// with IsKnown false, two bytes each; nothing is thrown.</summary>
     /// <param name="code">The compiled code.</param>
-    /// <param name="parameterNames">The names of the parameters of a function in the order of its interface; a parameter
-    /// without a name is written as PAR and its number, e.g. #PAR1.</param>
-    public static IReadOnlyList<Mc7Statement> Decode(ReadOnlySpan<byte> code, IReadOnlyList<string>? parameterNames = null)
+    /// <param name="names">The names of the variables of the block; without them a parameter of a function is written as
+    /// PAR and its number, e.g. #PAR1, and the other variables as addresses.</param>
+    public static IReadOnlyList<Mc7Statement> Decode(ReadOnlySpan<byte> code, Mc7Names? names = null)
     {
         var c = code.ToArray();
-        string Parameter(int number) =>
-            "#" + (parameterNames is not null && number >= 1 && number <= parameterNames.Count && parameterNames[number - 1].Length > 0
-                ? parameterNames[number - 1]
-                : "PAR" + N(number));
+        names ??= Mc7Names.None;
         var list = new List<Mc7Statement>();
         var o = 0;
         while (o + 1 < c.Length)
         {
-            var s = One(c, o, Parameter);
+            var s = One(c, o, names);
             list.Add(s);
             o += s.Length;
         }
@@ -88,7 +85,7 @@ public static class Mc7Decoder
         return $"P#{area}{N(bits >> 3)}.{bits & 7}";
     }
 
-    private static Mc7Statement One(byte[] c, int o, Func<int, string> parameter)
+    private static Mc7Statement One(byte[] c, int o, Mc7Names names)
     {
         int b0 = c[o], b1 = c[o + 1];
         var left = c.Length - o;
@@ -104,6 +101,8 @@ public static class Mc7Decoder
             var operation = hi >= 8 ? second : first;
             if (left < 4 || operation is null || bit > 7 || (hi & 7) is 0 or 7)
                 return null;
+            if ((hi & 7) == 6 && names.Local?.Invoke(w * 8 + bit, 1) is { } local)
+                return S(4, operation, "#" + local);
             return S(4, operation, $"{BitAreas[hi & 7]} {N(w)}.{bit}");
         }
 
@@ -272,7 +271,9 @@ public static class Mc7Decoder
                     var operation = hi < 8
                         ? k switch { 0 => "A", 1 => "AN", 2 => "O", 3 => "ON", 4 => "X", 5 => "XN", _ => null }
                         : k switch { 0 => "S", 1 => "R", 2 => "=", 4 => "FP", 5 => "FN", _ => null };
-                    if (operation is not null && (hi & 7) is not (0 or 7))
+                    if (operation is not null && (hi & 7) == 5 && (b1 & 8) != 0 && names.Instance?.Invoke(w, 1) is { } member)
+                        result = S(4, operation, "#" + member);
+                    else if (operation is not null && (hi & 7) is not (0 or 7))
                         result = S(4, operation, $"{BitAreas[hi & 7]} [{((b1 & 8) != 0 ? "AR2" : "AR1")},{BitPointer(w)}]");
                 }
                 break;
@@ -281,7 +282,9 @@ public static class Mc7Decoder
             {
                 int area = b1 >> 4, k = b1 & 15;
                 if (left >= 4 && area <= 6 && k is (>= 1 and <= 3) or (>= 5 and <= 7))
-                    result = S(4, k < 4 ? "L" : "T", DataArea(area, "BWD"[(k & 3) - 1], k > 4) + " " + N(w));
+                    result = area == 6 && names.Local?.Invoke(w * 8, 4 << (k & 3)) is { } local
+                        ? S(4, k < 4 ? "L" : "T", "#" + local)
+                        : S(4, k < 4 ? "L" : "T", DataArea(area, "BWD"[(k & 3) - 1], k > 4) + " " + N(w));
                 break;
             }
 
@@ -302,7 +305,9 @@ public static class Mc7Decoder
             {
                 int area = b1 >> 4, k = b1 & 7;
                 if (left >= 4 && area <= 6 && k is (>= 1 and <= 3) or (>= 5 and <= 7))
-                    result = S(4, k < 4 ? "L" : "T", $"{DataArea(area, "BWD"[(k & 3) - 1], k > 4)} [{((b1 & 8) != 0 ? "AR2" : "AR1")},{BitPointer(w)}]");
+                    result = area == 5 && (b1 & 8) != 0 && names.Instance?.Invoke(w, 4 << (k & 3)) is { } member
+                        ? S(4, k < 4 ? "L" : "T", "#" + member)
+                        : S(4, k < 4 ? "L" : "T", $"{DataArea(area, "BWD"[(k & 3) - 1], k > 4)} [{((b1 & 8) != 0 ? "AR2" : "AR1")},{BitPointer(w)}]");
                 break;
             }
             case 0xBF:
@@ -317,7 +322,7 @@ public static class Mc7Decoder
                 }
                 break;
 
-            case 0xFB: result = Extended(b1, left, w, S, Call, parameter); break;
+            case 0xFB: result = Extended(b1, left, w, S, Call, names.Parameter); break;
             case 0xFE: result = Registers(c, o, b1, left, w, S); break;
             case 0xFF:
                 if (b1 == 0xFF)
@@ -612,4 +617,22 @@ public static class Mc7Decoder
         Part(1, "MS");
         return text.ToString();
     }
+}
+
+/// <summary>The names of the variables of a block, for statements that read like the source.</summary>
+public sealed class Mc7Names
+{
+    internal static readonly Mc7Names None = new();
+
+    /// <summary>The parameters of a function in the order of its declaration: inputs, outputs, in/outs.</summary>
+    public IReadOnlyList<string> Parameters { get; init; } = [];
+    /// <summary>The name of the temporary variable at a bit address of the local data with a size of 1, 8, 16 or 32
+    /// bits; null when there is none.</summary>
+    public Func<int, int, string?>? Local { get; init; }
+    /// <summary>The name of the variable of a function block at a bit address of its instance with a size of 1, 8, 16 or
+    /// 32 bits; null when there is none.</summary>
+    public Func<int, int, string?>? Instance { get; init; }
+
+    internal string Parameter(int number) =>
+        "#" + (number >= 1 && number <= Parameters.Count && Parameters[number - 1].Length > 0 ? Parameters[number - 1] : "PAR" + number);
 }

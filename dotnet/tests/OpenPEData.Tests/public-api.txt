@@ -4,10 +4,15 @@ namespace OpenPEData
     OpenPEDataException: new(System.String message, System.String path = null, System.Exception inner = null)
 namespace OpenPEData.Blocks.Mc7
   static class Mc7Decoder
-    Mc7Decoder: static System.Collections.Generic.IReadOnlyList<OpenPEData.Blocks.Mc7.Mc7Statement> Decode(System.ReadOnlySpan<System.Byte> code, System.Collections.Generic.IReadOnlyList<System.String> parameterNames = null)
+    Mc7Decoder: static System.Collections.Generic.IReadOnlyList<OpenPEData.Blocks.Mc7.Mc7Statement> Decode(System.ReadOnlySpan<System.Byte> code, OpenPEData.Blocks.Mc7.Mc7Names names = null)
   enum Mc7Mnemonics
     Mc7Mnemonics: German = 1
     Mc7Mnemonics: International = 0
+  sealed class Mc7Names
+    Mc7Names: System.Collections.Generic.IReadOnlyList<System.String> Parameters { get; set; }
+    Mc7Names: System.Func<System.Int32, System.Int32, System.String> Instance { get; set; }
+    Mc7Names: System.Func<System.Int32, System.Int32, System.String> Local { get; set; }
+    Mc7Names: new()
   sealed class Mc7Statement
     Mc7Statement: System.Boolean IsKnown { get; }
     Mc7Statement: System.Collections.Generic.IReadOnlyList<System.String> Parameters { get; }
@@ -810,6 +815,7 @@ namespace OpenPEData.Projects.Step7
     NotAStep7ProjectException: new(System.String message, System.String path = null, System.Exception inner = null)
   sealed class Step7Block
     Step7Block: System.Boolean IsKnowHowProtected { get; }
+    Step7Block: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7InterfaceSection> Interface { get; }
     Step7Block: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Network> Networks { get; }
     Step7Block: System.DateTime? InterfaceModified { get; }
     Step7Block: System.DateTime? Modified { get; }
@@ -828,6 +834,11 @@ namespace OpenPEData.Projects.Step7
     Step7Block: System.String Type { get; }
     Step7Block: System.String Version { get; }
     Step7Block: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class Step7InterfaceSection
+    Step7InterfaceSection: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Variable> Variables { get; }
+    Step7InterfaceSection: System.String Name { get; }
+    Step7InterfaceSection: System.String ToString()
+    Step7InterfaceSection: System.Text.Json.Nodes.JsonObject ToJson()
   sealed class Step7Issue
     Step7Issue: System.Boolean Equals(OpenPEData.Projects.Step7.Step7Issue other)
     Step7Issue: System.Boolean Equals(System.Object obj)
@@ -886,6 +897,14 @@ namespace OpenPEData.Projects.Step7
     Step7Source: System.String Text { get; }
     Step7Source: System.String ToString()
     Step7Source: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class Step7Variable
+    Step7Variable: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Variable> Members { get; }
+    Step7Variable: System.String Comment { get; }
+    Step7Variable: System.String DataType { get; }
+    Step7Variable: System.String InitialValue { get; }
+    Step7Variable: System.String Name { get; }
+    Step7Variable: System.String ToString()
+    Step7Variable: System.Text.Json.Nodes.JsonObject ToJson()
 namespace OpenPEData.Projects.Tia
   sealed class CommitCheck : OpenPEData.Projects.Tia.TiaContentObject
     CommitCheck: System.Boolean? ChainOk { get; }

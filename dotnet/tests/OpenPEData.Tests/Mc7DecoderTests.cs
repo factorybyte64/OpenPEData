@@ -24,15 +24,7 @@ public static partial class Mc7DecoderTests
         ["L 65535"] = "L L#65535",
         ["L TOD#0:0:0.0"] = "L TOD#0:0:0.000",
         ["L TOD#1:2:3.4"] = "L TOD#1:2:3.400",
-        // temporary variables are addresses of the local data
-        ["L #PAR20"] = "L LW 0",
-        ["T #PAR20"] = "T LW 0",
-        ["A #PAR21"] = "A L 2.0",
-        ["= #PAR21"] = "= L 2.0",
-        ["L #PAR22"] = "L LD 4",
-        ["T #PAR22"] = "T LD 4",
-        ["L #PAR23"] = "L LB 8",
-        ["T #PAR23"] = "T LB 8",
+        // the pointer to a temporary variable is a pointer into the local data
         ["L P##PAR5"] = "L P#L 0.0",
         ["LAR1 P##PAR5"] = "LAR1 P#L 0.0",
         ["LAR2 P##PAR5"] = "LAR2 P#L 0.0",
@@ -114,15 +106,102 @@ public static partial class Mc7DecoderTests
 
         // the parameters of a function, with and without names
         var fc1 = blocks.Single(b => b.Name == "FC1");
-        c.Eq("L #PAR1 ; ITD ; L #PAR2 ; ITD ; *D ; T LD 0", Text(fc1.Networks[0]), "parameters by number");
-        var named = Mc7Decoder.Decode(fc1.Code.Span, ["Raw", "Factor"]);
-        c.Eq("L #Raw|L #Factor|= #PAR4|T #PAR3", string.Join("|", named.Where(s => s.Operand.StartsWith('#')).Select(s => s.ToString()).Distinct()), "parameters by name");
+        c.Eq("L #Raw ; ITD ; L #Factor ; ITD ; *D ; T #Product", Text(fc1.Networks[0]), "names of the declaration");
+        var plain = Mc7Decoder.Decode(fc1.Code.Span).Take(6);
+        c.Eq("L #PAR1 ; ITD ; L #PAR2 ; ITD ; *D ; T LD 0", string.Join(" ; ", plain), "without names");
+        var named = Mc7Decoder.Decode(fc1.Code.Span, new Mc7Names { Parameters = ["Raw", "Factor"], Local = (address, bits) => address == 0 && bits == 32 ? "P" : null });
+        c.Eq("L #Raw|L #Factor|T #P|L #P|= #PAR4|T #PAR3", string.Join("|", named.Where(s => s.Operand.StartsWith('#')).Select(s => s.ToString()).Distinct()), "names given");
         c.True(jumps.All(j => j.Operand.StartsWith('M')), "every jump names its label");
 
         // a call of a function: the pointers to the parameters belong to the call
         var call = blocks.SelectMany(b => b.Networks).Single(n => n.Title.StartsWith("CALL FC 1 ")).Statements.Single(s => s.Operation == "UC");
         c.Eq("UC FC 1", call.ToString(), "call");
         c.Eq("P#M 30.0|P#V 13.0|P#M 32.0|P#M 30.0", string.Join("|", call.Parameters), "parameters of the call");
+        c.Done();
+    }
+
+    [GeneratedRegex(@"^(\w+):\s*(.*)$")]
+    private static partial Regex LabelledLine();
+
+    /// <summary>The networks of a block of an STL source: the statements with single spaces, labels numbered.</summary>
+    static List<string> SourceNetworks(string source, string blockLine)
+    {
+        var lines = source.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        var start = lines.FindIndex(l => l.StartsWith(blockLine));
+        var networks = new List<string>();
+        List<string>? current = null;
+        for (var i = lines.FindIndex(start, l => l == "BEGIN") + 1; i < lines.Count && !lines[i].StartsWith("END_"); i++)
+        {
+            var line = lines[i].Trim();
+            if (line == "NETWORK")
+            {
+                if (current is not null)
+                    networks.Add(string.Join(" ; ", current));
+                current = [];
+            }
+            else if (line.Length > 0 && !line.StartsWith("TITLE") && current is not null)
+                current.Add(string.Join(' ', line.TrimEnd(';').Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+        }
+        if (current is not null)
+            networks.Add(string.Join(" ; ", current));
+
+        // the labels of the block, numbered like the decoder does: in the order of the code
+        var labels = networks.SelectMany(n => n.Split(" ; ")).Select(s => LabelledLine().Match(s)).Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
+        return [.. networks.Select(n => string.Join(" ; ", n.Split(" ; ").Select(s =>
+        {
+            var words = s.Split(' ');
+            for (var w = 0; w < words.Length; w++)
+            {
+                var name = words[w].TrimEnd(':');
+                if (labels.Contains(name))
+                    words[w] = "M" + (labels.IndexOf(name) + 1).ToString("000") + (words[w].EndsWith(':') ? ":" : "");
+            }
+            var text = string.Join(' ', words);
+            var qualified = QualifiedAccess().Match(text);
+            return qualified.Success ? QualifiedAccess().Replace(text, "OPN DB $2 ; $1 $3 $4") : text;
+        })))];
+    }
+
+    [Test]
+    public static void LikeTheSource()
+    {
+        var c = new Check("MC7 like the source");
+        using var p = Step7Project.Open(Sample());
+        var program = p.GetContent().Programs[0];
+        var source = program.Sources.Single(s => s.Name == "basic_en").Text;
+        foreach (var (name, line) in new[] { ("FC1", "FUNCTION FC 1 "), ("FB1", "FUNCTION_BLOCK FB 1"), ("OB1", "ORGANIZATION_BLOCK OB 1") })
+        {
+            var block = program.Blocks.Single(b => b.Name == name);
+            var written = SourceNetworks(source, line);
+            c.Eq(written.Count, block.Networks.Count, $"{name}: networks");
+            for (var i = 0; i < written.Count && i < block.Networks.Count; i++)
+            {
+                var decoded = Text(block.Networks[i]);
+                if (written[i].Contains("CALL "))
+                {
+                    // a call is kept as the statements that pass the parameters; what follows it reads like the source
+                    var after = written[i][(written[i].LastIndexOf(") ; ", StringComparison.Ordinal) + 4)..];
+                    if (written[i].EndsWith(')'))
+                        c.True(decoded.StartsWith("BLD "), $"{name} network {i + 1}: call");
+                    else
+                        c.True(decoded.EndsWith(after), $"{name} network {i + 1}: '{decoded}' ends with '{after}'");
+                }
+                else
+                    c.Eq(written[i], decoded, $"{name} network {i + 1}");
+            }
+        }
+        var fb1 = program.Blocks.Single(b => b.Name == "FB1");
+        c.Eq("IN,OUT,IN_OUT,STAT,TEMP", string.Join(",", fb1.Interface.Select(s => s.Name)), "sections of the function block");
+        c.Eq("Start : BOOL|Stop : BOOL|Setpoint : INT", string.Join("|", fb1.Interface[0].Variables), "inputs");
+        c.Eq("100", fb1.Interface[0].Variables[2].InitialValue, "initial value");
+        c.Eq("Speed setpoint", fb1.Interface[0].Variables[2].Comment, "comment of a variable");
+        var db1 = program.Blocks.Single(b => b.Name == "DB1");
+        c.Eq("STAT", string.Join(",", db1.Interface.Select(s => s.Name)), "section of the data block");
+        c.Eq("Cycles : INT|Limit : INT|Enable : BOOL|Done : BOOL|Level : REAL|Stamp : DATE_AND_TIME|Motor : UDT 1|Values : ARRAY [1..4] OF WORD|Delay : S5TIME|Total : DINT",
+            string.Join("|", db1.Interface[0].Variables), "variables of the data block");
+        var udt = program.Blocks.Single(b => b.Type == "UDT");
+        c.Eq("Label : STRING[8]", udt.Interface[0].Variables[^1].ToString(), "string");
+        c.Eq("'M1'", udt.Interface[0].Variables[^1].InitialValue, "initial value of the string");
         c.Done();
     }
 
