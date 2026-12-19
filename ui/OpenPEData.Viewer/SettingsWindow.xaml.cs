@@ -65,6 +65,7 @@ public partial class SettingsWindow : Window
         FolderText.Text = ViewerSettings.Folder;
         FooterHint.Text = "Saved in " + ViewerSettings.Folder;
         Changelog.Fill(ChangelogList, this);
+        FillLicenseTabs();
 
         Nav.SelectedIndex = Math.Max(0, Array.FindIndex(_pages, p => string.Equals(p.Title, page, StringComparison.OrdinalIgnoreCase)));
     }
@@ -111,11 +112,24 @@ public partial class SettingsWindow : Window
     private void OnOpenProjectPage(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo(GitHubReleases.RepoUrl) { UseShellExecute = true });
 
-    // LICENSE, NOTICE and THIRD-PARTY-NOTICES.md are copied next to the viewer; show them in Explorer
-    private void OnOpenLicenseTexts(object sender, RoutedEventArgs e)
+    /// <summary>LICENSE, NOTICE and THIRD-PARTY-NOTICES.md, embedded in the viewer, one tab each.</summary>
+    private void FillLicenseTabs()
     {
-        var license = Path.Combine(AppContext.BaseDirectory, "LICENSE");
-        var args = File.Exists(license) ? $"/select,\"{license}\"" : $"\"{AppContext.BaseDirectory}\"";
-        Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+        foreach (var (header, name) in new[] { ("License", "LICENSE"), ("Notice", "NOTICE"), ("Third-party notices", "THIRD-PARTY-NOTICES.md") })
+        {
+            using var stream = typeof(SettingsWindow).Assembly.GetManifestResourceStream(name);
+            var text = stream is null ? name + " is not part of this build." : new StreamReader(stream).ReadToEnd();
+            LicenseTabs.Items.Add(new TabItem
+            {
+                Header = header,
+                Content = new TextBox
+                {
+                    Text = text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine), IsReadOnly = true, IsReadOnlyCaretVisible = false,
+                    BorderThickness = new Thickness(0), Padding = new Thickness(6, 4, 6, 4), TextWrapping = TextWrapping.Wrap,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                },
+            });
+        }
     }
 }
