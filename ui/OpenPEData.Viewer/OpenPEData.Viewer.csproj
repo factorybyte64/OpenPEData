@@ -34,13 +34,13 @@
   </ItemGroup>
 
   <!-- The parser runs in process: the library OpenPEData.dll (dotnet\src\OpenPEData). It also draws the screens
-       (OpenPEData.Rendering); the viewer paints the drawing with WPF (ScenePainter). -->
+       (OpenPEData.Projects.Tia.Rendering); the viewer paints the drawing with WPF (ScenePainter). -->
   <ItemGroup>
     <ProjectReference Include="..\..\dotnet\src\OpenPEData\OpenPEData.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Using Include="OpenPEData.Rendering" />
+    <Using Include="OpenPEData.Projects.Tia.Rendering" />
   </ItemGroup>
 
   <ItemGroup>

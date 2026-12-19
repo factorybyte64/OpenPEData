@@ -1,7 +1,8 @@
 using System.Xml.Linq;
-using OpenPEData.Rendering;
-using OpenPEData.Rendering.Imaging;
-using OpenPEData.Rendering.Scene;
+using OpenPEData.Projects.Tia.Rendering;
+using OpenPEData.Projects.Tia.Rendering.Imaging;
+using OpenPEData.Graphics;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 

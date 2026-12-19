@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using OpenPEData.Format;
-using OpenPEData.Runtime;
+using OpenPEData.Projects.Tia.Format;
+using OpenPEData.Projects.Tia.Runtime;
 
 namespace OpenPEData.Tests;
 

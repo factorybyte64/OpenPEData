@@ -1,8 +1,9 @@
 using System.IO.Compression;
-using OpenPEData.Format;
-using OpenPEData.Model;
+using OpenPEData.Projects.Tia.Format;
+using OpenPEData.Projects.Tia.Model;
 using System.Xml.Linq;
-using OpenPEData.Runtime;
+using OpenPEData.Projects.Tia.Runtime;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 
@@ -61,7 +62,7 @@ public static class ProjectTests
                 var sg = (PyDict)ix["commitCopySignatures"]!;
                 c.Eq(sg["total"], sg["padded"], source + " idx commit copies carry an RSA block of the project key");
             }
-            var x = Format.Xref.Read(source);
+            var x = Projects.Tia.Format.Xref.Read(source);
             if (x is null)
                 return;
             var p = new Project(source);

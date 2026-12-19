@@ -3,11 +3,12 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
-using OpenPEData.Rendering;
-using LCanvas = OpenPEData.Rendering.Layout.Canvas;
+using OpenPEData.Projects.Tia.Rendering;
+using LCanvas = OpenPEData.Projects.Tia.Rendering.Layout.Canvas;
 using OpenPEData.Viewer;
 using OpenPEData.Viewer.Updates;
 using Velopack;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Viewer.Tests;
 
@@ -319,15 +320,15 @@ public static class Program
         var symbols = 0;
         void Walk(object o)
         {
-            if (o is OpenPEData.Rendering.Layout.TextBlock tb) texts.Add(tb.Text);
-            if (o is OpenPEData.Rendering.Layout.Viewbox { Child: LCanvas { Children.Count: 1 } c } && c.Children[0] is OpenPEData.Rendering.Layout.Shapes.Path) symbols++;
+            if (o is OpenPEData.Projects.Tia.Rendering.Layout.TextBlock tb) texts.Add(tb.Text);
+            if (o is OpenPEData.Projects.Tia.Rendering.Layout.Viewbox { Child: LCanvas { Children.Count: 1 } c } && c.Children[0] is OpenPEData.Projects.Tia.Rendering.Layout.Shapes.Path) symbols++;
             switch (o)
             {
-                case OpenPEData.Rendering.Layout.Panel panel:
+                case OpenPEData.Projects.Tia.Rendering.Layout.Panel panel:
                     foreach (var child in panel.Children) Walk(child);
                     break;
-                case OpenPEData.Rendering.Layout.Border { Child: { } child }: Walk(child); break;
-                case OpenPEData.Rendering.Layout.Viewbox { Child: { } child }: Walk(child); break;
+                case OpenPEData.Projects.Tia.Rendering.Layout.Border { Child: { } child }: Walk(child); break;
+                case OpenPEData.Projects.Tia.Rendering.Layout.Viewbox { Child: { } child }: Walk(child); break;
             }
         }
         Walk(canvas);
@@ -384,7 +385,7 @@ public static class Program
         Eq(true, html.Contains("<h2 id=\"plcTags\">PLC tags") && html.Contains("Start; &quot;button&quot;"), "analysis: report has lists, HTML encoded");
     }
 
-    /// <summary>HmiRenderer (OpenPEData.Rendering): the screens and faceplate types of a project are listed and drawn
+    /// <summary>HmiRenderer (OpenPEData.Projects.Tia.Rendering): the screens and faceplate types of a project are listed and drawn
     /// as SVG; the drawing of a screen is the one the viewer shows and exports (same renderer); the tree of the
     /// screen items; scale and errors.</summary>
     static void HmiRendererApi()

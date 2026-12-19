@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
-using OpenPEData.Runtime;
+using OpenPEData.Projects.Tia.Runtime;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 

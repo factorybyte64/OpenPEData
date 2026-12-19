@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 
@@ -19,8 +20,8 @@ public static class Assert
 
     public static void Eq(object? expected, object? actual, string what)
     {
-        if (!Equals(expected, actual) && !(expected is not null && actual is not null && Runtime.Py.Eq(expected, actual)))
-            throw new TestFailure($"{what}: expected {Runtime.Py.Repr(expected)}, got {Runtime.Py.Repr(actual)}");
+        if (!Equals(expected, actual) && !(expected is not null && actual is not null && Projects.Tia.Runtime.Py.Eq(expected, actual)))
+            throw new TestFailure($"{what}: expected {Projects.Tia.Runtime.Py.Repr(expected)}, got {Projects.Tia.Runtime.Py.Repr(actual)}");
     }
 
     public static T Throws<T>(Action a, string what) where T : Exception
@@ -52,8 +53,8 @@ public sealed class Check(string name)
         lock (fails)
         {
             n++;
-            if (!Equals(expected, actual) && !(expected is not null && actual is not null && Runtime.Py.Eq(expected, actual)))
-                fails.Add($"{what}: expected {Trim(Runtime.Py.Repr(expected))}, got {Trim(Runtime.Py.Repr(actual))}");
+            if (!Equals(expected, actual) && !(expected is not null && actual is not null && Projects.Tia.Runtime.Py.Eq(expected, actual)))
+                fails.Add($"{what}: expected {Trim(Projects.Tia.Runtime.Py.Repr(expected))}, got {Trim(Projects.Tia.Runtime.Py.Repr(actual))}");
         }
     }
 
