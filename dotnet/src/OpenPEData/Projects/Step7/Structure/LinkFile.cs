@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 
-namespace OpenPEData.Projects.Step7.Format;
+using OpenPEData.Projects.Step7.Dbf;
+
+namespace OpenPEData.Projects.Step7.Structure;
 
 /// <summary>One relation of an object to another one: the type number and id of the other object, the number of the
 /// relation and how often it may occur.</summary>
@@ -26,7 +28,7 @@ internal sealed class LinkFile
 
     public static LinkFile Read(string path)
     {
-        var data = File.ReadAllBytes(path);
+        var data = SharedFile.ReadAllBytes(path);
         if (data.Length < BlockSize || data[0] != 'K' || data[1] != 'N' || data[2] != 'I' || data[3] != 'L')
             throw new InvalidDataException($"{path}: no link file");
         return new LinkFile(path, data);
@@ -61,6 +63,7 @@ internal sealed class LinkFile
 internal static class ObjectType
 {
     public const int Project = 1122305;
+    public const int Library = 1122306;
     public const int SourceFolder = 1122308;
     public const int StlSource = 1122309;
     public const int SclSource = 1122310;

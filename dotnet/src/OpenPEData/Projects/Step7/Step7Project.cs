@@ -1,0 +1,293 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using OpenPEData.Projects.Step7.Dbf;
+using OpenPEData.Projects.Step7.Structure;
+
+namespace OpenPEData.Projects.Step7;
+
+/// <summary>The path is no STEP 7 project: no folder with a project file (.s7p) or library file (.s7l).</summary>
+public sealed class NotAStep7ProjectException(string message, string? path = null, Exception? inner = null)
+    : OpenPEDataException(message, path, inner);
+
+/// <summary>A STEP 7 V5 project or library, read from its project folder without STEP 7. The files are only read;
+/// a project that is open in STEP 7 can be read too.</summary>
+public sealed class Step7Project : IDisposable
+{
+    private readonly List<Step7Issue> _issues = [];
+    private readonly Lazy<Step7ProjectContent> _content;
+
+    /// <summary>The path that was opened.</summary>
+    public string Path { get; }
+    public Step7ProjectInfo Info { get; }
+
+    private Step7Project(string path, Step7ProjectInfo info)
+    {
+        Path = path;
+        Info = info;
+        _content = new Lazy<Step7ProjectContent>(Build);
+    }
+
+    /// <summary>Opens a project folder or the project file (.s7p, .s7l) in it.</summary>
+    /// <exception cref="NotAStep7ProjectException">The path is no STEP 7 project.</exception>
+    public static Step7Project Open(string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        cancellationToken.ThrowIfCancellationRequested();
+        string? file = null;
+        if (Directory.Exists(path))
+            file = Directory.EnumerateFiles(path).Where(IsProjectFile).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+        else if (File.Exists(path) && IsProjectFile(path))
+            file = path;
+        if (file is null)
+            throw new NotAStep7ProjectException("No STEP 7 project: neither a project file (.s7p, .s7l) nor a folder with one.", path);
+
+        var folder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(file))!;
+        var kind = file.EndsWith(".s7l", StringComparison.OrdinalIgnoreCase) ? Step7ProjectKind.Library : Step7ProjectKind.Project;
+        Step7ProjectInfo info;
+        Step7Issue? issue = null;
+        try
+        {
+            var f = ProjectFile.Read(file);
+            info = new Step7ProjectInfo
+            {
+                Name = f.Name,
+                Kind = f.IsLibrary ? Step7ProjectKind.Library : Step7ProjectKind.Project,
+                Id = f.Id,
+                Created = f.Created,
+                Modified = f.Modified,
+                Folder = folder,
+            };
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // the project file gives only the name and the time stamps; the content is in the tables
+            info = new Step7ProjectInfo { Name = System.IO.Path.GetFileNameWithoutExtension(file), Kind = kind, Folder = folder };
+            issue = new Step7Issue(System.IO.Path.GetFileName(file), e.Message);
+        }
+        var project = new Step7Project(path, info);
+        if (issue is not null)
+            project._issues.Add(issue);
+        return project;
+    }
+
+    private static bool IsProjectFile(string path) =>
+        path.EndsWith(".s7p", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".s7l", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The content as typed results.</summary>
+    public Step7ProjectContent GetContent(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return _content.Value;
+    }
+
+    /// <summary>The content as a JSON tree.</summary>
+    public JsonObject GetStructure(CancellationToken cancellationToken = default) => GetContent(cancellationToken).ToJson();
+
+    /// <summary>The content as JSON text.</summary>
+    public string ToJson(CancellationToken cancellationToken = default) =>
+        GetStructure(cancellationToken).ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+
+    /// <summary>What could not be read. Reads the content first.</summary>
+    public IReadOnlyList<Step7Issue> GetIssues(CancellationToken cancellationToken = default)
+    {
+        GetContent(cancellationToken);
+        lock (_issues)
+            return [.. _issues];
+    }
+
+    public void Dispose()
+    {
+    }
+
+    // ---- reading ---------------------------------------------------------------------------------------------------------
+
+    private void Issue(string key, string message)
+    {
+        lock (_issues)
+            _issues.Add(new Step7Issue(key, message));
+    }
+
+    private T? Try<T>(string key, Func<T> read) where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Issue(key, e.Message);
+            return null;
+        }
+    }
+
+    private Step7ProjectContent Build()
+    {
+        var root = Info.Folder;
+        var programs = new List<Step7Program>();
+        var usedBlockFolders = new HashSet<int>();
+
+        var programTable = ProjectFiles.Find(root, "hrs", "S7RESOFF.DBF") is { } p ? Try(@"hrs\S7RESOFF.DBF", () => DbfTable.Read(p)) : null;
+        var programLinks = ProjectFiles.Find(root, "hrs", "linkhrs.lnk") is { } l ? Try(@"hrs\linkhrs.lnk", () => LinkFile.Read(l)) : null;
+        foreach (var row in programTable?.Records.Where(r => !r.Deleted) ?? [])
+        {
+            var links = programLinks?.At(row.Number("RSRVD4_L") ?? 0) ?? [];
+            var blockFolder = links.FirstOrDefault(x => x.TargetType == ObjectType.BlockFolder).TargetId;
+            var sourceFolder = links.FirstOrDefault(x => x.TargetType == ObjectType.SourceFolder).TargetId;
+            if (blockFolder > 0)
+                usedBlockFolders.Add(blockFolder);
+            programs.Add(new Step7Program
+            {
+                Name = row.Text("NAME"),
+                Created = Step7Time.Read(row.Bytes("CREATDATE")),
+                Modified = Step7Time.Read(row.Bytes("LASTMODIF")),
+                Blocks = blockFolder > 0 ? ReadBlocks(blockFolder) : [],
+                Sources = sourceFolder > 0 ? ReadSources(sourceFolder) : [],
+            });
+        }
+
+        // block folders no program points to, e.g. when the link file is missing
+        var folderTable = ProjectFiles.Find(root, "ombstx", "offline", "BSTCNTOF.DBF") is { } b ? Try(@"ombstx\offline\BSTCNTOF.DBF", () => DbfTable.Read(b)) : null;
+        foreach (var row in folderTable?.Records.Where(r => !r.Deleted) ?? [])
+        {
+            var id = row.Int("ID");
+            if (id <= 0 || !usedBlockFolders.Add(id))
+                continue;
+            var blocks = ReadBlocks(id);
+            if (blocks.Count > 0)
+                programs.Add(new Step7Program { Name = row.Text("NAME"), Blocks = blocks });
+        }
+        return new Step7ProjectContent { Info = Info, Programs = programs };
+    }
+
+    private static string? FolderOf(string root, int id, params string[] parent)
+    {
+        var dir = ProjectFiles.Find(root, parent);
+        if (dir is null)
+            return null;
+        return ProjectFiles.Find(dir, id.ToString("x8")) ?? ProjectFiles.Find(dir, id.ToString("d8"));
+    }
+
+    private static readonly string[] TypeOrder = ["SDB", "OB", "FB", "FC", "DB", "UDT", "VAT", "SFB", "SFC"];
+
+    private IReadOnlyList<Step7Block> ReadBlocks(int folderId)
+    {
+        var key = $@"ombstx\offline\{folderId:x8}";
+        var folder = FolderOf(Info.Folder, folderId, "ombstx", "offline");
+        if (folder is null)
+        {
+            Issue(key, "The block folder is missing.");
+            return [];
+        }
+        var raw = Try(key, () => BlockFolder.Read(folder));
+        if (raw is null)
+            return [];
+        var blocks = new List<Step7Block>();
+        foreach (var r in raw)
+        {
+            try
+            {
+                blocks.Add(ToBlock(r));
+            }
+            catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException)
+            {
+                Issue($@"{key}\{r.ObjectId}", e.Message);
+            }
+        }
+        return [.. blocks.OrderBy(x => Array.IndexOf(TypeOrder, x.Type) is var i && i < 0 ? TypeOrder.Length : i).ThenBy(x => x.Number)];
+    }
+
+    private static Step7Block ToBlock(RawBlock raw)
+    {
+        var type = raw.TypeCode switch
+        {
+            8 => "OB",
+            10 => "DB",
+            11 => "SDB",
+            12 => "FC",
+            13 => "SFC",
+            14 => "FB",
+            15 => "SFB",
+            27 => "VAT",
+            0 => "UDT",
+            _ => "T" + raw.TypeCode,
+        };
+        var head = (raw.Compiled ?? raw.Declaration ?? raw.Comments ?? raw.References)?.Row;
+        var language = type is "UDT" or "VAT" ? "" : (raw.Compiled ?? raw.Declaration)?.Language switch
+        {
+            1 => "STL",
+            2 => "LAD",
+            3 => "FBD",
+            4 => "SCL",
+            5 => "DB",
+            6 => "GRAPH",
+            7 => "SDB",
+            0 or null => "",
+            var other => "L" + other,
+        };
+        var (title, comment) = raw.Comments is null ? ("", "") : BlockFolder.BlockTitle(raw.Comments.Interface);
+
+        var codeLengths = raw.Compiled is null || type is "DB" or "SDB" ? [] : BlockFolder.NetworkLengths(raw.Compiled.Additional);
+        var titles = raw.Comments is null ? [] : BlockFolder.NetworkTitles(raw.Comments.Code, BlockFolder.NetworkLengths(raw.Comments.Additional));
+        var networks = new List<Step7Network>();
+        for (var i = 0; i < Math.Max(codeLengths.Count, type is "DB" or "SDB" or "UDT" or "VAT" ? 0 : titles.Count); i++)
+            networks.Add(new Step7Network
+            {
+                Number = i + 1,
+                Title = i < titles.Count ? titles[i].Title : "",
+                Comment = i < titles.Count ? titles[i].Comment : "",
+                CodeLength = i < codeLengths.Count ? codeLengths[i] : 0,
+            });
+
+        var version = head?.Int("VERSION") ?? 0;
+        return new Step7Block
+        {
+            Type = type,
+            Number = raw.Number,
+            Language = language ?? "",
+            Title = title,
+            Comment = comment,
+            HeaderName = raw.Compiled?.Row.Text("BLOCKNAME") ?? "",
+            Family = raw.Compiled?.Row.Text("BLOCKFNAME") ?? "",
+            Author = raw.Compiled?.Row.Text("USERNAME") ?? "",
+            Version = raw.Compiled is null ? "" : $"{version >> 4}.{version & 15}",
+            Modified = head is null ? null : Step7Time.Read(head.Bytes("TIMESTAMP1")),
+            InterfaceModified = raw.Compiled is null ? null : Step7Time.Read(raw.Compiled.Row.Bytes("TIMESTAMP2")),
+            IsKnowHowProtected = (raw.Compiled?.Row.Int("PASSWORD") ?? 0) != 0,
+            CodeLength = raw.Compiled?.Code.Length ?? 0,
+            Declaration = raw.Declaration is null ? "" : Ansi.Default.GetString(raw.Declaration.Code),
+            Networks = networks,
+        };
+    }
+
+    private IReadOnlyList<Step7Source> ReadSources(int folderId)
+    {
+        var key = $@"s7asrcom\{folderId:x8}";
+        var folder = FolderOf(Info.Folder, folderId, "s7asrcom");
+        var tablePath = folder is null ? null : ProjectFiles.Find(folder, "S7CONTAI.DBF");
+        if (tablePath is null)
+            return [];   // a program without sources has no folder
+        var table = Try(key, () => DbfTable.Read(tablePath));
+        var sources = new List<Step7Source>();
+        foreach (var row in table?.Records.Where(r => !r.Deleted) ?? [])
+        {
+            var fileName = row.Text("FILENAME");
+            var file = fileName.Length == 0 ? null : ProjectFiles.Find(folder!, fileName);
+            var text = file is null ? null : Try($@"{key}\{fileName}", () => Ansi.Default.GetString(SharedFile.ReadAllBytes(file)));
+            if (file is null)
+                Issue($@"{key}\{fileName}", "The file of the source is missing.");
+            sources.Add(new Step7Source
+            {
+                Name = row.Text("NAME"),
+                Language = row.Int("TYPE") switch
+                {
+                    ObjectType.StlSource => "STL",
+                    ObjectType.SclSource => "SCL",
+                    ObjectType.GraphSource => "GRAPH",
+                    var other => "T" + other,
+                },
+                Text = text ?? "",
+            });
+        }
+        return sources;
+    }
+}

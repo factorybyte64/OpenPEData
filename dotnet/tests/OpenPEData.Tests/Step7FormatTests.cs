@@ -1,4 +1,5 @@
-using OpenPEData.Projects.Step7.Format;
+using OpenPEData.Projects.Step7.Dbf;
+using OpenPEData.Projects.Step7.Structure;
 
 namespace OpenPEData.Tests;
 

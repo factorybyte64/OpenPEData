@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 
-namespace OpenPEData.Projects.Step7.Format;
+namespace OpenPEData.Projects.Step7.Dbf;
 
 /// <summary>One column of a table file.</summary>
 internal sealed record DbfField(string Name, char Type, int Length, int Decimals, int Offset);
@@ -68,13 +68,13 @@ internal sealed class DbfTable
     /// <summary>Reads a table and, if the table has memo columns, the .DBT next to it.</summary>
     public static DbfTable Read(string path, Encoding? encoding = null)
     {
-        var data = File.ReadAllBytes(path);
+        var data = SharedFile.ReadAllBytes(path);
         DbtFile? memo = null;
         if (data.Length > 0 && (data[0] & 0x80) != 0)
         {
             var dbt = FindMemoFile(path);
             if (dbt is not null)
-                memo = new DbtFile(dbt, File.ReadAllBytes(dbt), dBase4: (data[0] & 0x08) != 0);
+                memo = new DbtFile(dbt, SharedFile.ReadAllBytes(dbt), dBase4: (data[0] & 0x08) != 0);
         }
         return new DbfTable(path, data, memo, encoding ?? Ansi.Default);
     }
@@ -198,5 +198,17 @@ internal static class Ansi
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         return Encoding.GetEncoding(1252);
+    }
+}
+
+/// <summary>Reads files that another program, e.g. STEP 7 with the project open, may have open for writing.</summary>
+internal static class SharedFile
+{
+    public static byte[] ReadAllBytes(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var data = new byte[stream.Length];
+        stream.ReadExactly(data);
+        return data;
     }
 }

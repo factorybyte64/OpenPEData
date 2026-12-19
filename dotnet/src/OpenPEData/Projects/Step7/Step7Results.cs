@@ -1,0 +1,176 @@
+using System.Text.Json.Nodes;
+
+namespace OpenPEData.Projects.Step7;
+
+/// <summary>Project or library.</summary>
+public enum Step7ProjectKind
+{
+    Project,
+    Library,
+}
+
+/// <summary>What the project file in the root of the project folder says.</summary>
+public sealed class Step7ProjectInfo
+{
+    internal Step7ProjectInfo() { }
+
+    public string Name { get; internal init; } = "";
+    public Step7ProjectKind Kind { get; internal init; }
+    public Guid? Id { get; internal init; }
+    /// <summary>Local time of the computer that created the project.</summary>
+    public DateTime? Created { get; internal init; }
+    public DateTime? Modified { get; internal init; }
+    /// <summary>The project folder.</summary>
+    public string Folder { get; internal init; } = "";
+
+    public override string ToString() => Name;
+}
+
+/// <summary>The content of a project as typed results.</summary>
+public sealed class Step7ProjectContent
+{
+    internal Step7ProjectContent() { }
+
+    public Step7ProjectInfo Info { get; internal init; } = new();
+    /// <summary>The S7 programs, in the order of the project.</summary>
+    public IReadOnlyList<Step7Program> Programs { get; internal init; } = [];
+
+    public JsonObject ToJson() => new()
+    {
+        ["name"] = Info.Name,
+        ["kind"] = Info.Kind.ToString(),
+        ["id"] = Info.Id?.ToString(),
+        ["created"] = Step7Json.Time(Info.Created),
+        ["modified"] = Step7Json.Time(Info.Modified),
+        ["programs"] = new JsonArray([.. Programs.Select(p => p.ToJson())]),
+    };
+}
+
+/// <summary>An S7 program with its block folder and its source folder.</summary>
+public sealed class Step7Program
+{
+    internal Step7Program() { }
+
+    public string Name { get; internal init; } = "";
+    public DateTime? Created { get; internal init; }
+    public DateTime? Modified { get; internal init; }
+    /// <summary>Blocks and data types, ordered by type and number.</summary>
+    public IReadOnlyList<Step7Block> Blocks { get; internal init; } = [];
+    public IReadOnlyList<Step7Source> Sources { get; internal init; } = [];
+
+    public override string ToString() => Name;
+
+    public JsonObject ToJson() => new()
+    {
+        ["name"] = Name,
+        ["created"] = Step7Json.Time(Created),
+        ["modified"] = Step7Json.Time(Modified),
+        ["blocks"] = new JsonArray([.. Blocks.Select(b => b.ToJson())]),
+        ["sources"] = new JsonArray([.. Sources.Select(s => s.ToJson())]),
+    };
+}
+
+/// <summary>A block or data type of a block folder.</summary>
+public sealed class Step7Block
+{
+    internal Step7Block() { }
+
+    /// <summary>OB, FB, FC, DB, UDT (data type), VAT (variable table), SFB, SFC or SDB.</summary>
+    public string Type { get; internal init; } = "";
+    public int Number { get; internal init; }
+    /// <summary>Type and number, e.g. FC2.</summary>
+    public string Name => Type + Number;
+    /// <summary>The language the block was created in: STL, LAD, FBD, SCL, GRAPH, or DB for a data block.</summary>
+    public string Language { get; internal init; } = "";
+    public string Title { get; internal init; } = "";
+    public string Comment { get; internal init; } = "";
+    /// <summary>The name in the block header (NAME).</summary>
+    public string HeaderName { get; internal init; } = "";
+    public string Family { get; internal init; } = "";
+    public string Author { get; internal init; } = "";
+    /// <summary>Version of the block header, e.g. 0.1.</summary>
+    public string Version { get; internal init; } = "";
+    /// <summary>Last change of the code.</summary>
+    public DateTime? Modified { get; internal init; }
+    /// <summary>Last change of the interface.</summary>
+    public DateTime? InterfaceModified { get; internal init; }
+    public bool IsKnowHowProtected { get; internal init; }
+    /// <summary>Length of the compiled code in bytes; 0 when the block is not compiled.</summary>
+    public int CodeLength { get; internal init; }
+    /// <summary>The declaration as STEP 7 stores it as text; empty when the project holds none.</summary>
+    public string Declaration { get; internal init; } = "";
+    public IReadOnlyList<Step7Network> Networks { get; internal init; } = [];
+
+    public override string ToString() => Name;
+
+    public JsonObject ToJson() => new()
+    {
+        ["type"] = Type,
+        ["number"] = Number,
+        ["name"] = Name,
+        ["language"] = Language,
+        ["title"] = Title,
+        ["comment"] = Comment,
+        ["headerName"] = HeaderName,
+        ["family"] = Family,
+        ["author"] = Author,
+        ["version"] = Version,
+        ["modified"] = Step7Json.Time(Modified),
+        ["interfaceModified"] = Step7Json.Time(InterfaceModified),
+        ["knowHowProtected"] = IsKnowHowProtected,
+        ["codeLength"] = CodeLength,
+        ["declaration"] = Declaration,
+        ["networks"] = new JsonArray([.. Networks.Select(n => n.ToJson())]),
+    };
+}
+
+/// <summary>A network of a code block.</summary>
+public sealed class Step7Network
+{
+    internal Step7Network() { }
+
+    /// <summary>Counted from 1.</summary>
+    public int Number { get; internal init; }
+    public string Title { get; internal init; } = "";
+    public string Comment { get; internal init; } = "";
+    /// <summary>Length of the compiled code of the network in bytes.</summary>
+    public int CodeLength { get; internal init; }
+
+    public override string ToString() => $"Network {Number}: {Title}";
+
+    public JsonObject ToJson() => new()
+    {
+        ["number"] = Number,
+        ["title"] = Title,
+        ["comment"] = Comment,
+        ["codeLength"] = CodeLength,
+    };
+}
+
+/// <summary>A source of a source folder.</summary>
+public sealed class Step7Source
+{
+    internal Step7Source() { }
+
+    public string Name { get; internal init; } = "";
+    /// <summary>STL, SCL or GRAPH.</summary>
+    public string Language { get; internal init; } = "";
+    public string Text { get; internal init; } = "";
+
+    public override string ToString() => Name;
+
+    public JsonObject ToJson() => new()
+    {
+        ["name"] = Name,
+        ["language"] = Language,
+        ["text"] = Text,
+    };
+}
+
+/// <summary>Something of the project that could not be read; the rest of the project is still returned.</summary>
+public sealed record Step7Issue(string Key, string Message);
+
+internal static class Step7Json
+{
+    public static JsonNode? Time(DateTime? t) => t is null ? null : JsonValue.Create(t.Value.ToString("yyyy-MM-ddTHH:mm:ss.fff"));
+}

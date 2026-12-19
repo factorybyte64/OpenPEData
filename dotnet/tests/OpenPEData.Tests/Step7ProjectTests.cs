@@ -1,0 +1,198 @@
+using OpenPEData.Projects.Step7;
+
+namespace OpenPEData.Tests;
+
+/// <summary>STEP 7 V5 project as typed results (samples\step7\basic300: one S7 program, blocks from an STL source, one
+/// block saved in LAD and one in FBD).</summary>
+public static class Step7ProjectTests
+{
+    static string Sample(params string[] parts) =>
+        Path.Combine([Program.Root, "samples", "step7", "basic300", .. parts]);
+
+    [Test]
+    public static void ProjectInfo()
+    {
+        var c = new Check("STEP 7 project info");
+        using var byFolder = Step7Project.Open(Sample());
+        using var byFile = Step7Project.Open(Sample("Basic300.s7p"));
+        foreach (var p in new[] { byFolder, byFile })
+        {
+            c.Eq("Basic300", p.Info.Name, "name");
+            c.Eq(Step7ProjectKind.Project, p.Info.Kind, "kind");
+            c.Eq(Guid.Parse("14DC1603-31DE-47A6-8089-69F5ED730363"), p.Info.Id, "id");
+            c.Eq(new DateTime(2026, 12, 19), p.Info.Created?.Date, "created");
+            c.True(p.Info.Modified >= p.Info.Created, "modified after created");
+            c.Eq(Path.GetFullPath(Sample()), p.Info.Folder, "folder");
+            c.Eq(0, p.GetIssues().Count, "issues");
+        }
+        c.True(Throws<NotAStep7ProjectException>(() => Step7Project.Open(Sample("hrs"))), "a folder without project file");
+        c.True(Throws<NotAStep7ProjectException>(() => Step7Project.Open(Sample("hrs", "S7RESOFF.DBF"))), "a file that is no project file");
+        c.True(Throws<NotAStep7ProjectException>(() => Step7Project.Open(Sample("nothing-here"))), "a path that does not exist");
+        c.Done();
+    }
+
+    [Test]
+    public static void ProgramAndBlocks()
+    {
+        var c = new Check("STEP 7 program and blocks");
+        using var p = Step7Project.Open(Sample());
+        var content = p.GetContent();
+        c.Eq(1, content.Programs.Count, "programs");
+        var program = content.Programs[0];
+        c.Eq("S7 Program(1)", program.Name, "program name");
+        c.Eq("OB1,FB1,FC1,FC2,FC3,DB1,DB2,UDT1", string.Join(",", program.Blocks.Select(b => b.Name)), "blocks in order");
+        c.Eq("STL,STL,STL,LAD,FBD,DB,DB,", string.Join(",", program.Blocks.Select(b => b.Language)), "languages");
+
+        var ob1 = program.Blocks[0];
+        c.Eq("Main cycle", ob1.Title, "block title");
+        c.Eq("0.1", ob1.Version, "version");
+        c.Eq(132, ob1.CodeLength, "code length");
+        c.Eq(false, ob1.IsKnowHowProtected, "not protected");
+        c.Eq(new DateTime(2026, 12, 19), ob1.Modified?.Date, "code time stamp");
+        c.Eq(new DateTime(1996, 2, 15), ob1.InterfaceModified?.Date, "interface time stamp of the organization block");
+        c.Eq("Cycle counter|Motor|Timer and counter", string.Join("|", ob1.Networks.Select(n => n.Title)), "network titles");
+        c.Eq("32,74,24", string.Join(",", ob1.Networks.Select(n => n.CodeLength)), "network code lengths");
+        c.Eq(ob1.CodeLength - 2, ob1.Networks.Sum(n => n.CodeLength), "networks and the block end make up the code");
+        c.True(ob1.Declaration.Contains("OB1_EV_CLASS : BYTE"), "declaration text");
+
+        var fc2 = program.Blocks.Single(b => b.Name == "FC2");
+        c.Eq("Ladder logic", fc2.Title, "title of the LAD block");
+        c.Eq(6, fc2.Networks.Count, "networks of the LAD block");
+        c.Eq("On delay", fc2.Networks[5].Title, "last network title");
+
+        var db1 = program.Blocks.Single(b => b.Name == "DB1");
+        c.Eq("Plant data", db1.Title, "title of the data block");
+        c.Eq(0, db1.Networks.Count, "a data block has no networks");
+        c.True(db1.Declaration.Contains("Cycles : INT"), "declaration of the data block");
+
+        var udt = program.Blocks.Single(b => b.Type == "UDT");
+        c.Eq("Motor data", udt.Title, "title of the data type");
+        c.Eq(0, udt.CodeLength, "a data type has no code");
+        c.True(udt.Declaration.Contains("Label : STRING  [8 ]"), "declaration of the data type");
+        c.Eq(0, p.GetIssues().Count, "issues");
+        c.Done();
+    }
+
+    [Test]
+    public static void SourcesAndJson()
+    {
+        var c = new Check("STEP 7 sources and JSON");
+        using var p = Step7Project.Open(Sample());
+        var program = p.GetContent().Programs[0];
+        c.Eq("basic_en,graphic_en", string.Join(",", program.Sources.Select(s => s.Name)), "sources");
+        c.True(program.Sources.All(s => s.Language == "STL"), "source language");
+        c.True(program.Sources[0].Text.StartsWith("TYPE UDT 1"), "source text");
+        c.True(program.Sources[1].Text.Contains("FUNCTION FC 3 : VOID"), "second source text");
+
+        var json = p.GetStructure();
+        c.Eq("Basic300", json["name"]!.GetValue<string>(), "json name");
+        c.Eq(8, json["programs"]![0]!["blocks"]!.AsArray().Count, "json blocks");
+        c.Eq("FBD", json["programs"]![0]!["blocks"]![4]!["language"]!.GetValue<string>(), "json language");
+        c.True(p.ToJson().Contains("\"title\": \"Main cycle\""), "json text");
+        c.Done();
+    }
+
+    [Test]
+    public static void DamagedProject()
+    {
+        var c = new Check("STEP 7 damaged project");
+        var dir = Path.Combine(Path.GetTempPath(), "openpedata-step7-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            CopyFolder(Sample(), dir);
+            // no link file, a block folder cut off, a source file missing, the project file emptied
+            File.Delete(Path.Combine(dir, "hrs", "linkhrs.lnk"));
+            File.Delete(Path.Combine(dir, "s7asrcom", "00000001", "00000003.AWL"));
+            File.WriteAllBytes(Path.Combine(dir, "Basic300.s7p"), []);
+            var dbt = Path.Combine(dir, "ombstx", "offline", "00000001", "SUBBLK.DBT");
+            File.WriteAllBytes(dbt, File.ReadAllBytes(dbt)[..9000]);
+
+            using var p = Step7Project.Open(dir);
+            c.Eq("Basic300", p.Info.Name, "name from the file name");
+            var content = p.GetContent();
+            var blocks = content.Programs.SelectMany(x => x.Blocks).ToList();
+            c.Eq(8, blocks.Count, "the blocks are found without the link file");
+            c.True(blocks.Any(b => b.Name == "OB1" && b.CodeLength == 132), "a block whose memos are complete");
+            c.True(blocks.Any(b => b.CodeLength == 0 && b.Type == "FC"), "a block whose memos are cut off has no code");
+            c.True(p.GetIssues().Any(i => i.Key == "Basic300.s7p"), "issue for the project file");
+
+            File.Delete(Path.Combine(dir, "ombstx", "offline", "00000001", "SUBBLK.DBF"));
+            using var q = Step7Project.Open(dir);
+            c.Eq(0, q.GetContent().Programs.SelectMany(x => x.Blocks).Count(), "no blocks without the block table");
+            c.True(q.GetIssues().Any(i => i.Key.StartsWith(@"ombstx\offline\")), "issue for the block folder");
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, true);
+        }
+        c.Done();
+    }
+
+    /// <summary>Projects of a local STEP 7 installation (not in the repository): every project below the folders named
+    /// in the environment variable OPENPEDATA_STEP7_PROJECTS (separated by ;) must open without an exception.</summary>
+    [Test]
+    public static void LocalProjects()
+    {
+        var c = new Check("STEP 7 local projects");
+        var roots = (Environment.GetEnvironmentVariable("OPENPEDATA_STEP7_PROJECTS") ?? "")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(Directory.Exists).ToList();
+        if (roots.Count == 0)
+        {
+            c.True(true, "OPENPEDATA_STEP7_PROJECTS not set, nothing to do");
+            c.Done();
+            return;
+        }
+        int projects = 0, blocks = 0, issues = 0;
+        var kinds = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var issueTexts = new List<string>();
+        foreach (var file in roots.SelectMany(r => Directory.EnumerateFiles(r, "*.s7?", SearchOption.AllDirectories))
+                     .Where(f => f.EndsWith(".s7p", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".s7l", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                using var p = Step7Project.Open(file);
+                var content = p.GetContent();
+                projects++;
+                blocks += content.Programs.Sum(x => x.Blocks.Count);
+                issues += p.GetIssues().Count;
+                foreach (var b in content.Programs.SelectMany(x => x.Blocks))
+                    kinds[$"{b.Type}/{b.Language}"] = kinds.GetValueOrDefault($"{b.Type}/{b.Language}") + 1;
+                issueTexts.AddRange(p.GetIssues().Select(i => $"{p.Info.Name}: {i.Key}: {i.Message}"));
+                c.True(p.Info.Name.Length > 0, $"{file}: name");
+                p.ToJson();
+            }
+            catch (Exception e)
+            {
+                c.Fail($"{file}: {e.GetType().Name}: {e.Message}");
+            }
+        }
+        Console.WriteLine($"    {projects} projects, {blocks} blocks, {issues} issues");
+        Console.WriteLine("    " + string.Join(" ", kinds.Select(k => $"{k.Key}={k.Value}")));
+        foreach (var text in issueTexts.Take(10))
+            Console.WriteLine("    issue: " + text);
+        c.Done();
+    }
+
+    static void CopyFolder(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from))
+            File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(from))
+            CopyFolder(d, Path.Combine(to, Path.GetFileName(d)));
+    }
+
+    static bool Throws<T>(Action a) where T : Exception
+    {
+        try
+        {
+            a();
+            return false;
+        }
+        catch (T)
+        {
+            return true;
+        }
+    }
+}

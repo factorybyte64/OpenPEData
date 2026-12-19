@@ -788,6 +788,84 @@ namespace OpenPEData.Online.S7CommPlus
     S7CommPlusOptions: new()
     S7CommPlusOptions: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.S7CommPlusOptions left, OpenPEData.Online.S7CommPlus.S7CommPlusOptions right)
     S7CommPlusOptions: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.S7CommPlusOptions left, OpenPEData.Online.S7CommPlus.S7CommPlusOptions right)
+namespace OpenPEData.Projects.Step7
+  sealed class NotAStep7ProjectException : OpenPEData.OpenPEDataException
+    NotAStep7ProjectException: new(System.String message, System.String path = null, System.Exception inner = null)
+  sealed class Step7Block
+    Step7Block: System.Boolean IsKnowHowProtected { get; }
+    Step7Block: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Network> Networks { get; }
+    Step7Block: System.DateTime? InterfaceModified { get; }
+    Step7Block: System.DateTime? Modified { get; }
+    Step7Block: System.Int32 CodeLength { get; }
+    Step7Block: System.Int32 Number { get; }
+    Step7Block: System.String Author { get; }
+    Step7Block: System.String Comment { get; }
+    Step7Block: System.String Declaration { get; }
+    Step7Block: System.String Family { get; }
+    Step7Block: System.String HeaderName { get; }
+    Step7Block: System.String Language { get; }
+    Step7Block: System.String Name { get; }
+    Step7Block: System.String Title { get; }
+    Step7Block: System.String ToString()
+    Step7Block: System.String Type { get; }
+    Step7Block: System.String Version { get; }
+    Step7Block: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class Step7Issue
+    Step7Issue: System.Boolean Equals(OpenPEData.Projects.Step7.Step7Issue other)
+    Step7Issue: System.Boolean Equals(System.Object obj)
+    Step7Issue: System.Int32 GetHashCode()
+    Step7Issue: System.String Key { get; set; }
+    Step7Issue: System.String Message { get; set; }
+    Step7Issue: System.String ToString()
+    Step7Issue: System.Void Deconstruct(out System.String Key, out System.String Message)
+    Step7Issue: new(System.String Key, System.String Message)
+    Step7Issue: static System.Boolean op_Equality(OpenPEData.Projects.Step7.Step7Issue left, OpenPEData.Projects.Step7.Step7Issue right)
+    Step7Issue: static System.Boolean op_Inequality(OpenPEData.Projects.Step7.Step7Issue left, OpenPEData.Projects.Step7.Step7Issue right)
+  sealed class Step7Network
+    Step7Network: System.Int32 CodeLength { get; }
+    Step7Network: System.Int32 Number { get; }
+    Step7Network: System.String Comment { get; }
+    Step7Network: System.String Title { get; }
+    Step7Network: System.String ToString()
+    Step7Network: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class Step7Program
+    Step7Program: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Block> Blocks { get; }
+    Step7Program: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Source> Sources { get; }
+    Step7Program: System.DateTime? Created { get; }
+    Step7Program: System.DateTime? Modified { get; }
+    Step7Program: System.String Name { get; }
+    Step7Program: System.String ToString()
+    Step7Program: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class Step7Project
+    Step7Project: OpenPEData.Projects.Step7.Step7ProjectContent GetContent(System.Threading.CancellationToken cancellationToken = null)
+    Step7Project: OpenPEData.Projects.Step7.Step7ProjectInfo Info { get; }
+    Step7Project: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Issue> GetIssues(System.Threading.CancellationToken cancellationToken = null)
+    Step7Project: System.String Path { get; }
+    Step7Project: System.String ToJson(System.Threading.CancellationToken cancellationToken = null)
+    Step7Project: System.Text.Json.Nodes.JsonObject GetStructure(System.Threading.CancellationToken cancellationToken = null)
+    Step7Project: System.Void Dispose()
+    Step7Project: static OpenPEData.Projects.Step7.Step7Project Open(System.String path, System.Threading.CancellationToken cancellationToken = null)
+  sealed class Step7ProjectContent
+    Step7ProjectContent: OpenPEData.Projects.Step7.Step7ProjectInfo Info { get; }
+    Step7ProjectContent: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Program> Programs { get; }
+    Step7ProjectContent: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class Step7ProjectInfo
+    Step7ProjectInfo: OpenPEData.Projects.Step7.Step7ProjectKind Kind { get; }
+    Step7ProjectInfo: System.DateTime? Created { get; }
+    Step7ProjectInfo: System.DateTime? Modified { get; }
+    Step7ProjectInfo: System.Guid? Id { get; }
+    Step7ProjectInfo: System.String Folder { get; }
+    Step7ProjectInfo: System.String Name { get; }
+    Step7ProjectInfo: System.String ToString()
+  enum Step7ProjectKind
+    Step7ProjectKind: Library = 1
+    Step7ProjectKind: Project = 0
+  sealed class Step7Source
+    Step7Source: System.String Language { get; }
+    Step7Source: System.String Name { get; }
+    Step7Source: System.String Text { get; }
+    Step7Source: System.String ToString()
+    Step7Source: System.Text.Json.Nodes.JsonObject ToJson()
 namespace OpenPEData.Projects.Tia
   sealed class CommitCheck : OpenPEData.Projects.Tia.TiaContentObject
     CommitCheck: System.Boolean? ChainOk { get; }
