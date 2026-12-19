@@ -2,6 +2,23 @@ namespace OpenPEData
   class OpenPEDataException : System.Exception
     OpenPEDataException: System.String Path { get; }
     OpenPEDataException: new(System.String message, System.String path = null, System.Exception inner = null)
+namespace OpenPEData.Blocks.Mc7
+  static class Mc7Decoder
+    Mc7Decoder: static System.Collections.Generic.IReadOnlyList<OpenPEData.Blocks.Mc7.Mc7Statement> Decode(System.ReadOnlySpan<System.Byte> code, System.Collections.Generic.IReadOnlyList<System.String> parameterNames = null)
+  enum Mc7Mnemonics
+    Mc7Mnemonics: German = 1
+    Mc7Mnemonics: International = 0
+  sealed class Mc7Statement
+    Mc7Statement: System.Boolean IsKnown { get; }
+    Mc7Statement: System.Collections.Generic.IReadOnlyList<System.String> Parameters { get; }
+    Mc7Statement: System.Int32 JumpTarget { get; }
+    Mc7Statement: System.Int32 Length { get; }
+    Mc7Statement: System.Int32 Offset { get; }
+    Mc7Statement: System.String Label { get; }
+    Mc7Statement: System.String Operand { get; }
+    Mc7Statement: System.String Operation { get; }
+    Mc7Statement: System.String ToString()
+    Mc7Statement: System.String ToString(OpenPEData.Blocks.Mc7.Mc7Mnemonics mnemonics)
 namespace OpenPEData.Graphics
   struct ArgbColor
     ArgbColor: System.Boolean Equals(OpenPEData.Graphics.ArgbColor other)
@@ -798,6 +815,7 @@ namespace OpenPEData.Projects.Step7
     Step7Block: System.DateTime? Modified { get; }
     Step7Block: System.Int32 CodeLength { get; }
     Step7Block: System.Int32 Number { get; }
+    Step7Block: System.ReadOnlyMemory<System.Byte> Code { get; }
     Step7Block: System.String Author { get; }
     Step7Block: System.String Comment { get; }
     Step7Block: System.String Declaration { get; }
@@ -822,7 +840,9 @@ namespace OpenPEData.Projects.Step7
     Step7Issue: static System.Boolean op_Equality(OpenPEData.Projects.Step7.Step7Issue left, OpenPEData.Projects.Step7.Step7Issue right)
     Step7Issue: static System.Boolean op_Inequality(OpenPEData.Projects.Step7.Step7Issue left, OpenPEData.Projects.Step7.Step7Issue right)
   sealed class Step7Network
+    Step7Network: System.Collections.Generic.IReadOnlyList<OpenPEData.Blocks.Mc7.Mc7Statement> Statements { get; }
     Step7Network: System.Int32 CodeLength { get; }
+    Step7Network: System.Int32 CodeOffset { get; }
     Step7Network: System.Int32 Number { get; }
     Step7Network: System.String Comment { get; }
     Step7Network: System.String Title { get; }

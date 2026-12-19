@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using OpenPEData.Blocks.Mc7;
 
 namespace OpenPEData.Projects.Step7;
 
@@ -95,8 +96,11 @@ public sealed class Step7Block
     /// <summary>Last change of the interface.</summary>
     public DateTime? InterfaceModified { get; internal init; }
     public bool IsKnowHowProtected { get; internal init; }
+    /// <summary>The compiled code (MC7) of a code block, the current values of a data block; empty when the block is not
+    /// compiled.</summary>
+    public ReadOnlyMemory<byte> Code { get; internal init; }
     /// <summary>Length of the compiled code in bytes; 0 when the block is not compiled.</summary>
-    public int CodeLength { get; internal init; }
+    public int CodeLength => Code.Length;
     /// <summary>The declaration as STEP 7 stores it as text; empty when the project holds none.</summary>
     public string Declaration { get; internal init; } = "";
     public IReadOnlyList<Step7Network> Networks { get; internal init; } = [];
@@ -133,8 +137,12 @@ public sealed class Step7Network
     public int Number { get; internal init; }
     public string Title { get; internal init; } = "";
     public string Comment { get; internal init; } = "";
+    /// <summary>Byte offset of the network in the code of the block.</summary>
+    public int CodeOffset { get; internal init; }
     /// <summary>Length of the compiled code of the network in bytes.</summary>
     public int CodeLength { get; internal init; }
+    /// <summary>The statements of the network, decoded from the compiled code.</summary>
+    public IReadOnlyList<Mc7Statement> Statements { get; internal init; } = [];
 
     public override string ToString() => $"Network {Number}: {Title}";
 
@@ -144,6 +152,7 @@ public sealed class Step7Network
         ["title"] = Title,
         ["comment"] = Comment,
         ["codeLength"] = CodeLength,
+        ["statements"] = new JsonArray([.. Statements.Select(s => (JsonNode)((s.Label.Length > 0 ? s.Label + ": " : "") + s))]),
     };
 }
 

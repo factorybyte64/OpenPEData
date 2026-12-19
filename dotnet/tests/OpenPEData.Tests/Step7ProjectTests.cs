@@ -146,6 +146,9 @@ public static class Step7ProjectTests
         int projects = 0, blocks = 0, issues = 0;
         var kinds = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var issueTexts = new List<string>();
+        var statements = 0;
+        var unknown = new Dictionary<string, int>();
+        var unknownIn = new Dictionary<string, string>();
         foreach (var file in roots.SelectMany(r => Directory.EnumerateFiles(r, "*.s7?", SearchOption.AllDirectories))
                      .Where(f => f.EndsWith(".s7p", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".s7l", StringComparison.OrdinalIgnoreCase)))
         {
@@ -159,6 +162,17 @@ public static class Step7ProjectTests
                 foreach (var b in content.Programs.SelectMany(x => x.Blocks))
                     kinds[$"{b.Type}/{b.Language}"] = kinds.GetValueOrDefault($"{b.Type}/{b.Language}") + 1;
                 issueTexts.AddRange(p.GetIssues().Select(i => $"{p.Info.Name}: {i.Key}: {i.Message}"));
+                foreach (var b in content.Programs.SelectMany(x => x.Blocks))
+                    foreach (var s in b.Networks.SelectMany(n => n.Statements))
+                    {
+                        statements++;
+                        if (!s.IsKnown)
+                        {
+                            var key = s.Operand.Length >= 4 ? s.Operand[..4] : s.Operand;
+                            unknown[key] = unknown.GetValueOrDefault(key) + 1;
+                            unknownIn.TryAdd(key, $"{p.Info.Name.Trim()} {b.Name} ({b.Language})");
+                        }
+                    }
                 c.True(p.Info.Name.Length > 0, $"{file}: name");
                 p.ToJson();
             }
@@ -169,6 +183,9 @@ public static class Step7ProjectTests
         }
         Console.WriteLine($"    {projects} projects, {blocks} blocks, {issues} issues");
         Console.WriteLine("    " + string.Join(" ", kinds.Select(k => $"{k.Key}={k.Value}")));
+        Console.WriteLine($"    {statements} statements, {unknown.Values.Sum()} unknown");
+        foreach (var u in unknown.OrderByDescending(u => u.Value).Take(40))
+            Console.WriteLine($"    unknown {u.Key}: {u.Value}, first in {unknownIn[u.Key]}");
         foreach (var text in issueTexts.Take(10))
             Console.WriteLine("    issue: " + text);
         c.Done();

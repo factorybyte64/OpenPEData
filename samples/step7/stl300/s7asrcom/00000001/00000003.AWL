@@ -1,0 +1,99 @@
+FUNCTION FC 2 : VOID
+TITLE =Ladder logic
+VERSION : 0.1
+
+BEGIN
+NETWORK
+TITLE =Series contacts
+
+      A     I      1.0;
+      AN    I      1.1;
+      =     Q      1.0;
+NETWORK
+TITLE =Latch
+
+      A(    ;
+      O     I      1.2;
+      O     Q      1.1;
+      )     ;
+      AN    I      1.3;
+      =     Q      1.1;
+NETWORK
+TITLE =Set
+
+      A     I      1.4;
+      S     Q      1.2;
+NETWORK
+TITLE =Reset
+
+      A     I      1.5;
+      R     Q      1.2;
+NETWORK
+TITLE =Compare
+
+      L     MW    20;
+      L     MW    22;
+      >I    ;
+      =     Q      1.4;
+NETWORK
+TITLE =On delay
+
+      A     I      1.6;
+      L     S5T#3S;
+      SD    T      2;
+      NOP   0;
+      NOP   0;
+      NOP   0;
+      A     T      2;
+      =     Q      1.3;
+END_FUNCTION
+
+FUNCTION FC 3 : VOID
+TITLE =Function block diagram
+VERSION : 0.1
+
+BEGIN
+NETWORK
+TITLE =Series contacts
+
+      A     I      1.0;
+      AN    I      1.1;
+      =     Q      1.0;
+NETWORK
+TITLE =Latch
+
+      A(    ;
+      O     I      1.2;
+      O     Q      1.1;
+      )     ;
+      AN    I      1.3;
+      =     Q      1.1;
+NETWORK
+TITLE =Set
+
+      A     I      1.4;
+      S     Q      1.2;
+NETWORK
+TITLE =Reset
+
+      A     I      1.5;
+      R     Q      1.2;
+NETWORK
+TITLE =Compare
+
+      L     MW    20;
+      L     MW    22;
+      >I    ;
+      =     Q      1.4;
+NETWORK
+TITLE =On delay
+
+      A     I      1.6;
+      L     S5T#3S;
+      SD    T      2;
+      NOP   0;
+      NOP   0;
+      NOP   0;
+      A     T      2;
+      =     Q      1.3;
+END_FUNCTION

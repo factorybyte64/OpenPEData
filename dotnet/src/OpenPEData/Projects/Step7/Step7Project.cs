@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OpenPEData.Blocks.Mc7;
 using OpenPEData.Projects.Step7.Dbf;
 using OpenPEData.Projects.Step7.Structure;
 
@@ -228,15 +229,25 @@ public sealed class Step7Project : IDisposable
 
         var codeLengths = raw.Compiled is null || type is "DB" or "SDB" ? [] : BlockFolder.NetworkLengths(raw.Compiled.Additional);
         var titles = raw.Comments is null ? [] : BlockFolder.NetworkTitles(raw.Comments.Code, BlockFolder.NetworkLengths(raw.Comments.Additional));
+        var code = raw.Compiled?.Code ?? [];
+        var statements = codeLengths.Count > 0 ? Mc7Decoder.Decode(code) : [];
         var networks = new List<Step7Network>();
+        var start = 0;
         for (var i = 0; i < Math.Max(codeLengths.Count, type is "DB" or "SDB" or "UDT" or "VAT" ? 0 : titles.Count); i++)
+        {
+            var length = i < codeLengths.Count ? codeLengths[i] : 0;
+            int from = start, to = start + length;
             networks.Add(new Step7Network
             {
                 Number = i + 1,
                 Title = i < titles.Count ? titles[i].Title : "",
                 Comment = i < titles.Count ? titles[i].Comment : "",
-                CodeLength = i < codeLengths.Count ? codeLengths[i] : 0,
+                CodeOffset = start,
+                CodeLength = length,
+                Statements = [.. statements.Where(s => s.Offset >= from && s.Offset < to)],
             });
+            start = to;
+        }
 
         var version = head?.Int("VERSION") ?? 0;
         return new Step7Block
@@ -253,7 +264,7 @@ public sealed class Step7Project : IDisposable
             Modified = head is null ? null : Step7Time.Read(head.Bytes("TIMESTAMP1")),
             InterfaceModified = raw.Compiled is null ? null : Step7Time.Read(raw.Compiled.Row.Bytes("TIMESTAMP2")),
             IsKnowHowProtected = (raw.Compiled?.Row.Int("PASSWORD") ?? 0) != 0,
-            CodeLength = raw.Compiled?.Code.Length ?? 0,
+            Code = code,
             Declaration = raw.Declaration is null ? "" : Ansi.Default.GetString(raw.Declaration.Code),
             Networks = networks,
         };
