@@ -33,6 +33,24 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="22,2,0,0"/>
         </Style>
+        <Style x:Key="HelpMark" TargetType="Border">
+            <Setter Property="Width" Value="15"/>
+            <Setter Property="Height" Value="15"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Muted}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Help"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="NavItem" TargetType="ListBoxItem">
             <Setter Property="Padding" Value="12,8"/>
             <Setter Property="Margin" Value="0,1"/>
@@ -105,13 +123,6 @@
                             <TextBlock Style="{StaticResource Hint}" Text="Start value of the switch &quot;Like runtime&quot; on the screen preview. Off: like the TIA screen editor, hidden objects are drawn."/>
                         </StackPanel>
                     </Border>
-                    <TextBlock Style="{StaticResource GroupTitle}" Text="Rendering"/>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <CheckBox x:Name="SoftwareRenderBox" Content="Software rendering (no graphics card acceleration)"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="For Remote Desktop sessions and virtual machines with display problems. Applies after a restart of the viewer. The environment variable OPENPEDATA_SOFTWARE_RENDER=1 turns it on as well."/>
-                        </StackPanel>
-                    </Border>
                 </StackPanel>
 
                 <!-- Export -->
@@ -141,7 +152,25 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <DockPanel>
-                                <TextBlock Text="Time limit" VerticalAlignment="Center" Width="140"/>
+                                <StackPanel Orientation="Horizontal" Width="140" VerticalAlignment="Center">
+                                    <TextBlock Text="Time limit" VerticalAlignment="Center"/>
+                                    <Border Style="{StaticResource HelpMark}">
+                                        <Border.ToolTip>
+                                            <ToolTip>
+                                                <StackPanel MaxWidth="400">
+                                                    <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="How long the viewer waits for the CPU to answer."/>
+                                                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="• Connect to CPU: one limit for the whole connection setup (connection, session and login with the password)."/>
+                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="• After that: one limit for each single read, e.g. the block list, the status, one block, one data block with its values, the PLC tags, the diagnostic buffer, the alarms or the hardware. A read can take several telegrams; the limit holds for the whole read."/>
+                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="• Not covered: the program status of a block (&quot;Monitoring on&quot;) and the list of its call environments."/>
+                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="• If the CPU does not answer in time, the read stops with the message &quot;did not answer in time&quot;."/>
+                                                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Text="Whole seconds from 1 to 600, default 10. Any other entry is not saved; the old value stays. A change applies from the next connection."/>
+                                                </StackPanel>
+                                            </ToolTip>
+                                        </Border.ToolTip>
+                                        <TextBlock Text="?" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Muted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
                                 <TextBox x:Name="OnlineTimeoutBox" Width="60" Padding="4,3" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
                                 <TextBlock Text="seconds per request" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{StaticResource Muted}"/>
                             </DockPanel>
