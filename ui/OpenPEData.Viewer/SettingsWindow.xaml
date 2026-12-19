@@ -166,11 +166,10 @@
                                             <ToolTip>
                                                 <StackPanel MaxWidth="400">
                                                     <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="How long the viewer waits for the CPU to answer."/>
-                                                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="• Connect to CPU: one limit for the whole connection setup (connection, session and login with the password)."/>
-                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="• After that: one limit for each single read, e.g. the block list, the status, one block, one data block with its values, the PLC tags, the diagnostic buffer, the alarms or the hardware. A read can take several telegrams; the limit holds for the whole read."/>
-                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="• Not covered: the program status of a block (&quot;Monitoring on&quot;) and the list of its call environments."/>
-                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="• If the CPU does not answer in time, the read stops with the message &quot;did not answer in time&quot;."/>
-                                                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Text="Whole seconds from 1 to 600, default 10. Any other entry is not saved; the old value stays. A change applies from the next connection."/>
+                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="• Connecting: one limit for the whole setup, login included."/>
+                                                    <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="• Then: one limit for each read (blocks, data, tags, diagnostics)."/>
+                                                    <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="• Not for the program status of a block."/>
+                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Text="1 to 600 s, default 10. Applies from the next connection."/>
                                                 </StackPanel>
                                             </ToolTip>
                                         </Border.ToolTip>
