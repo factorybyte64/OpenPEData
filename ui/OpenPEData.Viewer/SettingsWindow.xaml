@@ -207,6 +207,7 @@
                                 <RowDefinition/>
                                 <RowDefinition/>
                                 <RowDefinition/>
+                                <RowDefinition/>
                             </Grid.RowDefinitions>
                             <TextBlock Text="Viewer" Foreground="{StaticResource Muted}" Margin="0,2"/>
                             <TextBlock x:Name="VersionText" Grid.Column="1" Margin="0,2" TextWrapping="Wrap"/>
@@ -214,11 +215,14 @@
                             <TextBlock x:Name="ParserText" Grid.Row="1" Grid.Column="1" Margin="0,2" TextWrapping="Wrap"/>
                             <TextBlock Grid.Row="2" Text="Settings folder" Foreground="{StaticResource Muted}" Margin="0,2"/>
                             <TextBlock x:Name="FolderText" Grid.Row="2" Grid.Column="1" Margin="0,2" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas"/>
+                            <TextBlock Grid.Row="3" Text="License" Foreground="{StaticResource Muted}" Margin="0,2"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,2" Text="Mozilla Public License 2.0 (MPL-2.0)"/>
                         </Grid>
                     </Border>
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                         <Button Padding="14,5" Click="OnOpenFolder" Content="Open settings folder"/>
                         <Button Padding="14,5" Margin="8,0,0,0" Click="OnOpenProjectPage" Content="Project page on GitHub"/>
+                        <Button Padding="14,5" Margin="8,0,0,0" Click="OnOpenLicenseTexts" Content="License texts"/>
                     </StackPanel>
                 </StackPanel>
             </Grid>

@@ -108,4 +108,12 @@ public partial class SettingsWindow : Window
 
     private void OnOpenProjectPage(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo(GitHubReleases.RepoUrl) { UseShellExecute = true });
+
+    // LICENSE, NOTICE and THIRD-PARTY-NOTICES.md are copied next to the viewer; show them in Explorer
+    private void OnOpenLicenseTexts(object sender, RoutedEventArgs e)
+    {
+        var license = Path.Combine(AppContext.BaseDirectory, "LICENSE");
+        var args = File.Exists(license) ? $"/select,\"{license}\"" : $"\"{AppContext.BaseDirectory}\"";
+        Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+    }
 }
