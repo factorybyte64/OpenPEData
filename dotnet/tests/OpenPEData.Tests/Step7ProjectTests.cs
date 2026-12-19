@@ -131,6 +131,37 @@ public static class Step7ProjectTests
     }
 
     [Test]
+    public static void ValuesOfDataBlocks()
+    {
+        var c = new Check("STEP 7 values of data blocks");
+        using var p = Step7Project.Open(Sample());
+        var blocks = p.GetContent().Programs[0].Blocks;
+        static string Text(Step7DataValue v) => $"{v.Address} {v.Name} {v.DataType} {v.InitialValue}|{v.ActualValue}";
+        var db1 = blocks.Single(b => b.Name == "DB1").Values;
+        c.Eq(17, db1.Count, "variables of the data block");
+        c.Eq("0.0 Cycles INT |0", Text(db1[0]), "integer");
+        c.Eq("2.0 Limit INT 500|500", Text(db1[1]), "initial value");
+        c.Eq("4.0 Enable BOOL TRUE|TRUE", Text(db1[2]), "bit");
+        c.Eq("4.1 Done BOOL |FALSE", Text(db1[3]), "second bit of the byte");
+        c.Eq("6.0 Level REAL 2.500000e+01|2.500000e+001", Text(db1[4]), "real");
+        c.Eq("10.0 Stamp DATE_AND_TIME |DT#90-1-1-0:0:0.000", Text(db1[5]), "date and time");
+        c.Eq("18.0 Motor.Speed INT 100|100", Text(db1[6]), "member of a data type");
+        c.Eq("26.0 Motor.Label STRING[8] 'M1'|'M1'", Text(db1[10]), "string");
+        c.Eq("38.0 Values[2] WORD |W#16#0", Text(db1[12]), "element of an array");
+        c.Eq("44.0 Delay S5TIME S5T#2S|S5T#2S", Text(db1[15]), "S5 time");
+        c.Eq("46.0 Total DINT L#100000|L#100000", Text(db1[16]), "double integer");
+        c.Eq("Cycle counter", db1[0].Comment, "comment");
+
+        var db2 = blocks.Single(b => b.Name == "DB2").Values;
+        c.Eq("0.0 Start|0.1 Stop|2.0 Setpoint|4.0 Running|6.0 Speed|8.0 Starts|10.0 Edge|12.0 Data.Speed|14.0 Data.Run|14.1 Data.Fault|16.0 Data.Current|20.0 Data.Label",
+            string.Join("|", db2.Select(v => v.Address + " " + v.Name)), "instance data block");
+        c.Eq("100", db2[2].ActualValue, "value in the instance");
+        c.Eq(0, blocks.Single(b => b.Name == "FB1").Values.Count, "a code block has no values");
+        c.Eq("Limit", blocks.Single(b => b.Name == "DB1").ToJson()["values"]![1]!["name"]!.GetValue<string>(), "JSON");
+        c.Done();
+    }
+
+    [Test]
     public static void DamagedProject()
     {
         var c = new Check("STEP 7 damaged project");

@@ -106,6 +106,8 @@ public sealed class Step7Block
     /// <summary>The declaration in sections: IN, OUT, IN_OUT, STAT, TEMP. A data block or data type has the one
     /// section STAT.</summary>
     public IReadOnlyList<Step7InterfaceSection> Interface { get; internal init; } = [];
+    /// <summary>The variables of a data block with their addresses and values; empty for other blocks.</summary>
+    public IReadOnlyList<Step7DataValue> Values { get; internal init; } = [];
     public IReadOnlyList<Step7Network> Networks { get; internal init; } = [];
 
     public override string ToString() => Name;
@@ -128,7 +130,38 @@ public sealed class Step7Block
         ["codeLength"] = CodeLength,
         ["declaration"] = Declaration,
         ["interface"] = new JsonArray([.. Interface.Select(s => s.ToJson())]),
+        ["values"] = new JsonArray([.. Values.Select(v => v.ToJson())]),
         ["networks"] = new JsonArray([.. Networks.Select(n => n.ToJson())]),
+    };
+}
+
+/// <summary>A variable of a data block with its value.</summary>
+public sealed class Step7DataValue
+{
+    internal Step7DataValue() { }
+
+    /// <summary>The name with the names of the structures it lies in and the index in an array: Motor.Speed, Values[2].</summary>
+    public string Name { get; internal init; } = "";
+    public string DataType { get; internal init; } = "";
+    /// <summary>The address in the data block as byte and bit, e.g. 4.1.</summary>
+    public string Address { get; internal init; } = "";
+    /// <summary>The initial value as written in the declaration; empty when there is none or the variable is an
+    /// element of an array.</summary>
+    public string InitialValue { get; internal init; } = "";
+    /// <summary>The value in the data of the block.</summary>
+    public string ActualValue { get; internal init; } = "";
+    public string Comment { get; internal init; } = "";
+
+    public override string ToString() => $"{Address} {Name} : {DataType} = {ActualValue}";
+
+    public JsonObject ToJson() => new()
+    {
+        ["name"] = Name,
+        ["dataType"] = DataType,
+        ["address"] = Address,
+        ["initialValue"] = InitialValue,
+        ["actualValue"] = ActualValue,
+        ["comment"] = Comment,
     };
 }
 

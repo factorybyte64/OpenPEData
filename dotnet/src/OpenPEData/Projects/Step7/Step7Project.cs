@@ -436,6 +436,7 @@ public sealed class Step7Project : IDisposable
             Code = code,
             Declaration = declarationText,
             Interface = [.. declaration.Select(s => new Step7InterfaceSection { Name = s.Name, Variables = [.. s.Variables.Select(Variable)] })],
+            Values = type == "DB" && raw.Compiled is not null ? Values(code, declaration, typeOf) : [],
             Networks = networks,
         };
     }
@@ -450,6 +451,21 @@ public sealed class Step7Project : IDisposable
         Statements = n.Statements,
         Lines = StatementLines.Build(n.Statements, plain, comments, calls),
     };
+
+    private static IReadOnlyList<Step7DataValue> Values(byte[] data, List<DeclaredSection> declaration, Func<string, List<DeclaredSection>?> typeOf)
+    {
+        var layout = new DeclarationLayout(typeOf);
+        layout.Place(declaration.Where(s => s.Name != "TEMP"));
+        return [.. layout.Placed.Where(DataValues.HasValue).Select(v => new Step7DataValue
+        {
+            Name = v.Path,
+            DataType = v.Type,
+            Address = $"{v.BitAddress / 8}.{v.BitAddress % 8}",
+            InitialValue = v.Initial,
+            ActualValue = DataValues.Read(data, v),
+            Comment = v.Comment,
+        })];
+    }
 
     private static Step7Variable Variable(DeclaredVariable v) => new()
     {

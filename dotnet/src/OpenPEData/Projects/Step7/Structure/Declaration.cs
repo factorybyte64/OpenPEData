@@ -161,7 +161,7 @@ internal static class DeclarationText
 
 /// <summary>Where a variable lies: its path (Motor.Speed, Values[2]), its bit address, its size in bits (0 when it is
 /// more than one value: a structure, an array, a pointer) and its type.</summary>
-internal readonly record struct PlacedVariable(string Path, int BitAddress, int Bits, string Type);
+internal readonly record struct PlacedVariable(string Path, int BitAddress, int Bits, string Type, string Initial = "", string Comment = "");
 
 /// <summary>The addresses of the variables of a declaration by the rules of S7-300/400: bits are packed, bytes follow
 /// each other, everything larger starts at an even byte, and structures, arrays and strings also end at one.</summary>
@@ -211,13 +211,19 @@ internal sealed class DeclarationLayout
         _ => 0,
     };
 
+    private DeclaredVariable? _current;
+
     private void Add(string path, int address, int bits, string type)
     {
         if (_placed.Count < MaxPlaced)
-            _placed.Add(new PlacedVariable(path, address, bits, type));
+            _placed.Add(new PlacedVariable(path, address, bits, type, _current?.Initial ?? "", _current?.Comment ?? ""));
     }
 
-    private int Place(DeclaredVariable v, int cursor, string path, bool inOut) => Place(v.Type, v.Members, cursor, path, inOut);
+    private int Place(DeclaredVariable v, int cursor, string path, bool inOut)
+    {
+        _current = v;
+        return Place(v.Type, v.Members, cursor, path, inOut);
+    }
 
     private int Place(string type, List<DeclaredVariable> members, int cursor, string path, bool inOut)
     {
@@ -321,6 +327,8 @@ internal sealed class DeclarationLayout
             if (index[^1] == dimensions[^1].Low && dimensions.Count > 1)
                 cursor = elementBits == 1 ? Byte(cursor) : Even(cursor);
             var name = $"{path}[{string.Join(",", index.Select(i => i.ToString(CultureInfo.InvariantCulture)))}]";
+            // the initial values and the comment of an array belong to the array, not to its elements
+            _current = null;
             cursor = Place(element, members, cursor, name, false);
             if (cursor < 0)
                 return cursor;

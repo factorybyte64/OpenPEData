@@ -817,6 +817,7 @@ namespace OpenPEData.Projects.Step7
     NotAStep7ProjectException: new(System.String message, System.String path = null, System.Exception inner = null)
   sealed class Step7Block
     Step7Block: System.Boolean IsKnowHowProtected { get; }
+    Step7Block: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7DataValue> Values { get; }
     Step7Block: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7InterfaceSection> Interface { get; }
     Step7Block: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Network> Networks { get; }
     Step7Block: System.DateTime? InterfaceModified { get; }
@@ -836,6 +837,15 @@ namespace OpenPEData.Projects.Step7
     Step7Block: System.String Type { get; }
     Step7Block: System.String Version { get; }
     Step7Block: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class Step7DataValue
+    Step7DataValue: System.String ActualValue { get; }
+    Step7DataValue: System.String Address { get; }
+    Step7DataValue: System.String Comment { get; }
+    Step7DataValue: System.String DataType { get; }
+    Step7DataValue: System.String InitialValue { get; }
+    Step7DataValue: System.String Name { get; }
+    Step7DataValue: System.String ToString()
+    Step7DataValue: System.Text.Json.Nodes.JsonObject ToJson()
   sealed class Step7InterfaceSection
     Step7InterfaceSection: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Variable> Variables { get; }
     Step7InterfaceSection: System.String Name { get; }
