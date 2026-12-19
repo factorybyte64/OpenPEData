@@ -2,7 +2,7 @@
 
 Reads TIA Portal V19, V20 and V21 projects (project folder, `.ap19`/`.ap20`/`.ap21`, `.zap19`/`.zap20`/`.zap21`) and
 global libraries (library folder, `.zal19`/`.zal20`/`.zal21`) without TIA Portal. Results are available as typed .NET
-objects or as JSON. The library also connects to S7-1200 and S7-1500 CPUs (`OpenPEData.Online`); it only reads unless
+objects or as JSON. The library also connects to S7-1200 and S7-1500 CPUs (`OpenPEData.Online.S7CommPlus`); it only reads unless
 writing is switched on explicitly.
 
 ## Parts
@@ -25,7 +25,7 @@ dotnet/src/OpenPEData.Cli/bin/Release/net10.0/OpenPEData.Cli.exe C:\Projects\Pla
 ```
 
 ```csharp
-using OpenPEData;
+using OpenPEData.Projects.Tia;
 
 using var project = TiaProject.Open(@"C:\Projects\Plant.zap21");
 TiaProjectContent content = project.GetContent();

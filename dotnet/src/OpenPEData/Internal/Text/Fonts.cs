@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 
-namespace OpenPEData.Projects.Tia.Rendering.Text;
+namespace OpenPEData.Internal.Text;
 
 /// <summary>Metrics of one font face (advance widths, ascent, line spacing) in units of the font size. Read from a
 /// TrueType / OpenType file of the system, or estimated when the system has no font file.</summary>

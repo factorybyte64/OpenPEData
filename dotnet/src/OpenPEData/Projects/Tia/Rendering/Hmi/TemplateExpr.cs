@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 
 using OpenPEData.Projects.Tia.Rendering.Layout;
+using OpenPEData.Internal.Transport;
 
 namespace OpenPEData.Projects.Tia.Rendering;
 
@@ -367,7 +368,7 @@ internal static class TemplateExpr
     {
         var size = font?["Size"] is JsonValue sv && sv.TryGetValue<double>(out var fs) ? fs : 14;
         var family = font?["Name"]?.ToString() ?? "SiemensSans";
-        var face = Text.FontCatalog.Resolve(FontFamilyOf(family).Source);
+        var face = Internal.Text.FontCatalog.Resolve(FontFamilyOf(family).Source);
         return new Size(face.Width(text, size), face.LineSpacing * size);
     }
 

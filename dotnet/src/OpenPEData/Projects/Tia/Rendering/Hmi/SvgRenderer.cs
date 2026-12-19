@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using OpenPEData.Graphics;
-using OpenPEData.Projects.Tia.Rendering.Text;
+using OpenPEData.Internal.Text;
 
 using OpenPEData.Projects.Tia.Rendering.Layout;
 

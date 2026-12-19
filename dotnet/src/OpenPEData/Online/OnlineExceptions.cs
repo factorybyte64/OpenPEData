@@ -1,6 +1,6 @@
 namespace OpenPEData.Online;
 
-/// <summary>Base class of the errors <see cref="S7CommPlusConnection"/> reports. <see cref="OpenPEDataException.Path"/> is the host;
+/// <summary>Base class of the errors a connection to a CPU reports. <see cref="OpenPEDataException.Path"/> is the host;
 /// the original error, if any, is the InnerException.</summary>
 public class PlcConnectionException(string message, string? host = null, Exception? inner = null)
     : OpenPEDataException(message, host, inner);
@@ -9,7 +9,7 @@ public class PlcConnectionException(string message, string? host = null, Excepti
 public sealed class PlcAccessDeniedException(string message, string? host = null, Exception? inner = null)
     : PlcConnectionException(message, host, inner);
 
-/// <summary>The request changes the CPU and was not allowed in <see cref="S7CommPlusOptions"/>, or the library refuses it for
-/// this CPU (e.g. writing to a fail-safe CPU).</summary>
+/// <summary>The request changes the CPU and was not allowed in the options of the connection, or the library refuses it
+/// for this CPU (e.g. writing to a fail-safe CPU).</summary>
 public sealed class PlcOperationNotAllowedException(string message, string? host = null, Exception? inner = null)
     : PlcConnectionException(message, host, inner);

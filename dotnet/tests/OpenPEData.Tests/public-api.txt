@@ -1,0 +1,1294 @@
+namespace OpenPEData
+  class OpenPEDataException : System.Exception
+    OpenPEDataException: System.String Path { get; }
+    OpenPEDataException: new(System.String message, System.String path = null, System.Exception inner = null)
+namespace OpenPEData.Graphics
+  struct ArgbColor
+    ArgbColor: System.Boolean Equals(OpenPEData.Graphics.ArgbColor other)
+    ArgbColor: System.Boolean Equals(System.Object obj)
+    ArgbColor: System.Byte A { get; set; }
+    ArgbColor: System.Byte B { get; set; }
+    ArgbColor: System.Byte G { get; set; }
+    ArgbColor: System.Byte R { get; set; }
+    ArgbColor: System.Int32 GetHashCode()
+    ArgbColor: System.String ToHex()
+    ArgbColor: System.String ToString()
+    ArgbColor: System.Void Deconstruct(out System.Byte A, out System.Byte R, out System.Byte G, out System.Byte B)
+    ArgbColor: new(System.Byte A, System.Byte R, System.Byte G, System.Byte B)
+    ArgbColor: static System.Boolean op_Equality(OpenPEData.Graphics.ArgbColor left, OpenPEData.Graphics.ArgbColor right)
+    ArgbColor: static System.Boolean op_Inequality(OpenPEData.Graphics.ArgbColor left, OpenPEData.Graphics.ArgbColor right)
+  abstract class GradientPaint : OpenPEData.Graphics.Paint
+    GradientPaint: OpenPEData.Graphics.GradientSpread Spread { get; set; }
+    GradientPaint: OpenPEData.Graphics.Matrix2D? Transform { get; set; }
+    GradientPaint: System.Boolean Equals(OpenPEData.Graphics.GradientPaint other)
+    GradientPaint: System.Boolean Equals(OpenPEData.Graphics.Paint other)
+    GradientPaint: System.Boolean Equals(System.Object obj)
+    GradientPaint: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    GradientPaint: System.Boolean RelativeToBounds { get; set; }
+    GradientPaint: System.Collections.Generic.IReadOnlyList<OpenPEData.Graphics.GradientStop> Stops { get; set; }
+    GradientPaint: System.Int32 GetHashCode()
+    GradientPaint: System.String ToString()
+    GradientPaint: System.Type EqualityContract { get; }
+    GradientPaint: new()
+    GradientPaint: new(OpenPEData.Graphics.GradientPaint original)
+    GradientPaint: static System.Boolean op_Equality(OpenPEData.Graphics.GradientPaint left, OpenPEData.Graphics.GradientPaint right)
+    GradientPaint: static System.Boolean op_Inequality(OpenPEData.Graphics.GradientPaint left, OpenPEData.Graphics.GradientPaint right)
+  enum GradientSpread
+    GradientSpread: Pad = 0
+    GradientSpread: Reflect = 1
+    GradientSpread: Repeat = 2
+  struct GradientStop
+    GradientStop: OpenPEData.Graphics.ArgbColor Color { get; set; }
+    GradientStop: System.Boolean Equals(OpenPEData.Graphics.GradientStop other)
+    GradientStop: System.Boolean Equals(System.Object obj)
+    GradientStop: System.Double Offset { get; set; }
+    GradientStop: System.Int32 GetHashCode()
+    GradientStop: System.String ToString()
+    GradientStop: System.Void Deconstruct(out System.Double Offset, out OpenPEData.Graphics.ArgbColor Color)
+    GradientStop: new(System.Double Offset, OpenPEData.Graphics.ArgbColor Color)
+    GradientStop: static System.Boolean op_Equality(OpenPEData.Graphics.GradientStop left, OpenPEData.Graphics.GradientStop right)
+    GradientStop: static System.Boolean op_Inequality(OpenPEData.Graphics.GradientStop left, OpenPEData.Graphics.GradientStop right)
+  enum LineCap
+    LineCap: Flat = 0
+    LineCap: Round = 2
+    LineCap: Square = 1
+  enum LineJoin
+    LineJoin: Bevel = 1
+    LineJoin: Miter = 0
+    LineJoin: Round = 2
+  sealed class LinearGradientPaint : OpenPEData.Graphics.GradientPaint
+    LinearGradientPaint: System.Boolean Equals(OpenPEData.Graphics.GradientPaint other)
+    LinearGradientPaint: System.Boolean Equals(OpenPEData.Graphics.LinearGradientPaint other)
+    LinearGradientPaint: System.Boolean Equals(System.Object obj)
+    LinearGradientPaint: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    LinearGradientPaint: System.Double X1 { get; set; }
+    LinearGradientPaint: System.Double X2 { get; set; }
+    LinearGradientPaint: System.Double Y1 { get; set; }
+    LinearGradientPaint: System.Double Y2 { get; set; }
+    LinearGradientPaint: System.Int32 GetHashCode()
+    LinearGradientPaint: System.String ToString()
+    LinearGradientPaint: System.Type EqualityContract { get; }
+    LinearGradientPaint: System.Void Deconstruct(out System.Double X1, out System.Double Y1, out System.Double X2, out System.Double Y2)
+    LinearGradientPaint: new(System.Double X1, System.Double Y1, System.Double X2, System.Double Y2)
+    LinearGradientPaint: static System.Boolean op_Equality(OpenPEData.Graphics.LinearGradientPaint left, OpenPEData.Graphics.LinearGradientPaint right)
+    LinearGradientPaint: static System.Boolean op_Inequality(OpenPEData.Graphics.LinearGradientPaint left, OpenPEData.Graphics.LinearGradientPaint right)
+  struct Matrix2D
+    Matrix2D: OpenPEData.Graphics.Matrix2D Then(OpenPEData.Graphics.Matrix2D next)
+    Matrix2D: OpenPEData.Graphics.Matrix2D? Invert()
+    Matrix2D: System.Boolean Equals(OpenPEData.Graphics.Matrix2D other)
+    Matrix2D: System.Boolean Equals(System.Object obj)
+    Matrix2D: System.Boolean IsIdentity { get; }
+    Matrix2D: System.Double M11 { get; set; }
+    Matrix2D: System.Double M12 { get; set; }
+    Matrix2D: System.Double M21 { get; set; }
+    Matrix2D: System.Double M22 { get; set; }
+    Matrix2D: System.Double OffsetX { get; set; }
+    Matrix2D: System.Double OffsetY { get; set; }
+    Matrix2D: System.Int32 GetHashCode()
+    Matrix2D: System.String ToString()
+    Matrix2D: System.ValueTuple<System.Double, System.Double> Apply(System.Double x, System.Double y)
+    Matrix2D: System.Void Deconstruct(out System.Double M11, out System.Double M12, out System.Double M21, out System.Double M22, out System.Double OffsetX, out System.Double OffsetY)
+    Matrix2D: new(System.Double M11, System.Double M12, System.Double M21, System.Double M22, System.Double OffsetX, System.Double OffsetY)
+    Matrix2D: static OpenPEData.Graphics.Matrix2D Identity { get; }
+    Matrix2D: static OpenPEData.Graphics.Matrix2D Rotate(System.Double degrees, System.Double centerX = 0, System.Double centerY = 0)
+    Matrix2D: static OpenPEData.Graphics.Matrix2D Scale(System.Double x, System.Double y)
+    Matrix2D: static OpenPEData.Graphics.Matrix2D Translate(System.Double x, System.Double y)
+    Matrix2D: static System.Boolean op_Equality(OpenPEData.Graphics.Matrix2D left, OpenPEData.Graphics.Matrix2D right)
+    Matrix2D: static System.Boolean op_Inequality(OpenPEData.Graphics.Matrix2D left, OpenPEData.Graphics.Matrix2D right)
+  abstract class Paint
+    Paint: System.Boolean Equals(OpenPEData.Graphics.Paint other)
+    Paint: System.Boolean Equals(System.Object obj)
+    Paint: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    Paint: System.Double Opacity { get; set; }
+    Paint: System.Int32 GetHashCode()
+    Paint: System.String ToString()
+    Paint: System.Type EqualityContract { get; }
+    Paint: new()
+    Paint: new(OpenPEData.Graphics.Paint original)
+    Paint: static System.Boolean op_Equality(OpenPEData.Graphics.Paint left, OpenPEData.Graphics.Paint right)
+    Paint: static System.Boolean op_Inequality(OpenPEData.Graphics.Paint left, OpenPEData.Graphics.Paint right)
+  sealed class RadialGradientPaint : OpenPEData.Graphics.GradientPaint
+    RadialGradientPaint: System.Boolean Equals(OpenPEData.Graphics.GradientPaint other)
+    RadialGradientPaint: System.Boolean Equals(OpenPEData.Graphics.RadialGradientPaint other)
+    RadialGradientPaint: System.Boolean Equals(System.Object obj)
+    RadialGradientPaint: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    RadialGradientPaint: System.Double CenterX { get; set; }
+    RadialGradientPaint: System.Double CenterY { get; set; }
+    RadialGradientPaint: System.Double FocusX { get; set; }
+    RadialGradientPaint: System.Double FocusY { get; set; }
+    RadialGradientPaint: System.Double RadiusX { get; set; }
+    RadialGradientPaint: System.Double RadiusY { get; set; }
+    RadialGradientPaint: System.Int32 GetHashCode()
+    RadialGradientPaint: System.String ToString()
+    RadialGradientPaint: System.Type EqualityContract { get; }
+    RadialGradientPaint: System.Void Deconstruct(out System.Double CenterX, out System.Double CenterY, out System.Double RadiusX, out System.Double RadiusY, out System.Double FocusX, out System.Double FocusY)
+    RadialGradientPaint: new(System.Double CenterX, System.Double CenterY, System.Double RadiusX, System.Double RadiusY, System.Double FocusX, System.Double FocusY)
+    RadialGradientPaint: static System.Boolean op_Equality(OpenPEData.Graphics.RadialGradientPaint left, OpenPEData.Graphics.RadialGradientPaint right)
+    RadialGradientPaint: static System.Boolean op_Inequality(OpenPEData.Graphics.RadialGradientPaint left, OpenPEData.Graphics.RadialGradientPaint right)
+  sealed class SceneDrawing
+    SceneDrawing: OpenPEData.Graphics.SceneGroup HitTest(System.Double x, System.Double y)
+    SceneDrawing: OpenPEData.Graphics.SceneGroup Root { get; set; }
+    SceneDrawing: System.Boolean Equals(OpenPEData.Graphics.SceneDrawing other)
+    SceneDrawing: System.Boolean Equals(System.Object obj)
+    SceneDrawing: System.Double Height { get; set; }
+    SceneDrawing: System.Double Width { get; set; }
+    SceneDrawing: System.Int32 GetHashCode()
+    SceneDrawing: System.String ToString()
+    SceneDrawing: System.String ToSvg(System.Double scale = 1)
+    SceneDrawing: System.Void Deconstruct(out System.Double Width, out System.Double Height, out OpenPEData.Graphics.SceneGroup Root)
+    SceneDrawing: new(System.Double Width, System.Double Height, OpenPEData.Graphics.SceneGroup Root)
+    SceneDrawing: static System.Boolean op_Equality(OpenPEData.Graphics.SceneDrawing left, OpenPEData.Graphics.SceneDrawing right)
+    SceneDrawing: static System.Boolean op_Inequality(OpenPEData.Graphics.SceneDrawing left, OpenPEData.Graphics.SceneDrawing right)
+  sealed class SceneFont
+    SceneFont: System.Boolean Equals(OpenPEData.Graphics.SceneFont other)
+    SceneFont: System.Boolean Equals(System.Object obj)
+    SceneFont: System.Boolean Italic { get; set; }
+    SceneFont: System.Boolean Strikethrough { get; set; }
+    SceneFont: System.Boolean Underline { get; set; }
+    SceneFont: System.Double Size { get; set; }
+    SceneFont: System.Int32 GetHashCode()
+    SceneFont: System.Int32 Weight { get; set; }
+    SceneFont: System.String Family { get; set; }
+    SceneFont: System.String ToString()
+    SceneFont: System.Void Deconstruct(out System.String Family, out System.Double Size)
+    SceneFont: new(System.String Family, System.Double Size)
+    SceneFont: static System.Boolean op_Equality(OpenPEData.Graphics.SceneFont left, OpenPEData.Graphics.SceneFont right)
+    SceneFont: static System.Boolean op_Inequality(OpenPEData.Graphics.SceneFont left, OpenPEData.Graphics.SceneFont right)
+  sealed class SceneGroup : OpenPEData.Graphics.SceneNode
+    SceneGroup: OpenPEData.Graphics.Matrix2D? Transform { get; set; }
+    SceneGroup: OpenPEData.Graphics.SceneRect? Area { get; set; }
+    SceneGroup: System.Boolean ClipEvenOdd { get; set; }
+    SceneGroup: System.Boolean Equals(OpenPEData.Graphics.SceneGroup other)
+    SceneGroup: System.Boolean Equals(OpenPEData.Graphics.SceneNode other)
+    SceneGroup: System.Boolean Equals(System.Object obj)
+    SceneGroup: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    SceneGroup: System.Collections.Generic.IReadOnlyList<OpenPEData.Graphics.SceneNode> Children { get; set; }
+    SceneGroup: System.Double Opacity { get; set; }
+    SceneGroup: System.Int32 GetHashCode()
+    SceneGroup: System.String Clip { get; set; }
+    SceneGroup: System.String Name { get; set; }
+    SceneGroup: System.String Title { get; set; }
+    SceneGroup: System.String ToString()
+    SceneGroup: System.Type EqualityContract { get; }
+    SceneGroup: new()
+    SceneGroup: static System.Boolean op_Equality(OpenPEData.Graphics.SceneGroup left, OpenPEData.Graphics.SceneGroup right)
+    SceneGroup: static System.Boolean op_Inequality(OpenPEData.Graphics.SceneGroup left, OpenPEData.Graphics.SceneGroup right)
+  sealed class SceneImage : OpenPEData.Graphics.SceneNode
+    SceneImage: System.Boolean Equals(OpenPEData.Graphics.SceneImage other)
+    SceneImage: System.Boolean Equals(OpenPEData.Graphics.SceneNode other)
+    SceneImage: System.Boolean Equals(System.Object obj)
+    SceneImage: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    SceneImage: System.Boolean Smooth { get; set; }
+    SceneImage: System.Byte[] Data { get; set; }
+    SceneImage: System.Double Height { get; set; }
+    SceneImage: System.Double Width { get; set; }
+    SceneImage: System.Double X { get; set; }
+    SceneImage: System.Double Y { get; set; }
+    SceneImage: System.Int32 GetHashCode()
+    SceneImage: System.Int32 PixelHeight { get; set; }
+    SceneImage: System.Int32 PixelWidth { get; set; }
+    SceneImage: System.String MediaType { get; set; }
+    SceneImage: System.String ToString()
+    SceneImage: System.Type EqualityContract { get; }
+    SceneImage: System.Void Deconstruct(out System.Byte[] Data, out System.String MediaType, out System.Double X, out System.Double Y, out System.Double Width, out System.Double Height)
+    SceneImage: new(System.Byte[] Data, System.String MediaType, System.Double X, System.Double Y, System.Double Width, System.Double Height)
+    SceneImage: static System.Boolean op_Equality(OpenPEData.Graphics.SceneImage left, OpenPEData.Graphics.SceneImage right)
+    SceneImage: static System.Boolean op_Inequality(OpenPEData.Graphics.SceneImage left, OpenPEData.Graphics.SceneImage right)
+  abstract class SceneNode
+    SceneNode: System.Boolean Equals(OpenPEData.Graphics.SceneNode other)
+    SceneNode: System.Boolean Equals(System.Object obj)
+    SceneNode: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    SceneNode: System.Int32 GetHashCode()
+    SceneNode: System.String ToString()
+    SceneNode: System.Type EqualityContract { get; }
+    SceneNode: new()
+    SceneNode: new(OpenPEData.Graphics.SceneNode original)
+    SceneNode: static System.Boolean op_Equality(OpenPEData.Graphics.SceneNode left, OpenPEData.Graphics.SceneNode right)
+    SceneNode: static System.Boolean op_Inequality(OpenPEData.Graphics.SceneNode left, OpenPEData.Graphics.SceneNode right)
+  sealed class ScenePath : OpenPEData.Graphics.SceneNode
+    ScenePath: OpenPEData.Graphics.Paint Fill { get; set; }
+    ScenePath: OpenPEData.Graphics.Stroke Stroke { get; set; }
+    ScenePath: System.Boolean Antialias { get; set; }
+    ScenePath: System.Boolean Equals(OpenPEData.Graphics.SceneNode other)
+    ScenePath: System.Boolean Equals(OpenPEData.Graphics.ScenePath other)
+    ScenePath: System.Boolean Equals(System.Object obj)
+    ScenePath: System.Boolean EvenOdd { get; set; }
+    ScenePath: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    ScenePath: System.Int32 GetHashCode()
+    ScenePath: System.String Data { get; set; }
+    ScenePath: System.String ToString()
+    ScenePath: System.Type EqualityContract { get; }
+    ScenePath: System.Void Deconstruct(out System.String Data)
+    ScenePath: new(System.String Data)
+    ScenePath: static System.Boolean op_Equality(OpenPEData.Graphics.ScenePath left, OpenPEData.Graphics.ScenePath right)
+    ScenePath: static System.Boolean op_Inequality(OpenPEData.Graphics.ScenePath left, OpenPEData.Graphics.ScenePath right)
+  struct SceneRect
+    SceneRect: System.Boolean Contains(System.Double x, System.Double y)
+    SceneRect: System.Boolean Equals(OpenPEData.Graphics.SceneRect other)
+    SceneRect: System.Boolean Equals(System.Object obj)
+    SceneRect: System.Double Height { get; set; }
+    SceneRect: System.Double Width { get; set; }
+    SceneRect: System.Double X { get; set; }
+    SceneRect: System.Double Y { get; set; }
+    SceneRect: System.Int32 GetHashCode()
+    SceneRect: System.String ToString()
+    SceneRect: System.Void Deconstruct(out System.Double X, out System.Double Y, out System.Double Width, out System.Double Height)
+    SceneRect: new(System.Double X, System.Double Y, System.Double Width, System.Double Height)
+    SceneRect: static System.Boolean op_Equality(OpenPEData.Graphics.SceneRect left, OpenPEData.Graphics.SceneRect right)
+    SceneRect: static System.Boolean op_Inequality(OpenPEData.Graphics.SceneRect left, OpenPEData.Graphics.SceneRect right)
+  sealed class SceneText : OpenPEData.Graphics.SceneNode
+    SceneText: OpenPEData.Graphics.Paint Fill { get; set; }
+    SceneText: OpenPEData.Graphics.SceneFont Font { get; set; }
+    SceneText: OpenPEData.Graphics.TextAnchor Anchor { get; set; }
+    SceneText: System.Boolean Equals(OpenPEData.Graphics.SceneNode other)
+    SceneText: System.Boolean Equals(OpenPEData.Graphics.SceneText other)
+    SceneText: System.Boolean Equals(System.Object obj)
+    SceneText: System.Boolean PixelAligned { get; set; }
+    SceneText: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    SceneText: System.Double Width { get; set; }
+    SceneText: System.Double X { get; set; }
+    SceneText: System.Double Y { get; set; }
+    SceneText: System.Int32 GetHashCode()
+    SceneText: System.String Text { get; set; }
+    SceneText: System.String ToString()
+    SceneText: System.Type EqualityContract { get; }
+    SceneText: System.Void Deconstruct(out System.String Text, out System.Double X, out System.Double Y, out OpenPEData.Graphics.SceneFont Font)
+    SceneText: new(System.String Text, System.Double X, System.Double Y, OpenPEData.Graphics.SceneFont Font)
+    SceneText: static System.Boolean op_Equality(OpenPEData.Graphics.SceneText left, OpenPEData.Graphics.SceneText right)
+    SceneText: static System.Boolean op_Inequality(OpenPEData.Graphics.SceneText left, OpenPEData.Graphics.SceneText right)
+  sealed class SolidPaint : OpenPEData.Graphics.Paint
+    SolidPaint: OpenPEData.Graphics.ArgbColor Color { get; set; }
+    SolidPaint: System.Boolean Equals(OpenPEData.Graphics.Paint other)
+    SolidPaint: System.Boolean Equals(OpenPEData.Graphics.SolidPaint other)
+    SolidPaint: System.Boolean Equals(System.Object obj)
+    SolidPaint: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    SolidPaint: System.Int32 GetHashCode()
+    SolidPaint: System.String ToString()
+    SolidPaint: System.Type EqualityContract { get; }
+    SolidPaint: System.Void Deconstruct(out OpenPEData.Graphics.ArgbColor Color)
+    SolidPaint: new(OpenPEData.Graphics.ArgbColor Color)
+    SolidPaint: static System.Boolean op_Equality(OpenPEData.Graphics.SolidPaint left, OpenPEData.Graphics.SolidPaint right)
+    SolidPaint: static System.Boolean op_Inequality(OpenPEData.Graphics.SolidPaint left, OpenPEData.Graphics.SolidPaint right)
+  sealed class Stroke
+    Stroke: OpenPEData.Graphics.LineCap Cap { get; set; }
+    Stroke: OpenPEData.Graphics.LineJoin Join { get; set; }
+    Stroke: OpenPEData.Graphics.Paint Paint { get; set; }
+    Stroke: System.Boolean Equals(OpenPEData.Graphics.Stroke other)
+    Stroke: System.Boolean Equals(System.Object obj)
+    Stroke: System.Collections.Generic.IReadOnlyList<System.Double> Dashes { get; set; }
+    Stroke: System.Double MiterLimit { get; set; }
+    Stroke: System.Double Width { get; set; }
+    Stroke: System.Int32 GetHashCode()
+    Stroke: System.String ToString()
+    Stroke: System.Void Deconstruct(out OpenPEData.Graphics.Paint Paint, out System.Double Width)
+    Stroke: new(OpenPEData.Graphics.Paint Paint, System.Double Width)
+    Stroke: static System.Boolean op_Equality(OpenPEData.Graphics.Stroke left, OpenPEData.Graphics.Stroke right)
+    Stroke: static System.Boolean op_Inequality(OpenPEData.Graphics.Stroke left, OpenPEData.Graphics.Stroke right)
+  enum TextAnchor
+    TextAnchor: End = 2
+    TextAnchor: Middle = 1
+    TextAnchor: Start = 0
+  sealed class TilePaint : OpenPEData.Graphics.Paint
+    TilePaint: OpenPEData.Graphics.SceneImage Tile { get; set; }
+    TilePaint: System.Boolean Equals(OpenPEData.Graphics.Paint other)
+    TilePaint: System.Boolean Equals(OpenPEData.Graphics.TilePaint other)
+    TilePaint: System.Boolean Equals(System.Object obj)
+    TilePaint: System.Boolean PrintMembers(System.Text.StringBuilder builder)
+    TilePaint: System.Int32 GetHashCode()
+    TilePaint: System.String ToString()
+    TilePaint: System.Type EqualityContract { get; }
+    TilePaint: System.Void Deconstruct(out OpenPEData.Graphics.SceneImage Tile)
+    TilePaint: new(OpenPEData.Graphics.SceneImage Tile)
+    TilePaint: static System.Boolean op_Equality(OpenPEData.Graphics.TilePaint left, OpenPEData.Graphics.TilePaint right)
+    TilePaint: static System.Boolean op_Inequality(OpenPEData.Graphics.TilePaint left, OpenPEData.Graphics.TilePaint right)
+namespace OpenPEData.Online
+  sealed class PlcAccessDeniedException : OpenPEData.Online.PlcConnectionException
+    PlcAccessDeniedException: new(System.String message, System.String host = null, System.Exception inner = null)
+  class PlcConnectionException : OpenPEData.OpenPEDataException
+    PlcConnectionException: new(System.String message, System.String host = null, System.Exception inner = null)
+  sealed class PlcOperationNotAllowedException : OpenPEData.Online.PlcConnectionException
+    PlcOperationNotAllowedException: new(System.String message, System.String host = null, System.Exception inner = null)
+namespace OpenPEData.Online.S7CommPlus
+  sealed class BlockFile
+    BlockFile: OpenPEData.Online.S7CommPlus.BlockMonitorAssessment Assessment { get; set; }
+    BlockFile: OpenPEData.Online.S7CommPlus.OnlineBlockNetworks Networks { get; set; }
+    BlockFile: System.Boolean Equals(OpenPEData.Online.S7CommPlus.BlockFile other)
+    BlockFile: System.Boolean Equals(System.Object obj)
+    BlockFile: System.Int32 GetHashCode()
+    BlockFile: System.String Folder { get; set; }
+    BlockFile: System.String ToString()
+    BlockFile: System.Void Deconstruct(out System.String Folder, out OpenPEData.Online.S7CommPlus.OnlineBlockNetworks Networks, out OpenPEData.Online.S7CommPlus.BlockMonitorAssessment Assessment)
+    BlockFile: new(System.String Folder, OpenPEData.Online.S7CommPlus.OnlineBlockNetworks Networks, OpenPEData.Online.S7CommPlus.BlockMonitorAssessment Assessment)
+    BlockFile: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.BlockFile left, OpenPEData.Online.S7CommPlus.BlockFile right)
+    BlockFile: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.BlockFile left, OpenPEData.Online.S7CommPlus.BlockFile right)
+  static class BlockFiles
+    BlockFiles: static System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.BlockFile> Read(System.String folder)
+  sealed class BlockMonitorAssessment
+    BlockMonitorAssessment: OpenPEData.Online.S7CommPlus.BlockMonitorVerdict Verdict { get; set; }
+    BlockMonitorAssessment: OpenPEData.Online.S7CommPlus.OnlineBlock Block { get; set; }
+    BlockMonitorAssessment: System.Boolean CanMonitor { get; }
+    BlockMonitorAssessment: System.Boolean Equals(OpenPEData.Online.S7CommPlus.BlockMonitorAssessment other)
+    BlockMonitorAssessment: System.Boolean Equals(System.Object obj)
+    BlockMonitorAssessment: System.Boolean HasDebugInfo { get; set; }
+    BlockMonitorAssessment: System.Boolean KnowHowProtected { get; set; }
+    BlockMonitorAssessment: System.Int32 GetHashCode()
+    BlockMonitorAssessment: System.Int32 Networks { get; set; }
+    BlockMonitorAssessment: System.String Reason { get; set; }
+    BlockMonitorAssessment: System.String ToString()
+    BlockMonitorAssessment: System.Void Deconstruct(out OpenPEData.Online.S7CommPlus.OnlineBlock Block, out OpenPEData.Online.S7CommPlus.BlockMonitorVerdict Verdict, out System.String Reason, out System.Int32 Networks, out System.Boolean HasDebugInfo, out System.Boolean KnowHowProtected)
+    BlockMonitorAssessment: new(OpenPEData.Online.S7CommPlus.OnlineBlock Block, OpenPEData.Online.S7CommPlus.BlockMonitorVerdict Verdict, System.String Reason, System.Int32 Networks, System.Boolean HasDebugInfo, System.Boolean KnowHowProtected)
+    BlockMonitorAssessment: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.BlockMonitorAssessment left, OpenPEData.Online.S7CommPlus.BlockMonitorAssessment right)
+    BlockMonitorAssessment: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.BlockMonitorAssessment left, OpenPEData.Online.S7CommPlus.BlockMonitorAssessment right)
+  sealed class BlockMonitorOptions
+    BlockMonitorOptions: System.Boolean Equals(OpenPEData.Online.S7CommPlus.BlockMonitorOptions other)
+    BlockMonitorOptions: System.Boolean Equals(System.Object obj)
+    BlockMonitorOptions: System.Boolean KeepWaiting { get; set; }
+    BlockMonitorOptions: System.IProgress<System.String> Progress { get; set; }
+    BlockMonitorOptions: System.Int32 GetHashCode()
+    BlockMonitorOptions: System.String Instance { get; set; }
+    BlockMonitorOptions: System.String ToString()
+    BlockMonitorOptions: System.TimeSpan SampleTimeout { get; set; }
+    BlockMonitorOptions: new()
+    BlockMonitorOptions: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.BlockMonitorOptions left, OpenPEData.Online.S7CommPlus.BlockMonitorOptions right)
+    BlockMonitorOptions: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.BlockMonitorOptions left, OpenPEData.Online.S7CommPlus.BlockMonitorOptions right)
+  sealed class BlockMonitorSample
+    BlockMonitorSample: System.Boolean Equals(OpenPEData.Online.S7CommPlus.BlockMonitorSample other)
+    BlockMonitorSample: System.Boolean Equals(System.Object obj)
+    BlockMonitorSample: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitoredNetwork> Networks { get; set; }
+    BlockMonitorSample: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitoredStep> Steps { get; set; }
+    BlockMonitorSample: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitoredTransition> Transitions { get; set; }
+    BlockMonitorSample: System.DateTime Timestamp { get; set; }
+    BlockMonitorSample: System.Int32 GetHashCode()
+    BlockMonitorSample: System.Int32 Number { get; set; }
+    BlockMonitorSample: System.String Text { get; set; }
+    BlockMonitorSample: System.String ToString()
+    BlockMonitorSample: System.Void Deconstruct(out System.Int32 Number, out System.DateTime Timestamp, out System.String Text)
+    BlockMonitorSample: new(System.Int32 Number, System.DateTime Timestamp, System.String Text)
+    BlockMonitorSample: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.BlockMonitorSample left, OpenPEData.Online.S7CommPlus.BlockMonitorSample right)
+    BlockMonitorSample: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.BlockMonitorSample left, OpenPEData.Online.S7CommPlus.BlockMonitorSample right)
+  enum BlockMonitorVerdict
+    BlockMonitorVerdict: DebugInfo = 2
+    BlockMonitorVerdict: Graph = 1
+    BlockMonitorVerdict: Refused = 0
+  sealed class DiagnosticEntry
+    DiagnosticEntry: System.Boolean Equals(OpenPEData.Online.S7CommPlus.DiagnosticEntry other)
+    DiagnosticEntry: System.Boolean Equals(System.Object obj)
+    DiagnosticEntry: System.Boolean IsIncoming { get; set; }
+    DiagnosticEntry: System.Collections.Generic.IReadOnlyList<System.String> Details { get; set; }
+    DiagnosticEntry: System.DateTime TimestampUtc { get; set; }
+    DiagnosticEntry: System.Int32 EventId { get; set; }
+    DiagnosticEntry: System.Int32 GetHashCode()
+    DiagnosticEntry: System.Int32 Index { get; set; }
+    DiagnosticEntry: System.String Category { get; set; }
+    DiagnosticEntry: System.String Text { get; set; }
+    DiagnosticEntry: System.String ToString()
+    DiagnosticEntry: System.Void Deconstruct(out System.Int32 Index, out System.DateTime TimestampUtc, out System.Int32 EventId, out System.Boolean IsIncoming, out System.String Category, out System.String Text, out System.Collections.Generic.IReadOnlyList<System.String> Details)
+    DiagnosticEntry: new(System.Int32 Index, System.DateTime TimestampUtc, System.Int32 EventId, System.Boolean IsIncoming, System.String Category, System.String Text, System.Collections.Generic.IReadOnlyList<System.String> Details)
+    DiagnosticEntry: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.DiagnosticEntry left, OpenPEData.Online.S7CommPlus.DiagnosticEntry right)
+    DiagnosticEntry: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.DiagnosticEntry left, OpenPEData.Online.S7CommPlus.DiagnosticEntry right)
+  sealed class MonitorRule
+    MonitorRule: System.Boolean Equals(OpenPEData.Online.S7CommPlus.MonitorRule other)
+    MonitorRule: System.Boolean Equals(System.Object obj)
+    MonitorRule: System.Boolean Restricts { get; set; }
+    MonitorRule: System.Int32 GetHashCode()
+    MonitorRule: System.String Name { get; set; }
+    MonitorRule: System.String State { get; set; }
+    MonitorRule: System.String ToString()
+    MonitorRule: System.Void Deconstruct(out System.String Name, out System.String State, out System.Boolean Restricts)
+    MonitorRule: new(System.String Name, System.String State, System.Boolean Restricts)
+    MonitorRule: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.MonitorRule left, OpenPEData.Online.S7CommPlus.MonitorRule right)
+    MonitorRule: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.MonitorRule left, OpenPEData.Online.S7CommPlus.MonitorRule right)
+  sealed class MonitorSafetyInfo
+    MonitorSafetyInfo: System.Boolean Equals(OpenPEData.Online.S7CommPlus.MonitorSafetyInfo other)
+    MonitorSafetyInfo: System.Boolean Equals(System.Object obj)
+    MonitorSafetyInfo: System.Boolean MonitoringAllowed { get; set; }
+    MonitorSafetyInfo: System.Boolean Simulation { get; set; }
+    MonitorSafetyInfo: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitorRule> Rules { get; set; }
+    MonitorSafetyInfo: System.Int32 GetHashCode()
+    MonitorSafetyInfo: System.String Refusal { get; set; }
+    MonitorSafetyInfo: System.String ToString()
+    MonitorSafetyInfo: System.Void Deconstruct(out System.Boolean MonitoringAllowed, out System.String Refusal, out System.Boolean Simulation, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitorRule> Rules)
+    MonitorSafetyInfo: new(System.Boolean MonitoringAllowed, System.String Refusal, System.Boolean Simulation, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitorRule> Rules)
+    MonitorSafetyInfo: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.MonitorSafetyInfo left, OpenPEData.Online.S7CommPlus.MonitorSafetyInfo right)
+    MonitorSafetyInfo: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.MonitorSafetyInfo left, OpenPEData.Online.S7CommPlus.MonitorSafetyInfo right)
+  sealed class MonitoredAction
+    MonitoredAction: System.Boolean Equals(OpenPEData.Online.S7CommPlus.MonitoredAction other)
+    MonitoredAction: System.Boolean Equals(System.Object obj)
+    MonitoredAction: System.Int32 GetHashCode()
+    MonitoredAction: System.String Operand { get; set; }
+    MonitoredAction: System.String Qualifier { get; set; }
+    MonitoredAction: System.String Time { get; set; }
+    MonitoredAction: System.String ToString()
+    MonitoredAction: System.String Value { get; set; }
+    MonitoredAction: System.Void Deconstruct(out System.String Qualifier, out System.String Operand, out System.String Value, out System.String Time)
+    MonitoredAction: new(System.String Qualifier, System.String Operand, System.String Value, System.String Time)
+    MonitoredAction: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.MonitoredAction left, OpenPEData.Online.S7CommPlus.MonitoredAction right)
+    MonitoredAction: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.MonitoredAction left, OpenPEData.Online.S7CommPlus.MonitoredAction right)
+  sealed class MonitoredNetwork
+    MonitoredNetwork: System.Boolean Equals(OpenPEData.Online.S7CommPlus.MonitoredNetwork other)
+    MonitoredNetwork: System.Boolean Equals(System.Object obj)
+    MonitoredNetwork: System.Boolean? Executed { get; set; }
+    MonitoredNetwork: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitoredStatement> Statements { get; set; }
+    MonitoredNetwork: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Elements { get; set; }
+    MonitoredNetwork: System.Int32 GetHashCode()
+    MonitoredNetwork: System.Int32 Number { get; set; }
+    MonitoredNetwork: System.String Language { get; set; }
+    MonitoredNetwork: System.String ToString()
+    MonitoredNetwork: System.Void Deconstruct(out System.Int32 Number, out System.String Language, out System.Boolean? Executed, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Elements)
+    MonitoredNetwork: new(System.Int32 Number, System.String Language, System.Boolean? Executed, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Elements)
+    MonitoredNetwork: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.MonitoredNetwork left, OpenPEData.Online.S7CommPlus.MonitoredNetwork right)
+    MonitoredNetwork: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.MonitoredNetwork left, OpenPEData.Online.S7CommPlus.MonitoredNetwork right)
+  sealed class MonitoredStatement
+    MonitoredStatement: OpenPEData.Online.S7CommPlus.NamedValue Target { get; set; }
+    MonitoredStatement: System.Boolean Equals(OpenPEData.Online.S7CommPlus.MonitoredStatement other)
+    MonitoredStatement: System.Boolean Equals(System.Object obj)
+    MonitoredStatement: System.Boolean Executed { get; set; }
+    MonitoredStatement: System.Boolean? Result { get; set; }
+    MonitoredStatement: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NamedValue> Reads { get; set; }
+    MonitoredStatement: System.Int32 Depth { get; set; }
+    MonitoredStatement: System.Int32 GetHashCode()
+    MonitoredStatement: System.String Text { get; set; }
+    MonitoredStatement: System.String ToString()
+    MonitoredStatement: System.Void Deconstruct(out System.String Text, out System.Int32 Depth, out System.Boolean Executed, out System.Boolean? Result, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NamedValue> Reads, out OpenPEData.Online.S7CommPlus.NamedValue Target)
+    MonitoredStatement: new(System.String Text, System.Int32 Depth, System.Boolean Executed, System.Boolean? Result, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NamedValue> Reads, OpenPEData.Online.S7CommPlus.NamedValue Target)
+    MonitoredStatement: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.MonitoredStatement left, OpenPEData.Online.S7CommPlus.MonitoredStatement right)
+    MonitoredStatement: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.MonitoredStatement left, OpenPEData.Online.S7CommPlus.MonitoredStatement right)
+  sealed class MonitoredStep
+    MonitoredStep: System.Boolean Equals(OpenPEData.Online.S7CommPlus.MonitoredStep other)
+    MonitoredStep: System.Boolean Equals(System.Object obj)
+    MonitoredStep: System.Boolean Initial { get; set; }
+    MonitoredStep: System.Boolean? Active { get; set; }
+    MonitoredStep: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitoredAction> Actions { get; set; }
+    MonitoredStep: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Interlock { get; set; }
+    MonitoredStep: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Supervision { get; set; }
+    MonitoredStep: System.Int32 GetHashCode()
+    MonitoredStep: System.Int32 Number { get; set; }
+    MonitoredStep: System.Int64? TimeMs { get; set; }
+    MonitoredStep: System.Int64? UninterruptedMs { get; set; }
+    MonitoredStep: System.String Name { get; set; }
+    MonitoredStep: System.String Successors { get; set; }
+    MonitoredStep: System.String ToString()
+    MonitoredStep: System.Void Deconstruct(out System.Int32 Number, out System.String Name, out System.Boolean Initial, out System.Boolean? Active, out System.Int64? TimeMs, out System.Int64? UninterruptedMs, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitoredAction> Actions, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Interlock, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Supervision, out System.String Successors)
+    MonitoredStep: new(System.Int32 Number, System.String Name, System.Boolean Initial, System.Boolean? Active, System.Int64? TimeMs, System.Int64? UninterruptedMs, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.MonitoredAction> Actions, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Interlock, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Supervision, System.String Successors)
+    MonitoredStep: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.MonitoredStep left, OpenPEData.Online.S7CommPlus.MonitoredStep right)
+    MonitoredStep: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.MonitoredStep left, OpenPEData.Online.S7CommPlus.MonitoredStep right)
+  sealed class MonitoredTransition
+    MonitoredTransition: System.Boolean Equals(OpenPEData.Online.S7CommPlus.MonitoredTransition other)
+    MonitoredTransition: System.Boolean Equals(System.Object obj)
+    MonitoredTransition: System.Boolean? Fulfilled { get; set; }
+    MonitoredTransition: System.Boolean? Valid { get; set; }
+    MonitoredTransition: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Condition { get; set; }
+    MonitoredTransition: System.Int32 GetHashCode()
+    MonitoredTransition: System.Int32 Number { get; set; }
+    MonitoredTransition: System.String Name { get; set; }
+    MonitoredTransition: System.String Target { get; set; }
+    MonitoredTransition: System.String ToString()
+    MonitoredTransition: System.Void Deconstruct(out System.Int32 Number, out System.String Name, out System.Boolean? Valid, out System.Boolean? Fulfilled, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Condition, out System.String Target)
+    MonitoredTransition: new(System.Int32 Number, System.String Name, System.Boolean? Valid, System.Boolean? Fulfilled, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkElementStatus> Condition, System.String Target)
+    MonitoredTransition: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.MonitoredTransition left, OpenPEData.Online.S7CommPlus.MonitoredTransition right)
+    MonitoredTransition: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.MonitoredTransition left, OpenPEData.Online.S7CommPlus.MonitoredTransition right)
+  sealed class NamedValue
+    NamedValue: System.Boolean Equals(OpenPEData.Online.S7CommPlus.NamedValue other)
+    NamedValue: System.Boolean Equals(System.Object obj)
+    NamedValue: System.Int32 GetHashCode()
+    NamedValue: System.String Name { get; set; }
+    NamedValue: System.String ToString()
+    NamedValue: System.String Value { get; set; }
+    NamedValue: System.Void Deconstruct(out System.String Name, out System.String Value)
+    NamedValue: new(System.String Name, System.String Value)
+    NamedValue: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.NamedValue left, OpenPEData.Online.S7CommPlus.NamedValue right)
+    NamedValue: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.NamedValue left, OpenPEData.Online.S7CommPlus.NamedValue right)
+  sealed class NetworkElementStatus
+    NetworkElementStatus: System.Boolean Equals(OpenPEData.Online.S7CommPlus.NetworkElementStatus other)
+    NetworkElementStatus: System.Boolean Equals(System.Object obj)
+    NetworkElementStatus: System.Boolean? PowerIn { get; set; }
+    NetworkElementStatus: System.Boolean? PowerOut { get; set; }
+    NetworkElementStatus: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkPinValue> Pins { get; set; }
+    NetworkElementStatus: System.Int32 GetHashCode()
+    NetworkElementStatus: System.String Id { get; set; }
+    NetworkElementStatus: System.String Kind { get; set; }
+    NetworkElementStatus: System.String Text { get; set; }
+    NetworkElementStatus: System.String ToString()
+    NetworkElementStatus: System.Void Deconstruct(out System.String Id, out System.String Kind, out System.String Text, out System.Boolean? PowerIn, out System.Boolean? PowerOut, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkPinValue> Pins)
+    NetworkElementStatus: new(System.String Id, System.String Kind, System.String Text, System.Boolean? PowerIn, System.Boolean? PowerOut, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.NetworkPinValue> Pins)
+    NetworkElementStatus: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.NetworkElementStatus left, OpenPEData.Online.S7CommPlus.NetworkElementStatus right)
+    NetworkElementStatus: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.NetworkElementStatus left, OpenPEData.Online.S7CommPlus.NetworkElementStatus right)
+  sealed class NetworkOperand
+    NetworkOperand: System.Boolean Equals(OpenPEData.Online.S7CommPlus.NetworkOperand other)
+    NetworkOperand: System.Boolean Equals(System.Object obj)
+    NetworkOperand: System.Boolean IsBool { get; set; }
+    NetworkOperand: System.Int32 Bytes { get; set; }
+    NetworkOperand: System.Int32 GetHashCode()
+    NetworkOperand: System.String Address { get; set; }
+    NetworkOperand: System.String Constant { get; set; }
+    NetworkOperand: System.String Name { get; set; }
+    NetworkOperand: System.String ToString()
+    NetworkOperand: System.Void Deconstruct(out System.String Name, out System.String Address, out System.Int32 Bytes, out System.Boolean IsBool, out System.String Constant)
+    NetworkOperand: new(System.String Name, System.String Address, System.Int32 Bytes, System.Boolean IsBool, System.String Constant)
+    NetworkOperand: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.NetworkOperand left, OpenPEData.Online.S7CommPlus.NetworkOperand right)
+    NetworkOperand: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.NetworkOperand left, OpenPEData.Online.S7CommPlus.NetworkOperand right)
+  sealed class NetworkPinValue
+    NetworkPinValue: System.Boolean Equals(OpenPEData.Online.S7CommPlus.NetworkPinValue other)
+    NetworkPinValue: System.Boolean Equals(System.Object obj)
+    NetworkPinValue: System.Int32 GetHashCode()
+    NetworkPinValue: System.String Name { get; set; }
+    NetworkPinValue: System.String Pin { get; set; }
+    NetworkPinValue: System.String ToString()
+    NetworkPinValue: System.String Value { get; set; }
+    NetworkPinValue: System.Void Deconstruct(out System.String Pin, out System.String Name, out System.String Value)
+    NetworkPinValue: new(System.String Pin, System.String Name, System.String Value)
+    NetworkPinValue: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.NetworkPinValue left, OpenPEData.Online.S7CommPlus.NetworkPinValue right)
+    NetworkPinValue: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.NetworkPinValue left, OpenPEData.Online.S7CommPlus.NetworkPinValue right)
+  sealed class OnlineAlarm
+    OnlineAlarm: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineAlarm other)
+    OnlineAlarm: System.Boolean Equals(System.Object obj)
+    OnlineAlarm: System.DateTime? ComingUtc { get; set; }
+    OnlineAlarm: System.Int32 GetHashCode()
+    OnlineAlarm: System.Int32? EventId { get; set; }
+    OnlineAlarm: System.Int32? Priority { get; set; }
+    OnlineAlarm: System.String Info { get; set; }
+    OnlineAlarm: System.String Source { get; set; }
+    OnlineAlarm: System.String Text { get; set; }
+    OnlineAlarm: System.String ToString()
+    OnlineAlarm: System.UInt64 AlarmId { get; set; }
+    OnlineAlarm: System.Void Deconstruct(out System.UInt64 AlarmId, out System.DateTime? ComingUtc, out System.String Text, out System.String Source, out System.String Info, out System.Int32? EventId, out System.Int32? Priority)
+    OnlineAlarm: new(System.UInt64 AlarmId, System.DateTime? ComingUtc, System.String Text, System.String Source, System.String Info, System.Int32? EventId, System.Int32? Priority)
+    OnlineAlarm: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineAlarm left, OpenPEData.Online.S7CommPlus.OnlineAlarm right)
+    OnlineAlarm: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineAlarm left, OpenPEData.Online.S7CommPlus.OnlineAlarm right)
+  sealed class OnlineBlock
+    OnlineBlock: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineBlock other)
+    OnlineBlock: System.Boolean Equals(System.Object obj)
+    OnlineBlock: System.Int32 GetHashCode()
+    OnlineBlock: System.Int32 Number { get; set; }
+    OnlineBlock: System.String Comment { get; set; }
+    OnlineBlock: System.String Name { get; set; }
+    OnlineBlock: System.String ToString()
+    OnlineBlock: System.String Type { get; set; }
+    OnlineBlock: System.Void Deconstruct(out System.String Type, out System.Int32 Number, out System.String Name, out System.String Comment)
+    OnlineBlock: new(System.String Type, System.Int32 Number, System.String Name, System.String Comment)
+    OnlineBlock: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineBlock left, OpenPEData.Online.S7CommPlus.OnlineBlock right)
+    OnlineBlock: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineBlock left, OpenPEData.Online.S7CommPlus.OnlineBlock right)
+  sealed class OnlineBlockNetworks
+    OnlineBlockNetworks: OpenPEData.Online.S7CommPlus.OnlineBlock Block { get; set; }
+    OnlineBlockNetworks: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineBlockNetworks other)
+    OnlineBlockNetworks: System.Boolean Equals(System.Object obj)
+    OnlineBlockNetworks: System.Collections.Generic.IReadOnlyDictionary<System.String, OpenPEData.Online.S7CommPlus.NetworkOperand> Operands { get; set; }
+    OnlineBlockNetworks: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineNetwork> Networks { get; set; }
+    OnlineBlockNetworks: System.Int32 GetHashCode()
+    OnlineBlockNetworks: System.String ToString()
+    OnlineBlockNetworks: System.Void Deconstruct(out OpenPEData.Online.S7CommPlus.OnlineBlock Block, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineNetwork> Networks, out System.Collections.Generic.IReadOnlyDictionary<System.String, OpenPEData.Online.S7CommPlus.NetworkOperand> Operands)
+    OnlineBlockNetworks: new(OpenPEData.Online.S7CommPlus.OnlineBlock Block, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineNetwork> Networks, System.Collections.Generic.IReadOnlyDictionary<System.String, OpenPEData.Online.S7CommPlus.NetworkOperand> Operands)
+    OnlineBlockNetworks: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineBlockNetworks left, OpenPEData.Online.S7CommPlus.OnlineBlockNetworks right)
+    OnlineBlockNetworks: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineBlockNetworks left, OpenPEData.Online.S7CommPlus.OnlineBlockNetworks right)
+  sealed class OnlineBlockSource
+    OnlineBlockSource: OpenPEData.Online.S7CommPlus.OnlineBlock Block { get; set; }
+    OnlineBlockSource: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineBlockSource other)
+    OnlineBlockSource: System.Boolean Equals(System.Object obj)
+    OnlineBlockSource: System.Boolean IsKnowHowProtected { get; set; }
+    OnlineBlockSource: System.Int32 GetHashCode()
+    OnlineBlockSource: System.String Error { get; set; }
+    OnlineBlockSource: System.String Source { get; set; }
+    OnlineBlockSource: System.String ToString()
+    OnlineBlockSource: System.Void Deconstruct(out OpenPEData.Online.S7CommPlus.OnlineBlock Block, out System.String Source, out System.String Error, out System.Boolean IsKnowHowProtected)
+    OnlineBlockSource: new(OpenPEData.Online.S7CommPlus.OnlineBlock Block, System.String Source, System.String Error, System.Boolean IsKnowHowProtected)
+    OnlineBlockSource: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineBlockSource left, OpenPEData.Online.S7CommPlus.OnlineBlockSource right)
+    OnlineBlockSource: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineBlockSource left, OpenPEData.Online.S7CommPlus.OnlineBlockSource right)
+  sealed class OnlineCallEnvironment
+    OnlineCallEnvironment: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineCallEnvironment other)
+    OnlineCallEnvironment: System.Boolean Equals(System.Object obj)
+    OnlineCallEnvironment: System.Int32 GetHashCode()
+    OnlineCallEnvironment: System.String InstancePath { get; set; }
+    OnlineCallEnvironment: System.String Label { get; set; }
+    OnlineCallEnvironment: System.String Path { get; set; }
+    OnlineCallEnvironment: System.String ToString()
+    OnlineCallEnvironment: System.Void Deconstruct(out System.String Label, out System.String Path, out System.String InstancePath)
+    OnlineCallEnvironment: new(System.String Label, System.String Path, System.String InstancePath)
+    OnlineCallEnvironment: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineCallEnvironment left, OpenPEData.Online.S7CommPlus.OnlineCallEnvironment right)
+    OnlineCallEnvironment: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineCallEnvironment left, OpenPEData.Online.S7CommPlus.OnlineCallEnvironment right)
+  sealed class OnlineDbValues
+    OnlineDbValues: OpenPEData.Online.S7CommPlus.OnlineBlock Block { get; set; }
+    OnlineDbValues: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineDbValues other)
+    OnlineDbValues: System.Boolean Equals(System.Object obj)
+    OnlineDbValues: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineVariable> Variables { get; set; }
+    OnlineDbValues: System.Collections.Generic.IReadOnlyList<System.String> Problems { get; set; }
+    OnlineDbValues: System.Int32 GetHashCode()
+    OnlineDbValues: System.String ToString()
+    OnlineDbValues: System.Void Deconstruct(out OpenPEData.Online.S7CommPlus.OnlineBlock Block, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineVariable> Variables, out System.Collections.Generic.IReadOnlyList<System.String> Problems)
+    OnlineDbValues: new(OpenPEData.Online.S7CommPlus.OnlineBlock Block, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineVariable> Variables, System.Collections.Generic.IReadOnlyList<System.String> Problems)
+    OnlineDbValues: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineDbValues left, OpenPEData.Online.S7CommPlus.OnlineDbValues right)
+    OnlineDbValues: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineDbValues left, OpenPEData.Online.S7CommPlus.OnlineDbValues right)
+  sealed class OnlineModule
+    OnlineModule: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineModule other)
+    OnlineModule: System.Boolean Equals(System.Object obj)
+    OnlineModule: System.Boolean HasFault { get; set; }
+    OnlineModule: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineModule> Children { get; set; }
+    OnlineModule: System.Int32 GetHashCode()
+    OnlineModule: System.Int32? HardwareId { get; set; }
+    OnlineModule: System.String Firmware { get; set; }
+    OnlineModule: System.String Name { get; set; }
+    OnlineModule: System.String OrderNumber { get; set; }
+    OnlineModule: System.String SerialNumber { get; set; }
+    OnlineModule: System.String State { get; set; }
+    OnlineModule: System.String ToString()
+    OnlineModule: System.Void Deconstruct(out System.String Name, out System.Int32? HardwareId, out System.Boolean HasFault, out System.String State, out System.String OrderNumber, out System.String SerialNumber, out System.String Firmware, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineModule> Children)
+    OnlineModule: new(System.String Name, System.Int32? HardwareId, System.Boolean HasFault, System.String State, System.String OrderNumber, System.String SerialNumber, System.String Firmware, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineModule> Children)
+    OnlineModule: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineModule left, OpenPEData.Online.S7CommPlus.OnlineModule right)
+    OnlineModule: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineModule left, OpenPEData.Online.S7CommPlus.OnlineModule right)
+  sealed class OnlineNetwork
+    OnlineNetwork: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineNetwork other)
+    OnlineNetwork: System.Boolean Equals(System.Object obj)
+    OnlineNetwork: System.Int32 GetHashCode()
+    OnlineNetwork: System.Int32 Number { get; set; }
+    OnlineNetwork: System.String Comment { get; set; }
+    OnlineNetwork: System.String Language { get; set; }
+    OnlineNetwork: System.String Title { get; set; }
+    OnlineNetwork: System.String ToString()
+    OnlineNetwork: System.String Xml { get; set; }
+    OnlineNetwork: System.Void Deconstruct(out System.Int32 Number, out System.String Language, out System.String Xml)
+    OnlineNetwork: new(System.Int32 Number, System.String Language, System.String Xml)
+    OnlineNetwork: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineNetwork left, OpenPEData.Online.S7CommPlus.OnlineNetwork right)
+    OnlineNetwork: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineNetwork left, OpenPEData.Online.S7CommPlus.OnlineNetwork right)
+  sealed class OnlinePort
+    OnlinePort: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlinePort other)
+    OnlinePort: System.Boolean Equals(System.Object obj)
+    OnlinePort: System.Boolean LinkUp { get; set; }
+    OnlinePort: System.Collections.Generic.IReadOnlyList<System.String> Neighbours { get; set; }
+    OnlinePort: System.Int32 GetHashCode()
+    OnlinePort: System.String Medium { get; set; }
+    OnlinePort: System.String Name { get; set; }
+    OnlinePort: System.String ToString()
+    OnlinePort: System.Void Deconstruct(out System.String Name, out System.Boolean LinkUp, out System.String Medium, out System.Collections.Generic.IReadOnlyList<System.String> Neighbours)
+    OnlinePort: new(System.String Name, System.Boolean LinkUp, System.String Medium, System.Collections.Generic.IReadOnlyList<System.String> Neighbours)
+    OnlinePort: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlinePort left, OpenPEData.Online.S7CommPlus.OnlinePort right)
+    OnlinePort: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlinePort left, OpenPEData.Online.S7CommPlus.OnlinePort right)
+  sealed class OnlineProfinetInterface
+    OnlineProfinetInterface: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineProfinetInterface other)
+    OnlineProfinetInterface: System.Boolean Equals(System.Object obj)
+    OnlineProfinetInterface: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlinePort> Ports { get; set; }
+    OnlineProfinetInterface: System.Int32 GetHashCode()
+    OnlineProfinetInterface: System.String IpAddress { get; set; }
+    OnlineProfinetInterface: System.String MacAddress { get; set; }
+    OnlineProfinetInterface: System.String Router { get; set; }
+    OnlineProfinetInterface: System.String StationName { get; set; }
+    OnlineProfinetInterface: System.String SubnetMask { get; set; }
+    OnlineProfinetInterface: System.String ToString()
+    OnlineProfinetInterface: System.Void Deconstruct(out System.String StationName, out System.String MacAddress, out System.String IpAddress, out System.String SubnetMask, out System.String Router, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlinePort> Ports)
+    OnlineProfinetInterface: new(System.String StationName, System.String MacAddress, System.String IpAddress, System.String SubnetMask, System.String Router, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlinePort> Ports)
+    OnlineProfinetInterface: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineProfinetInterface left, OpenPEData.Online.S7CommPlus.OnlineProfinetInterface right)
+    OnlineProfinetInterface: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineProfinetInterface left, OpenPEData.Online.S7CommPlus.OnlineProfinetInterface right)
+  sealed class OnlineUploadResult
+    OnlineUploadResult: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineUploadResult other)
+    OnlineUploadResult: System.Boolean Equals(System.Object obj)
+    OnlineUploadResult: System.Collections.Generic.IReadOnlyList<System.String> Problems { get; set; }
+    OnlineUploadResult: System.Int32 Blocks { get; set; }
+    OnlineUploadResult: System.Int32 Failed { get; set; }
+    OnlineUploadResult: System.Int32 GetHashCode()
+    OnlineUploadResult: System.String Folder { get; set; }
+    OnlineUploadResult: System.String ToString()
+    OnlineUploadResult: System.Void Deconstruct(out System.String Folder, out System.Int32 Blocks, out System.Int32 Failed, out System.Collections.Generic.IReadOnlyList<System.String> Problems)
+    OnlineUploadResult: new(System.String Folder, System.Int32 Blocks, System.Int32 Failed, System.Collections.Generic.IReadOnlyList<System.String> Problems)
+    OnlineUploadResult: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineUploadResult left, OpenPEData.Online.S7CommPlus.OnlineUploadResult right)
+    OnlineUploadResult: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineUploadResult left, OpenPEData.Online.S7CommPlus.OnlineUploadResult right)
+  sealed class OnlineValueChange
+    OnlineValueChange: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineValueChange other)
+    OnlineValueChange: System.Boolean Equals(System.Object obj)
+    OnlineValueChange: System.DateTime? TimestampUtc { get; set; }
+    OnlineValueChange: System.Int32 GetHashCode()
+    OnlineValueChange: System.String Error { get; set; }
+    OnlineValueChange: System.String Name { get; set; }
+    OnlineValueChange: System.String ToString()
+    OnlineValueChange: System.String Value { get; set; }
+    OnlineValueChange: System.Void Deconstruct(out System.String Name, out System.String Value, out System.DateTime? TimestampUtc, out System.String Error)
+    OnlineValueChange: new(System.String Name, System.String Value, System.DateTime? TimestampUtc, System.String Error)
+    OnlineValueChange: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineValueChange left, OpenPEData.Online.S7CommPlus.OnlineValueChange right)
+    OnlineValueChange: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineValueChange left, OpenPEData.Online.S7CommPlus.OnlineValueChange right)
+  sealed class OnlineVariable
+    OnlineVariable: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineVariable other)
+    OnlineVariable: System.Boolean Equals(System.Object obj)
+    OnlineVariable: System.Int32 GetHashCode()
+    OnlineVariable: System.String Address { get; set; }
+    OnlineVariable: System.String DataType { get; set; }
+    OnlineVariable: System.String Name { get; set; }
+    OnlineVariable: System.String ToString()
+    OnlineVariable: System.String Value { get; set; }
+    OnlineVariable: System.Void Deconstruct(out System.String Name, out System.String DataType, out System.String Address, out System.String Value)
+    OnlineVariable: new(System.String Name, System.String DataType, System.String Address, System.String Value)
+    OnlineVariable: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineVariable left, OpenPEData.Online.S7CommPlus.OnlineVariable right)
+    OnlineVariable: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineVariable left, OpenPEData.Online.S7CommPlus.OnlineVariable right)
+  sealed class OnlineWriteResult
+    OnlineWriteResult: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineWriteResult other)
+    OnlineWriteResult: System.Boolean Equals(System.Object obj)
+    OnlineWriteResult: System.Boolean Succeeded { get; }
+    OnlineWriteResult: System.Int32 GetHashCode()
+    OnlineWriteResult: System.String Error { get; set; }
+    OnlineWriteResult: System.String Name { get; set; }
+    OnlineWriteResult: System.String ToString()
+    OnlineWriteResult: System.Void Deconstruct(out System.String Name, out System.String Error)
+    OnlineWriteResult: new(System.String Name, System.String Error)
+    OnlineWriteResult: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineWriteResult left, OpenPEData.Online.S7CommPlus.OnlineWriteResult right)
+    OnlineWriteResult: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineWriteResult left, OpenPEData.Online.S7CommPlus.OnlineWriteResult right)
+  enum PlcOperatingState
+    PlcOperatingState: Run = 3
+    PlcOperatingState: Stop = 1
+  sealed class PlcStatus
+    PlcStatus: System.Boolean Equals(OpenPEData.Online.S7CommPlus.PlcStatus other)
+    PlcStatus: System.Boolean Equals(System.Object obj)
+    PlcStatus: System.Boolean IsRunning { get; }
+    PlcStatus: System.Int32 GetHashCode()
+    PlcStatus: System.Int32? HardwareVersion { get; set; }
+    PlcStatus: System.Int32? ProtectionLevel { get; set; }
+    PlcStatus: System.String Firmware { get; set; }
+    PlcStatus: System.String OperatingState { get; set; }
+    PlcStatus: System.String OrderNumber { get; set; }
+    PlcStatus: System.String SerialNumber { get; set; }
+    PlcStatus: System.String ToString()
+    PlcStatus: System.TimeSpan? LastCycle { get; set; }
+    PlcStatus: System.TimeSpan? LongestCycle { get; set; }
+    PlcStatus: System.TimeSpan? ShortestCycle { get; set; }
+    PlcStatus: System.Void Deconstruct(out System.String OperatingState, out System.String OrderNumber, out System.String SerialNumber, out System.String Firmware, out System.Int32? HardwareVersion, out System.Int32? ProtectionLevel, out System.TimeSpan? LastCycle, out System.TimeSpan? ShortestCycle, out System.TimeSpan? LongestCycle)
+    PlcStatus: new(System.String OperatingState, System.String OrderNumber, System.String SerialNumber, System.String Firmware, System.Int32? HardwareVersion, System.Int32? ProtectionLevel, System.TimeSpan? LastCycle, System.TimeSpan? ShortestCycle, System.TimeSpan? LongestCycle)
+    PlcStatus: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.PlcStatus left, OpenPEData.Online.S7CommPlus.PlcStatus right)
+    PlcStatus: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.PlcStatus left, OpenPEData.Online.S7CommPlus.PlcStatus right)
+  sealed class S7CommPlusConnection
+    S7CommPlusConnection: System.Boolean IsEncrypted { get; }
+    S7CommPlusConnection: System.Collections.Generic.IAsyncEnumerable<OpenPEData.Online.S7CommPlus.BlockMonitorSample> MonitorBlockAsync(System.String type, System.Int32 number, OpenPEData.Online.S7CommPlus.BlockMonitorOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Collections.Generic.IAsyncEnumerable<OpenPEData.Online.S7CommPlus.OnlineValueChange> WatchAsync(System.Collections.Generic.IReadOnlyList<System.String> variables, System.TimeSpan? cycle = null, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.String Host { get; }
+    S7CommPlusConnection: System.Threading.Tasks.Task SetOperatingStateAsync(OpenPEData.Online.S7CommPlus.PlcOperatingState state, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.BlockMonitorAssessment> AssessBlockMonitoringAsync(System.String type, System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.MonitorSafetyInfo> ReadMonitorSafetyAsync(System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.OnlineBlockNetworks> ReadBlockNetworksAsync(System.String type, System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.OnlineBlockSource> ReadBlockSourceAsync(System.String type, System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.OnlineDbValues> ReadDbValuesAsync(System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.OnlineModule> ReadHardwareAsync(System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.OnlineProfinetInterface> ReadProfinetInterfaceAsync(System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.OnlineUploadResult> UploadProgramAsync(System.String folder, System.Boolean keepXml = false, System.IProgress<System.String> progress = null, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.PlcStatus> GetStatusAsync(System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.DiagnosticEntry>> GetDiagnosticsAsync(System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineAlarm>> ReadAlarmsAsync(System.Boolean german = false, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineBlock>> GetBlocksAsync(System.Boolean includeSystemObjects = false, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineCallEnvironment>> ReadCallEnvironmentsAsync(System.String type, System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineVariable>> ReadTagsAsync(System.Boolean withValues = true, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineWriteResult>> WriteValuesAsync(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> values, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.ValueTask DisposeAsync()
+    S7CommPlusConnection: System.Void Dispose()
+    S7CommPlusConnection: static System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.S7CommPlusConnection> ConnectAsync(System.String host, OpenPEData.Online.S7CommPlus.S7CommPlusOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+  sealed class S7CommPlusOptions
+    S7CommPlusOptions: System.Boolean AllowStateChange { get; set; }
+    S7CommPlusOptions: System.Boolean AllowWrite { get; set; }
+    S7CommPlusOptions: System.Boolean Equals(OpenPEData.Online.S7CommPlus.S7CommPlusOptions other)
+    S7CommPlusOptions: System.Boolean Equals(System.Object obj)
+    S7CommPlusOptions: System.Int32 GetHashCode()
+    S7CommPlusOptions: System.Int32 Port { get; set; }
+    S7CommPlusOptions: System.String DictionaryPath { get; set; }
+    S7CommPlusOptions: System.String Password { get; set; }
+    S7CommPlusOptions: System.String ToString()
+    S7CommPlusOptions: System.String UserName { get; set; }
+    S7CommPlusOptions: System.TimeSpan Timeout { get; set; }
+    S7CommPlusOptions: new()
+    S7CommPlusOptions: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.S7CommPlusOptions left, OpenPEData.Online.S7CommPlus.S7CommPlusOptions right)
+    S7CommPlusOptions: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.S7CommPlusOptions left, OpenPEData.Online.S7CommPlus.S7CommPlusOptions right)
+namespace OpenPEData.Projects.Tia
+  sealed class CommitCheck : OpenPEData.Projects.Tia.TiaContentObject
+    CommitCheck: System.Boolean? ChainOk { get; }
+    CommitCheck: System.Boolean? SignatureOk { get; }
+    CommitCheck: System.DateTime? Time { get; }
+    CommitCheck: System.Int64 Offset { get; }
+    CommitCheck: System.Int64 RecordsSince { get; }
+    CommitCheck: System.Int64? Ticks { get; }
+  sealed class CorruptProjectException : OpenPEData.OpenPEDataException
+    CorruptProjectException: new(System.String message, System.String path = null, System.Exception inner = null)
+  sealed class HmiConnection : OpenPEData.Projects.Tia.TiaContentObject
+    HmiConnection: System.String Kind { get; }
+    HmiConnection: System.String Name { get; }
+    HmiConnection: System.String ToString()
+  sealed class HmiLayer : OpenPEData.Projects.Tia.TiaContentObject
+    HmiLayer: System.Boolean? IsVisibleInEngineering { get; }
+    HmiLayer: System.Int64 Index { get; }
+    HmiLayer: System.String Name { get; }
+    HmiLayer: System.String ToString()
+  sealed class HmiScreen : OpenPEData.Projects.Tia.TiaContentObject
+    HmiScreen: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.HmiLayer> Layers { get; }
+    HmiScreen: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.HmiScreenItem> Items { get; }
+    HmiScreen: System.Int64? Height { get; }
+    HmiScreen: System.Int64? Width { get; }
+    HmiScreen: System.String BackColor { get; }
+    HmiScreen: System.String Group { get; }
+    HmiScreen: System.String Name { get; }
+    HmiScreen: System.String ToString()
+  sealed class HmiScreenItem : OpenPEData.Projects.Tia.TiaContentObject
+    HmiScreenItem: OpenPEData.Projects.Tia.MultilingualText Text { get; }
+    HmiScreenItem: System.Int64 Left { get; }
+    HmiScreenItem: System.Int64 Top { get; }
+    HmiScreenItem: System.Int64 ZIndex { get; }
+    HmiScreenItem: System.Int64? Height { get; }
+    HmiScreenItem: System.Int64? LayerIndex { get; }
+    HmiScreenItem: System.Int64? Width { get; }
+    HmiScreenItem: System.String Name { get; }
+    HmiScreenItem: System.String Parent { get; }
+    HmiScreenItem: System.String ToString()
+    HmiScreenItem: System.String Type { get; }
+    HmiScreenItem: System.Text.Json.Nodes.JsonArray Dynamizations { get; }
+    HmiScreenItem: System.Text.Json.Nodes.JsonArray Events { get; }
+    HmiScreenItem: System.Text.Json.Nodes.JsonObject Properties { get; }
+  sealed class HmiSoftware : OpenPEData.Projects.Tia.TiaContentObject
+    HmiSoftware: OpenPEData.Projects.Tia.TiaDevice Device { get; }
+    HmiSoftware: System.Collections.Generic.IEnumerable<OpenPEData.Projects.Tia.HmiTag> Tags { get; }
+    HmiSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.HmiConnection> Connections { get; }
+    HmiSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.HmiScreen> Screens { get; }
+    HmiSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.HmiTagTable> TagTables { get; }
+    HmiSoftware: System.Collections.Generic.IReadOnlyList<System.String> SystemTags { get; }
+    HmiSoftware: System.String Firmware { get; }
+    HmiSoftware: System.String Name { get; }
+    HmiSoftware: System.String OrderNumber { get; }
+    HmiSoftware: System.String ToString()
+    HmiSoftware: System.String TypeName { get; }
+  sealed class HmiTag : OpenPEData.Projects.Tia.TiaContentObject
+    HmiTag: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
+    HmiTag: System.Boolean IsInternal { get; }
+    HmiTag: System.String AcquisitionCycle { get; }
+    HmiTag: System.String Address { get; }
+    HmiTag: System.String Connection { get; }
+    HmiTag: System.String DataType { get; }
+    HmiTag: System.String Name { get; }
+    HmiTag: System.String PlcName { get; }
+    HmiTag: System.String PlcTag { get; }
+    HmiTag: System.String ToString()
+  sealed class HmiTagTable : OpenPEData.Projects.Tia.TiaContentObject
+    HmiTagTable: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.HmiTag> Tags { get; }
+    HmiTagTable: System.String Group { get; }
+    HmiTagTable: System.String Name { get; }
+    HmiTagTable: System.String ToString()
+  sealed class IndexCheck : OpenPEData.Projects.Tia.TiaContentObject
+    IndexCheck: System.Boolean IsIntact { get; }
+    IndexCheck: System.Boolean IsStale { get; }
+    IndexCheck: System.Collections.Generic.IReadOnlyList<System.String> Problems { get; }
+    IndexCheck: System.Int64 Entries { get; }
+    IndexCheck: System.Int64 Records { get; }
+  sealed class IntegrityReport : OpenPEData.Projects.Tia.TiaContentObject
+    IntegrityReport: OpenPEData.Projects.Tia.IndexCheck Index { get; }
+    IntegrityReport: System.Boolean IsIntact { get; }
+    IntegrityReport: System.Collections.Generic.IEnumerable<System.String> Problems { get; }
+    IntegrityReport: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlfFileCheck> Files { get; }
+  sealed class MultilingualText
+    MultilingualText: System.Boolean ContainsKey(System.String key)
+    MultilingualText: System.Boolean TryGetValue(System.String key, out System.String value)
+    MultilingualText: System.Collections.Generic.IEnumerable<System.String> Keys { get; }
+    MultilingualText: System.Collections.Generic.IEnumerable<System.String> Values { get; }
+    MultilingualText: System.Collections.Generic.IEnumerator<System.Collections.Generic.KeyValuePair<System.String, System.String>> GetEnumerator()
+    MultilingualText: System.Int32 Count { get; }
+    MultilingualText: System.String Get(System.String culture = null)
+    MultilingualText: System.String Item[System.String] { get; }
+    MultilingualText: System.String ToString()
+    MultilingualText: static OpenPEData.Projects.Tia.MultilingualText Empty { get; }
+  sealed class NotATiaProjectException : OpenPEData.OpenPEDataException
+    NotATiaProjectException: new(System.String message, System.String path = null, System.Exception inner = null)
+  sealed class OpenOptions
+    OpenOptions: System.Boolean AllowUnknownVersion { get; set; }
+    OpenOptions: System.Boolean Equals(OpenPEData.Projects.Tia.OpenOptions other)
+    OpenOptions: System.Boolean Equals(System.Object obj)
+    OpenOptions: System.Int32 GetHashCode()
+    OpenOptions: System.Int64 MaxDecompressedBytes { get; set; }
+    OpenOptions: System.Int64 MaxEntryBytes { get; set; }
+    OpenOptions: System.String ToString()
+    OpenOptions: new()
+    OpenOptions: static System.Boolean op_Equality(OpenPEData.Projects.Tia.OpenOptions left, OpenPEData.Projects.Tia.OpenOptions right)
+    OpenOptions: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.OpenOptions left, OpenPEData.Projects.Tia.OpenOptions right)
+  sealed class ParseIssue
+    ParseIssue: System.Boolean Equals(OpenPEData.Projects.Tia.ParseIssue other)
+    ParseIssue: System.Boolean Equals(System.Object obj)
+    ParseIssue: System.Int32 GetHashCode()
+    ParseIssue: System.String Key { get; set; }
+    ParseIssue: System.String Message { get; set; }
+    ParseIssue: System.String Object { get; set; }
+    ParseIssue: System.String ToString()
+    ParseIssue: System.Void Deconstruct(out System.String Object, out System.String Key, out System.String Message)
+    ParseIssue: new(System.String Object, System.String Key, System.String Message)
+    ParseIssue: static System.Boolean op_Equality(OpenPEData.Projects.Tia.ParseIssue left, OpenPEData.Projects.Tia.ParseIssue right)
+    ParseIssue: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.ParseIssue left, OpenPEData.Projects.Tia.ParseIssue right)
+  sealed class PlcAccess
+    PlcAccess: System.Boolean? PutGetEnabled { get; }
+    PlcAccess: System.Int64? ProtectionLevel { get; }
+    PlcAccess: System.String AccessLevel { get; }
+    PlcAccess: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class PlcBlock : OpenPEData.Projects.Tia.TiaContentObject
+    PlcBlock: System.Boolean IsKnowHowProtected { get; }
+    PlcBlock: System.Int32 NetworkCount { get; }
+    PlcBlock: System.Int64? Number { get; }
+    PlcBlock: System.String Group { get; }
+    PlcBlock: System.String InstanceOf { get; }
+    PlcBlock: System.String Language { get; }
+    PlcBlock: System.String Name { get; }
+    PlcBlock: System.String ToString()
+    PlcBlock: System.String Type { get; }
+    PlcBlock: System.Text.Json.Nodes.JsonArray Interface { get; }
+    PlcBlock: System.Text.Json.Nodes.JsonArray Networks { get; }
+  sealed class PlcCommunication
+    PlcCommunication: OpenPEData.Projects.Tia.PlcAccess Access { get; }
+    PlcCommunication: OpenPEData.Projects.Tia.PlcOpcUaServer OpcUa { get; }
+    PlcCommunication: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcNetworkInterface> Interfaces { get; }
+    PlcCommunication: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcSymbol> Symbols { get; }
+    PlcCommunication: System.String Device { get; }
+    PlcCommunication: System.String Firmware { get; }
+    PlcCommunication: System.String Name { get; }
+    PlcCommunication: System.String OrderNumber { get; }
+    PlcCommunication: System.String ToString()
+    PlcCommunication: System.String TypeName { get; }
+    PlcCommunication: System.Text.Json.Nodes.JsonObject ToJson()
+    PlcCommunication: static field System.String StandardOpcUaNamespaceUri
+  sealed class PlcDataType : OpenPEData.Projects.Tia.TiaContentObject
+    PlcDataType: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcMember> Members { get; }
+    PlcDataType: System.String Group { get; }
+    PlcDataType: System.String Name { get; }
+    PlcDataType: System.String ToString()
+  sealed class PlcMember : OpenPEData.Projects.Tia.TiaContentObject
+    PlcMember: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
+    PlcMember: System.String DataType { get; }
+    PlcMember: System.String Name { get; }
+    PlcMember: System.String StartValue { get; }
+    PlcMember: System.String ToString()
+  sealed class PlcNetworkInterface
+    PlcNetworkInterface: System.Int64? ProfibusAddress { get; }
+    PlcNetworkInterface: System.String IpAddress { get; }
+    PlcNetworkInterface: System.String IpProtocolSelection { get; }
+    PlcNetworkInterface: System.String Kind { get; }
+    PlcNetworkInterface: System.String Module { get; }
+    PlcNetworkInterface: System.String Name { get; }
+    PlcNetworkInterface: System.String ProfinetDeviceName { get; }
+    PlcNetworkInterface: System.String Router { get; }
+    PlcNetworkInterface: System.String Subnet { get; }
+    PlcNetworkInterface: System.String SubnetMask { get; }
+    PlcNetworkInterface: System.String ToString()
+    PlcNetworkInterface: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class PlcOpcUaInterface
+    PlcOpcUaInterface: System.Boolean Enabled { get; }
+    PlcOpcUaInterface: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcOpcUaNode> Nodes { get; }
+    PlcOpcUaInterface: System.Collections.Generic.IReadOnlyList<System.String> NamespaceUris { get; }
+    PlcOpcUaInterface: System.String Kind { get; }
+    PlcOpcUaInterface: System.String Name { get; }
+    PlcOpcUaInterface: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class PlcOpcUaNode
+    PlcOpcUaNode: System.String AccessLevel { get; }
+    PlcOpcUaNode: System.String BrowseName { get; }
+    PlcOpcUaNode: System.String DataType { get; }
+    PlcOpcUaNode: System.String DisplayName { get; }
+    PlcOpcUaNode: System.String Mapping { get; }
+    PlcOpcUaNode: System.String NodeClass { get; }
+    PlcOpcUaNode: System.String NodeId { get; }
+    PlcOpcUaNode: System.String Parent { get; }
+    PlcOpcUaNode: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class PlcOpcUaServer
+    PlcOpcUaServer: System.Boolean Enabled { get; }
+    PlcOpcUaServer: System.Boolean IsAvailable { get; }
+    PlcOpcUaServer: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcOpcUaInterface> Interfaces { get; }
+    PlcOpcUaServer: System.Collections.Generic.IReadOnlyList<System.String> EndpointUrls { get; }
+    PlcOpcUaServer: System.Int64 Port { get; }
+    PlcOpcUaServer: System.Text.Json.Nodes.JsonObject ToJson()
+    PlcOpcUaServer: static field System.Int32 DefaultPort
+  sealed class PlcSoftware : OpenPEData.Projects.Tia.TiaContentObject
+    PlcSoftware: OpenPEData.Projects.Tia.TiaDevice Device { get; }
+    PlcSoftware: System.Collections.Generic.IEnumerable<OpenPEData.Projects.Tia.PlcTag> Tags { get; }
+    PlcSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcBlock> Blocks { get; }
+    PlcSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcDataType> DataTypes { get; }
+    PlcSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcTagTable> TagTables { get; }
+    PlcSoftware: System.String Firmware { get; }
+    PlcSoftware: System.String Name { get; }
+    PlcSoftware: System.String OrderNumber { get; }
+    PlcSoftware: System.String ToString()
+    PlcSoftware: System.String TypeName { get; }
+  sealed class PlcSymbol
+    PlcSymbol: System.Boolean IsStructured { get; }
+    PlcSymbol: System.Boolean? Accessible { get; }
+    PlcSymbol: System.Boolean? Optimized { get; }
+    PlcSymbol: System.Boolean? Visible { get; }
+    PlcSymbol: System.Boolean? Writable { get; }
+    PlcSymbol: System.Collections.Generic.IReadOnlyList<System.Int64> Lids { get; }
+    PlcSymbol: System.Int64? BlockNumber { get; }
+    PlcSymbol: System.String Address { get; }
+    PlcSymbol: System.String Container { get; }
+    PlcSymbol: System.String DataType { get; }
+    PlcSymbol: System.String Offset { get; }
+    PlcSymbol: System.String OpcUaNodeId { get; }
+    PlcSymbol: System.String Path { get; }
+    PlcSymbol: System.String Source { get; }
+    PlcSymbol: System.String ToString()
+    PlcSymbol: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class PlcTag : OpenPEData.Projects.Tia.TiaContentObject
+    PlcTag: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
+    PlcTag: System.Boolean? IsHmiAccessible { get; }
+    PlcTag: System.Boolean? IsHmiVisible { get; }
+    PlcTag: System.Boolean? IsHmiWritable { get; }
+    PlcTag: System.String Address { get; }
+    PlcTag: System.String DataType { get; }
+    PlcTag: System.String Name { get; }
+    PlcTag: System.String ToString()
+  sealed class PlcTagTable : OpenPEData.Projects.Tia.TiaContentObject
+    PlcTagTable: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcTag> Tags { get; }
+    PlcTagTable: System.String Group { get; }
+    PlcTagTable: System.String Name { get; }
+    PlcTagTable: System.String ToString()
+  sealed class PlfFileCheck : OpenPEData.Projects.Tia.TiaContentObject
+    PlfFileCheck: System.Boolean IsIntact { get; }
+    PlfFileCheck: System.Boolean? HeaderHashOk { get; }
+    PlfFileCheck: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.CommitCheck> Commits { get; }
+    PlfFileCheck: System.Collections.Generic.IReadOnlyList<System.String> Problems { get; }
+    PlfFileCheck: System.Int32 RecordHashErrorCount { get; }
+    PlfFileCheck: System.Int64 Records { get; }
+    PlfFileCheck: System.Int64 Size { get; }
+    PlfFileCheck: System.Int64 TrailingBytes { get; }
+    PlfFileCheck: System.Int64 UncommittedRecords { get; }
+    PlfFileCheck: System.String File { get; }
+    PlfFileCheck: System.String ToString()
+  sealed class ProjectLockedException : OpenPEData.OpenPEDataException
+    ProjectLockedException: new(System.String message, System.String path = null, System.Exception inner = null)
+  sealed class ReadState
+    ReadState: System.Boolean IsComplete { get; }
+    ReadState: System.Boolean? XrefCurrent { get; }
+    ReadState: System.DateTime? SavedUtc { get; }
+    ReadState: System.Int32 UncommittedRecords { get; }
+    ReadState: System.Int64 TrailingBytes { get; }
+    ReadState: System.String SaveId { get; }
+    ReadState: System.String XrefSavepointId { get; }
+    ReadState: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class SkippedSource
+    SkippedSource: System.Boolean Equals(OpenPEData.Projects.Tia.SkippedSource other)
+    SkippedSource: System.Boolean Equals(System.Object obj)
+    SkippedSource: System.Int32 GetHashCode()
+    SkippedSource: System.String Folder { get; set; }
+    SkippedSource: System.String Name { get; set; }
+    SkippedSource: System.String Plc { get; set; }
+    SkippedSource: System.String Reason { get; set; }
+    SkippedSource: System.String ToString()
+    SkippedSource: System.Void Deconstruct(out System.String Plc, out System.String Folder, out System.String Name, out System.String Reason)
+    SkippedSource: new(System.String Plc, System.String Folder, System.String Name, System.String Reason)
+    SkippedSource: static System.Boolean op_Equality(OpenPEData.Projects.Tia.SkippedSource left, OpenPEData.Projects.Tia.SkippedSource right)
+    SkippedSource: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.SkippedSource left, OpenPEData.Projects.Tia.SkippedSource right)
+  sealed class SourceExportResult
+    SourceExportResult: System.Collections.Generic.IEnumerable<OpenPEData.Projects.Tia.TiaSourceFile> Incomplete { get; }
+    SourceExportResult: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.SkippedSource> Skipped { get; }
+    SourceExportResult: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaSourceFile> Sources { get; }
+    SourceExportResult: System.Collections.Generic.IReadOnlyList<System.String> Paths { get; }
+    SourceExportResult: System.String Folder { get; }
+  sealed class TiaCommunicationInfo
+    TiaCommunicationInfo: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcCommunication> Plcs { get; }
+    TiaCommunicationInfo: System.String Project { get; }
+    TiaCommunicationInfo: System.String ToJsonString()
+    TiaCommunicationInfo: System.Text.Json.Nodes.JsonObject ToJson()
+  enum TiaContent
+    TiaContent: CrossReferences = 3
+    TiaContent: Integrity = 2
+    TiaContent: ProgramInfo = 4
+    TiaContent: Structure = 0
+    TiaContent: StructureWithKeys = 1
+  abstract class TiaContentObject
+    TiaContentObject: System.Text.Json.Nodes.JsonObject Json { get; }
+  sealed class TiaDevice : OpenPEData.Projects.Tia.TiaContentObject
+    TiaDevice: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
+    TiaDevice: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.HmiSoftware> Hmis { get; }
+    TiaDevice: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcSoftware> Plcs { get; }
+    TiaDevice: System.String Group { get; }
+    TiaDevice: System.String Name { get; }
+    TiaDevice: System.String ToString()
+    TiaDevice: System.String TypeName { get; }
+    TiaDevice: System.Text.Json.Nodes.JsonObject Hardware { get; }
+  sealed class TiaDeviceGroup : OpenPEData.Projects.Tia.TiaContentObject
+    TiaDeviceGroup: System.String Name { get; }
+    TiaDeviceGroup: System.String Path { get; }
+    TiaDeviceGroup: System.String ToString()
+  sealed class TiaLibrary : OpenPEData.Projects.Tia.TiaContentObject
+    TiaLibrary: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
+    TiaLibrary: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaLibraryType> Types { get; }
+    TiaLibrary: System.Int32 MasterCopyCount { get; }
+    TiaLibrary: System.String Author { get; }
+    TiaLibrary: System.String CreationTime { get; }
+    TiaLibrary: System.String LastModifiedBy { get; }
+    TiaLibrary: System.String LibraryType { get; }
+    TiaLibrary: System.String ModifiedTime { get; }
+    TiaLibrary: System.String Name { get; }
+    TiaLibrary: System.String ToString()
+  sealed class TiaLibraryType : OpenPEData.Projects.Tia.TiaContentObject
+    TiaLibraryType: System.Int64 InstanceCount { get; }
+    TiaLibraryType: System.Int64 OutdatedInstances { get; }
+    TiaLibraryType: System.String Category { get; }
+    TiaLibraryType: System.String DefaultVersion { get; }
+    TiaLibraryType: System.String LatestVersion { get; }
+    TiaLibraryType: System.String Name { get; }
+    TiaLibraryType: System.String ToString()
+    TiaLibraryType: System.String Type { get; }
+  sealed class TiaProject
+    TiaProject: OpenPEData.Projects.Tia.IntegrityReport GetIntegrityReport(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: OpenPEData.Projects.Tia.ReadState GetReadState()
+    TiaProject: OpenPEData.Projects.Tia.SourceExportResult ExportSources(System.String folder, System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: OpenPEData.Projects.Tia.TiaCommunicationInfo GetCommunication(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: OpenPEData.Projects.Tia.TiaProjectContent GetContent(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: OpenPEData.Projects.Tia.TiaProjectInfo Info { get; }
+    TiaProject: OpenPEData.Projects.Tia.TiaProjectKind Kind { get; }
+    TiaProject: OpenPEData.Projects.Tia.TiaSourceSet GetSources(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: OpenPEData.Projects.Tia.TiaVersion Version { get; }
+    TiaProject: System.Boolean IsIntact(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Collections.Generic.IReadOnlyList<System.String>> GetLadFbdSimaticMl(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.ParseIssue> GetIssues(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Collections.Generic.IReadOnlyList<System.String> Warnings { get; }
+    TiaProject: System.String Path { get; }
+    TiaProject: System.String ToJson(OpenPEData.Projects.Tia.TiaContent content = 0, System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.String ToText(OpenPEData.Projects.Tia.TiaContent content = 0, System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Text.Json.Nodes.JsonObject GetCrossReferences(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Text.Json.Nodes.JsonObject GetProgramInfo(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Text.Json.Nodes.JsonObject GetStructure(System.Boolean includeKeys = false, System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Text.Json.Nodes.JsonObject Verify(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Void Dispose()
+    TiaProject: static OpenPEData.Projects.Tia.TiaProject Open(System.String path, OpenPEData.Projects.Tia.OpenOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: static OpenPEData.Projects.Tia.TiaProjectInfo Probe(System.String path)
+  sealed class TiaProjectContent : OpenPEData.Projects.Tia.TiaContentObject
+    TiaProjectContent: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
+    TiaProjectContent: OpenPEData.Projects.Tia.TiaProjectLanguages Languages { get; }
+    TiaProjectContent: OpenPEData.Projects.Tia.TiaReadStatistics Statistics { get; }
+    TiaProjectContent: System.Collections.Generic.IEnumerable<OpenPEData.Projects.Tia.HmiSoftware> Hmis { get; }
+    TiaProjectContent: System.Collections.Generic.IEnumerable<OpenPEData.Projects.Tia.PlcSoftware> Plcs { get; }
+    TiaProjectContent: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaDevice> Devices { get; }
+    TiaProjectContent: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaDeviceGroup> DeviceGroups { get; }
+    TiaProjectContent: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaLibrary> Libraries { get; }
+    TiaProjectContent: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaUsedProduct> UsedProducts { get; }
+    TiaProjectContent: System.String Name { get; }
+  sealed class TiaProjectInfo
+    TiaProjectInfo: OpenPEData.Projects.Tia.TiaProjectKind Kind { get; set; }
+    TiaProjectInfo: OpenPEData.Projects.Tia.TiaVersion? Version { get; set; }
+    TiaProjectInfo: System.Boolean Equals(OpenPEData.Projects.Tia.TiaProjectInfo other)
+    TiaProjectInfo: System.Boolean Equals(System.Object obj)
+    TiaProjectInfo: System.Boolean IsArchive { get; set; }
+    TiaProjectInfo: System.Int32 GetHashCode()
+    TiaProjectInfo: System.String Path { get; set; }
+    TiaProjectInfo: System.String ToString()
+    TiaProjectInfo: System.Void Deconstruct(out System.String Path, out OpenPEData.Projects.Tia.TiaVersion? Version, out OpenPEData.Projects.Tia.TiaProjectKind Kind, out System.Boolean IsArchive)
+    TiaProjectInfo: new(System.String Path, OpenPEData.Projects.Tia.TiaVersion? Version, OpenPEData.Projects.Tia.TiaProjectKind Kind, System.Boolean IsArchive)
+    TiaProjectInfo: static System.Boolean op_Equality(OpenPEData.Projects.Tia.TiaProjectInfo left, OpenPEData.Projects.Tia.TiaProjectInfo right)
+    TiaProjectInfo: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.TiaProjectInfo left, OpenPEData.Projects.Tia.TiaProjectInfo right)
+  enum TiaProjectKind
+    TiaProjectKind: GlobalLibrary = 1
+    TiaProjectKind: Project = 0
+  sealed class TiaProjectLanguages : OpenPEData.Projects.Tia.TiaContentObject
+    TiaProjectLanguages: System.Collections.Generic.IReadOnlyList<System.String> Active { get; }
+    TiaProjectLanguages: System.String Editing { get; }
+    TiaProjectLanguages: System.String Reference { get; }
+  sealed class TiaReadStatistics : OpenPEData.Projects.Tia.TiaContentObject
+    TiaReadStatistics: System.Collections.Generic.IReadOnlyList<System.String> PlfFiles { get; }
+    TiaReadStatistics: System.Int64 DeletedObjects { get; }
+    TiaReadStatistics: System.Int64 HashErrors { get; }
+    TiaReadStatistics: System.Int64 Objects { get; }
+    TiaReadStatistics: System.Int64 Records { get; }
+  sealed class TiaSourceFile
+    TiaSourceFile: System.Collections.Generic.IReadOnlyList<System.String> Notes { get; }
+    TiaSourceFile: System.String Content { get; }
+    TiaSourceFile: System.String Extension { get; }
+    TiaSourceFile: System.String Folder { get; }
+    TiaSourceFile: System.String Kind { get; }
+    TiaSourceFile: System.String Language { get; }
+    TiaSourceFile: System.String Name { get; }
+    TiaSourceFile: System.String Plc { get; }
+    TiaSourceFile: System.String RelativePath { get; }
+    TiaSourceFile: System.String ToString()
+  sealed class TiaSourceSet
+    TiaSourceSet: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.SkippedSource> Skipped { get; }
+    TiaSourceSet: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaSourceFile> Files { get; }
+  sealed class TiaUsedProduct : OpenPEData.Projects.Tia.TiaContentObject
+    TiaUsedProduct: System.String Id { get; }
+    TiaUsedProduct: System.String Name { get; }
+    TiaUsedProduct: System.String ToString()
+    TiaUsedProduct: System.String Type { get; }
+    TiaUsedProduct: System.String Version { get; }
+  struct TiaVersion
+    TiaVersion: System.Boolean Equals(OpenPEData.Projects.Tia.TiaVersion other)
+    TiaVersion: System.Boolean Equals(System.Object obj)
+    TiaVersion: System.Boolean IsSupported { get; }
+    TiaVersion: System.Int32 CompareTo(OpenPEData.Projects.Tia.TiaVersion other)
+    TiaVersion: System.Int32 GetHashCode()
+    TiaVersion: System.Int32 Major { get; set; }
+    TiaVersion: System.Int32 Minor { get; set; }
+    TiaVersion: System.String ToString()
+    TiaVersion: System.Void Deconstruct(out System.Int32 Major, out System.Int32 Minor)
+    TiaVersion: new(System.Int32 Major, System.Int32 Minor = 0)
+    TiaVersion: static OpenPEData.Projects.Tia.TiaVersion V21 { get; }
+    TiaVersion: static System.Boolean op_Equality(OpenPEData.Projects.Tia.TiaVersion left, OpenPEData.Projects.Tia.TiaVersion right)
+    TiaVersion: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.TiaVersion left, OpenPEData.Projects.Tia.TiaVersion right)
+    TiaVersion: static System.Collections.Immutable.ImmutableArray<OpenPEData.Projects.Tia.TiaVersion> Supported { get; }
+  sealed class UnsupportedFormatException : OpenPEData.OpenPEDataException
+    UnsupportedFormatException: new(System.String message, System.String path = null)
+  sealed class UnsupportedVersionException : OpenPEData.OpenPEDataException
+    UnsupportedVersionException: OpenPEData.Projects.Tia.TiaVersion Version { get; }
+    UnsupportedVersionException: new(OpenPEData.Projects.Tia.TiaVersion version, System.String path = null)
+namespace OpenPEData.Projects.Tia.Rendering
+  sealed class FaceplateRef
+    FaceplateRef: System.Boolean Equals(OpenPEData.Projects.Tia.Rendering.FaceplateRef other)
+    FaceplateRef: System.Boolean Equals(System.Object obj)
+    FaceplateRef: System.Boolean IsDefault { get; set; }
+    FaceplateRef: System.Int32 GetHashCode()
+    FaceplateRef: System.String ToString()
+    FaceplateRef: System.String Type { get; set; }
+    FaceplateRef: System.String Version { get; set; }
+    FaceplateRef: System.Void Deconstruct(out System.String Type, out System.String Version, out System.Boolean IsDefault)
+    FaceplateRef: new(System.String Type, System.String Version, System.Boolean IsDefault)
+    FaceplateRef: static System.Boolean op_Equality(OpenPEData.Projects.Tia.Rendering.FaceplateRef left, OpenPEData.Projects.Tia.Rendering.FaceplateRef right)
+    FaceplateRef: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.Rendering.FaceplateRef left, OpenPEData.Projects.Tia.Rendering.FaceplateRef right)
+  sealed class HmiRenderer
+    HmiRenderer: OpenPEData.Projects.Tia.Rendering.Elements.ScreenElement LoadFaceplate(System.String type, System.String version = null, OpenPEData.Projects.Tia.Rendering.ImageOptions options = null)
+    HmiRenderer: OpenPEData.Projects.Tia.Rendering.Elements.ScreenElement LoadScreen(System.String hmi, System.String screen, OpenPEData.Projects.Tia.Rendering.ImageOptions options = null)
+    HmiRenderer: OpenPEData.Projects.Tia.Rendering.RenderedImage RenderFaceplate(System.String type, System.String version = null, OpenPEData.Projects.Tia.Rendering.ImageOptions options = null)
+    HmiRenderer: OpenPEData.Projects.Tia.Rendering.RenderedImage RenderScreen(System.String hmi, System.String screen, OpenPEData.Projects.Tia.Rendering.ImageOptions options = null)
+    HmiRenderer: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.Rendering.FaceplateRef> Faceplates()
+    HmiRenderer: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.Rendering.ScreenRef> Screens()
+    HmiRenderer: new(OpenPEData.Projects.Tia.TiaProject project, System.Threading.CancellationToken cancellationToken = null)
+    HmiRenderer: new(System.Text.Json.Nodes.JsonObject structure)
+  sealed class ImageOptions
+    ImageOptions: System.Boolean Equals(OpenPEData.Projects.Tia.Rendering.ImageOptions other)
+    ImageOptions: System.Boolean Equals(System.Object obj)
+    ImageOptions: System.Boolean InScreenWindow { get; set; }
+    ImageOptions: System.Boolean RuntimeVisibility { get; set; }
+    ImageOptions: System.Double Scale { get; set; }
+    ImageOptions: System.Int32 GetHashCode()
+    ImageOptions: System.String Language { get; set; }
+    ImageOptions: System.String ToString()
+    ImageOptions: new()
+    ImageOptions: static System.Boolean op_Equality(OpenPEData.Projects.Tia.Rendering.ImageOptions left, OpenPEData.Projects.Tia.Rendering.ImageOptions right)
+    ImageOptions: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.Rendering.ImageOptions left, OpenPEData.Projects.Tia.Rendering.ImageOptions right)
+  sealed class RenderedImage
+    RenderedImage: System.Boolean Equals(OpenPEData.Projects.Tia.Rendering.RenderedImage other)
+    RenderedImage: System.Boolean Equals(System.Object obj)
+    RenderedImage: System.Collections.Generic.IReadOnlyList<System.String> NotRendered { get; set; }
+    RenderedImage: System.Int32 GetHashCode()
+    RenderedImage: System.Int32 Height { get; set; }
+    RenderedImage: System.Int32 Width { get; set; }
+    RenderedImage: System.String Svg { get; set; }
+    RenderedImage: System.String ToString()
+    RenderedImage: System.Void Deconstruct(out System.String Svg, out System.Int32 Width, out System.Int32 Height, out System.Collections.Generic.IReadOnlyList<System.String> NotRendered)
+    RenderedImage: System.Void Save(System.String file)
+    RenderedImage: new(System.String Svg, System.Int32 Width, System.Int32 Height, System.Collections.Generic.IReadOnlyList<System.String> NotRendered)
+    RenderedImage: static System.Boolean op_Equality(OpenPEData.Projects.Tia.Rendering.RenderedImage left, OpenPEData.Projects.Tia.Rendering.RenderedImage right)
+    RenderedImage: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.Rendering.RenderedImage left, OpenPEData.Projects.Tia.Rendering.RenderedImage right)
+  sealed class ScreenRef
+    ScreenRef: System.Boolean Equals(OpenPEData.Projects.Tia.Rendering.ScreenRef other)
+    ScreenRef: System.Boolean Equals(System.Object obj)
+    ScreenRef: System.Int32 GetHashCode()
+    ScreenRef: System.String Group { get; set; }
+    ScreenRef: System.String Hmi { get; set; }
+    ScreenRef: System.String Screen { get; set; }
+    ScreenRef: System.String ToString()
+    ScreenRef: System.Void Deconstruct(out System.String Hmi, out System.String Screen, out System.String Group)
+    ScreenRef: new(System.String Hmi, System.String Screen, System.String Group)
+    ScreenRef: static System.Boolean op_Equality(OpenPEData.Projects.Tia.Rendering.ScreenRef left, OpenPEData.Projects.Tia.Rendering.ScreenRef right)
+    ScreenRef: static System.Boolean op_Inequality(OpenPEData.Projects.Tia.Rendering.ScreenRef left, OpenPEData.Projects.Tia.Rendering.ScreenRef right)
+namespace OpenPEData.Projects.Tia.Rendering.Elements
+  sealed class ItemElement
+    ItemElement: OpenPEData.Graphics.SceneGroup Visual { get; }
+    ItemElement: OpenPEData.Projects.Tia.Rendering.Elements.ItemElement Parent { get; }
+    ItemElement: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.Rendering.Elements.ItemElement> Children { get; }
+    ItemElement: System.String Name { get; }
+    ItemElement: System.String Type { get; }
+    ItemElement: System.Text.Json.Nodes.JsonObject Properties { get; }
+  sealed class ScreenElement
+    ScreenElement: OpenPEData.Graphics.SceneDrawing Drawing { get; }
+    ScreenElement: System.Collections.Generic.IEnumerable<OpenPEData.Projects.Tia.Rendering.Elements.ItemElement> Descendants()
+    ScreenElement: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.Rendering.Elements.ItemElement> Items { get; }
+    ScreenElement: System.Collections.Generic.IReadOnlyList<System.String> NotRendered { get; }
+    ScreenElement: System.Double Height { get; }
+    ScreenElement: System.Double Width { get; }
+    ScreenElement: System.String Name { get; }

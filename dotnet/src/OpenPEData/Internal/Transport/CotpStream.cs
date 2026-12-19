@@ -3,7 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace OpenPEData.Online.S7CommPlus.Transport;
+namespace OpenPEData.Internal.Transport;
 
 /// <summary>
 /// A <see cref="Stream"/> that tunnels bytes (TLS records) over COTP DT TPDUs, so that

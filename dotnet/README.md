@@ -59,8 +59,17 @@ Exit codes: 0 ok, 1 error, 2 wrong arguments or command refused.
 
 ## Library
 
+| Namespace | Content |
+| --- | --- |
+| `OpenPEData` | `OpenPEDataException` |
+| `OpenPEData.Projects.Tia` | TIA Portal projects and global libraries: `TiaProject` |
+| `OpenPEData.Projects.Tia.Rendering` | Screens and faceplate types as drawings: `HmiRenderer` |
+| `OpenPEData.Online.S7CommPlus` | Connection to S7-1200 and S7-1500 CPUs: `S7CommPlusConnection` |
+| `OpenPEData.Online` | Exceptions of the connections |
+| `OpenPEData.Graphics` | Drawings: scene and SVG output |
+
 ```csharp
-using OpenPEData;
+using OpenPEData.Projects.Tia;
 
 using var p = TiaProject.Open(@"C:\Projects\Plant.zap21");
 TiaProjectContent content = p.GetContent();          // typed: devices, PLC and HMI software, libraries
@@ -76,16 +85,16 @@ TiaProjectInfo? what = TiaProject.Probe(path);       // version and kind without
 
 - Supported versions: `TiaVersion.Supported` (V19, V20, V21). Other versions throw `UnsupportedVersionException` unless
   `OpenOptions.AllowUnknownVersion` is set.
-- All exceptions derive from `OpenPEDataException`.
+- All exceptions derive from `OpenPEDataException` (namespace `OpenPEData`).
 - One instance handles calls one after another; separate instances can run in parallel. Every method takes a
   `CancellationToken`.
 
 ### Online
 
 ```csharp
-using OpenPEData.Online;
+using OpenPEData.Online.S7CommPlus;
 
-await using var plc = await PlcConnection.ConnectAsync("192.168.0.1", new OnlineOptions { Password = password });
+await using var plc = await S7CommPlusConnection.ConnectAsync("192.168.0.1", new S7CommPlusOptions { Password = password });
 PlcStatus status = await plc.GetStatusAsync();
 IReadOnlyList<OnlineBlock> blocks = await plc.GetBlocksAsync();
 OnlineDbValues values = await plc.ReadDbValuesAsync(1);
@@ -93,8 +102,8 @@ await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellatio
 ```
 
 - S7-1200 and S7-1500, with TLS and, for older firmware (S7-1500 before V2.9, S7-1200 before V4.5), without.
-- A connection only reads. `WriteValuesAsync` needs `OnlineOptions.AllowWrite`, `SetOperatingStateAsync` needs
-  `OnlineOptions.AllowStateChange`; otherwise they throw `PlcOperationNotAllowedException`. Writing to a fail-safe CPU
+- A connection only reads. `WriteValuesAsync` needs `S7CommPlusOptions.AllowWrite`, `SetOperatingStateAsync`
+  needs `S7CommPlusOptions.AllowStateChange`; otherwise they throw `PlcOperationNotAllowedException`. Writing to a fail-safe CPU
   is refused unless it is a simulation.
 - Also: `UploadProgramAsync` (whole program as files), `ReadAlarmsAsync`, `ReadHardwareAsync`,
   `ReadProfinetInterfaceAsync`, `ReadCallEnvironmentsAsync`, `AssessBlockMonitoringAsync`, `ReadMonitorSafetyAsync`;
@@ -103,12 +112,13 @@ await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellatio
   next to the application (third-party files under LGPL-3.0, see `THIRD-PARTY-NOTICES.md`).
   `MonitorBlockAsync` supports S7-1500 standard CPUs with firmware V2.5 or later and uses the measuring points of the
   debug information the CPU holds for the block.
-- Only the types in the namespace `OpenPEData.Online` are public.
+- The exceptions `PlcConnectionException`, `PlcAccessDeniedException` and `PlcOperationNotAllowedException` are in the
+  namespace `OpenPEData.Online`.
 
 ## Screens and faceplate types as images
 
 ```csharp
-using OpenPEData.Rendering;
+using OpenPEData.Projects.Tia.Rendering;
 
 var r = new HmiRenderer(p);                           // p: an open TiaProject
 r.RenderScreen("HMI_1", "Screen_1").Save("Screen_1.svg");
@@ -121,8 +131,8 @@ foreach (ItemElement item in screen.Descendants())    // screen items with their
 
 - `Screens()` and `Faceplates()` list what can be drawn. `RenderScreen` and `RenderFaceplate` return an SVG document,
   its size and `NotRendered` (items drawn as a placeholder).
-- `LoadScreen` and `LoadFaceplate` return the tree of the screen items (`OpenPEData.Rendering.Elements`) and the
-  drawing (`OpenPEData.Rendering.Scene`): groups, paths, text and images that a program can paint itself.
+- `LoadScreen` and `LoadFaceplate` return the tree of the screen items (`OpenPEData.Projects.Tia.Rendering.Elements`)
+  and the drawing (`OpenPEData.Graphics`): groups, paths, text and images that a program can paint itself.
 - Platform independent, no further packages (tested on Windows and Linux). Text is measured with the font files of the system
   (additional folders: environment variable `OPENPEDATA_FONTS`); without a matching font, widths are estimated.
 - EMF and WMF graphics are embedded in the SVG document but drawn as a frame. The viewer draws with the same code.
@@ -139,4 +149,5 @@ dotnet\tests\OpenPEData.Tests\bin\Release\net10.0\OpenPEData.Tests.exe [name fil
 ```
 
 The tests run against the test projects in `samples\` and the expected results in `baseline.json` and `golden.json`.
-No test opens a network connection.
+No test opens a network connection. `public-api.txt` holds the public API; after an intended change
+`OpenPEData.Tests.exe --write-public-api` writes it anew.

@@ -6,50 +6,16 @@ namespace OpenPEData.Tests.Online;
 /// <summary>Public surface of the online part, and that the tests stay offline.</summary>
 public static class OnlineSurfaceTests
 {
-    static readonly string[] PublicTypes =
-    [
-        "BlockFile", "BlockFiles", "BlockMonitorAssessment", "BlockMonitorOptions", "BlockMonitorSample", "BlockMonitorVerdict", "DiagnosticEntry", "MonitorRule", "MonitorSafetyInfo", "MonitoredAction", "MonitoredNetwork", "MonitoredStatement", "MonitoredStep", "MonitoredTransition", "NamedValue",
-        "NetworkElementStatus", "NetworkOperand", "NetworkPinValue",
-        "OnlineAlarm", "OnlineBlock", "OnlineBlockNetworks", "OnlineBlockSource", "OnlineCallEnvironment", "OnlineDbValues", "OnlineModule", "OnlineNetwork", "S7CommPlusOptions", "OnlinePort", "OnlineProfinetInterface", "OnlineUploadResult", "OnlineValueChange", "OnlineVariable",
-        "OnlineWriteResult", "PlcAccessDeniedException", "S7CommPlusConnection", "PlcConnectionException", "PlcOperatingState",
-        "PlcOperationNotAllowedException", "PlcStatus",
-    ];
-
+    /// <summary>The types and members of the public surface are fixed by ArchitectureTests (public-api.txt).</summary>
     [Test]
-    public static void OnlyTheFacadeIsPublic()
+    public static void ReadOnlyByDefault()
     {
-        var c = new Check("online surface");
-        var visible = typeof(S7CommPlusConnection).Assembly.GetExportedTypes()
-            .Where(t => t.Namespace is { } n && (n == "OpenPEData.Online.S7CommPlus" || n.StartsWith("OpenPEData.Online.S7CommPlus.", StringComparison.Ordinal))).ToList();
-        c.Eq(string.Join(" ", PublicTypes), string.Join(" ", visible.Select(t => t.FullName!["OpenPEData.Online.S7CommPlus.".Length..]).Order(StringComparer.Ordinal)), "public types");
-        foreach (var t in visible.Where(t => typeof(Exception).IsAssignableFrom(t)))
-            c.True(typeof(OpenPEDataException).IsAssignableFrom(t), t.Name + " derives from OpenPEDataException");
-        // no internal type in a public signature
-        foreach (var t in visible)
-            foreach (var m in t.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
-            {
-                IEnumerable<Type> used = m switch
-                {
-                    MethodBase mb => mb.GetParameters().Select(p => p.ParameterType).Concat(mb is MethodInfo mi ? [mi.ReturnType] : []),
-                    PropertyInfo p => [p.PropertyType],
-                    FieldInfo f => [f.FieldType],
-                    _ => [],
-                };
-                foreach (var u in used.SelectMany(Flatten).Where(u => u.Assembly == t.Assembly))
-                    c.True(u.IsVisible, $"{t.Name}.{m.Name} uses {u.Name}");
-            }
+        var c = new Check("online options");
         var options = new S7CommPlusOptions();
         c.Eq(102, options.Port, "default port");
         c.True(!options.AllowWrite && !options.AllowStateChange, "read-only by default");
         c.True(options.DictionaryPath is null, "no dictionary path by default");
         c.Done();
-    }
-
-    static IEnumerable<Type> Flatten(Type t)
-    {
-        if (t.HasElementType)
-            return Flatten(t.GetElementType()!);
-        return t.IsGenericType ? t.GetGenericArguments().SelectMany(Flatten).Append(t.GetGenericTypeDefinition()) : [t];
     }
 
     /// <summary>No test connects: no method of this assembly calls a connect method of the online part or uses sockets.</summary>

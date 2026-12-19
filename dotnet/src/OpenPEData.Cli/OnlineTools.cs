@@ -4,6 +4,7 @@ using OpenPEData.Online.S7CommPlus.Blocks;
 using OpenPEData.Online.S7CommPlus.Monitoring;
 using OpenPEData.Online.S7CommPlus.Protocol;
 using OpenPEData.Online.S7CommPlus.Transport;
+using OpenPEData.Internal.Transport;
 
 namespace OpenPEData.Cli;
 

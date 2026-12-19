@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using OpenPEData.Projects.Tia.Rendering.Imaging;
 using OpenPEData.Graphics;
-using OpenPEData.Projects.Tia.Rendering.Text;
+using OpenPEData.Internal.Text;
 
 namespace OpenPEData.Projects.Tia.Rendering.Layout;
 

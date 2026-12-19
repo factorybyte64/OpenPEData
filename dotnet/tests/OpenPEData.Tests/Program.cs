@@ -126,6 +126,11 @@ public static class Program
             DifferentialTests.WriteBaseline(filter[1], Path.Combine(Root, "dotnet", "tests", "OpenPEData.Tests", "baseline.json"));
             return 0;
         }
+        if (filter.Count == 1 && filter[0] == "--write-public-api")
+        {
+            ArchitectureTests.WritePublicApi(Path.Combine(Root, "dotnet", "tests", "OpenPEData.Tests", "public-api.txt"));
+            return 0;
+        }
         var tests = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static))
             .Where(m => m.GetCustomAttribute<TestAttribute>() is not null)
             .Where(m => filter.Count == 0 || filter.Any(f => (m.DeclaringType!.Name + "." + m.Name).Contains(f, StringComparison.OrdinalIgnoreCase)))

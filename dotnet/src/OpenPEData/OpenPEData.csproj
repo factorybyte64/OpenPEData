@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>OpenPEData</RootNamespace>
     <AssemblyName>OpenPEData</AssemblyName>
-    <Version>0.0.4</Version>
+    <Version>0.0.5</Version>
     <Description>Reads TIA Portal projects (project folder, .zapNN archive) and global libraries without TIA Portal; supported versions: TiaVersion.Supported. Online access to S7-1200 and S7-1500 CPUs: OpenPEData.Online.S7CommPlus.</Description>
     <!-- nullable warnings on; Model\*.cs files that iterate the dynamic value trees switch off CS8600/8602 per file -->
     <NoWarn>$(NoWarn);CS1591;CS1572;CS1573;CS1574;CS0419</NoWarn>
@@ -50,7 +50,7 @@ One dependency: BouncyCastle.Cryptography. Not affiliated with Siemens AG.</Pack
     <Content Include="Online/S7CommPlus/Dictionaries/*" Link="dictionaries/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="contentFiles/any/any/dictionaries" PackageCopyToOutput="true" />
   </ItemGroup>
 
-  <!-- Online: keys and data of the HarpoS7 sources (Online/ThirdParty/HarpoS7, MIT, see THIRD-PARTY-NOTICES.md) -->
+  <!-- Online: keys and data of the HarpoS7 sources (Online/S7CommPlus/ThirdParty/HarpoS7, MIT, see THIRD-PARTY-NOTICES.md) -->
   <ItemGroup>
     <EmbeddedResource Include="Online/S7CommPlus/ThirdParty/HarpoS7/Family0/Data/Blobs/Transform12Metadata.bin" LogicalName="OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.Family0.Data.Blobs.Transform12Metadata.bin" />
     <EmbeddedResource Include="Online/S7CommPlus/ThirdParty/HarpoS7/PublicKeys/Keys/00/0448ACCBD5A0BFD2.bin" LogicalName="OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.PublicKeys.Keys._00.0448ACCBD5A0BFD2.bin" />
@@ -94,7 +94,7 @@ One dependency: BouncyCastle.Cryptography. Not affiliated with Siemens AG.</Pack
   </ItemGroup>
 
   <ItemGroup>
-    <!-- public surface: TiaProject and its result, option and exception types; the reader itself is internal -->
+    <!-- public surface: see dotnet/tests/OpenPEData.Tests/public-api.txt; the readers themselves are internal -->
     <InternalsVisibleTo Include="OpenPEData.Tests" />
     <InternalsVisibleTo Include="OpenPEData.Cli" />
     <!-- the viewer sets the project data of the screen renderer itself and paints its drawings -->

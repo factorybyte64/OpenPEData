@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace OpenPEData.Online.S7CommPlus.Transport;
+namespace OpenPEData.Internal.Transport;
 
 /// <summary>
 /// ISO-on-TCP transport (RFC 1006 TPKT + ISO 8073/X.224 COTP) to a SIMATIC CPU on port 102.

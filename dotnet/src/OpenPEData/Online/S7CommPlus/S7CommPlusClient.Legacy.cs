@@ -9,6 +9,7 @@ using OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.Utilities.Auth;
 using OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.Utilities.Extensions;
 using OpenPEData.Online.S7CommPlus.Protocol;
 using OpenPEData.Online.S7CommPlus.Transport;
+using OpenPEData.Internal.Transport;
 
 namespace OpenPEData.Online.S7CommPlus;
 
