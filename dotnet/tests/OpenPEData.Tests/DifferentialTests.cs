@@ -3,9 +3,10 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
-using OpenPEData.Format;
-using OpenPEData.Model;
-using OpenPEData.Runtime;
+using OpenPEData.Projects.Tia.Format;
+using OpenPEData.Projects.Tia.Model;
+using OpenPEData.Projects.Tia.Runtime;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 

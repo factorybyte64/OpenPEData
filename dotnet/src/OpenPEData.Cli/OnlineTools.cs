@@ -1,9 +1,10 @@
 using System.Text;
-using OpenPEData.Online;
-using OpenPEData.Online.Blocks;
-using OpenPEData.Online.Monitoring;
-using OpenPEData.Online.Protocol;
-using OpenPEData.Online.Transport;
+using OpenPEData.Online.S7CommPlus;
+using OpenPEData.Online.S7CommPlus.Blocks;
+using OpenPEData.Online.S7CommPlus.Monitoring;
+using OpenPEData.Online.S7CommPlus.Protocol;
+using OpenPEData.Online.S7CommPlus.Transport;
+using OpenPEData.Internal.Transport;
 
 namespace OpenPEData.Cli;
 
@@ -70,7 +71,7 @@ static class OnlineTools
     };
 
     /// <summary>block --out: every attribute of one block; compressed parts as XML files, the source text as .scl.</summary>
-    public static async Task<int> DumpBlockAsync(PlcConnection plc, string type, int number, string folder, Action<string> output,
+    public static async Task<int> DumpBlockAsync(S7CommPlusConnection plc, string type, int number, string folder, Action<string> output,
         Action<string> error, CancellationToken ct)
     {
         var client = plc.Client;
@@ -243,7 +244,7 @@ static class OnlineTools
     }
 
     /// <summary>Raw access to objects and attributes over the open session. Reads only.</summary>
-    public static async Task<int> SessionAsync(string command, PlcConnection plc, string[] args, Action<string> output, CancellationToken ct)
+    public static async Task<int> SessionAsync(string command, S7CommPlusConnection plc, string[] args, Action<string> output, CancellationToken ct)
     {
         var client = plc.Client;
         switch (command)

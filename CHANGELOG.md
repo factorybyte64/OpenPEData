@@ -2,6 +2,11 @@
 
 Changes of each version of the viewer and of the library it contains.
 
+## 0.0.6 – 2026-12-19
+
+### Library
+- Version 0.0.5 of the library with new namespaces: `OpenPEData.Projects.Tia` (`TiaProject`), `OpenPEData.Projects.Tia.Rendering` (`HmiRenderer`), `OpenPEData.Online.S7CommPlus` (`S7CommPlusConnection`, `S7CommPlusOptions`; before: `PlcConnection`, `OnlineOptions`) and `OpenPEData.Graphics` (scene and SVG output). `OpenPEDataException` stays in `OpenPEData`, the exceptions of the connections stay in `OpenPEData.Online`.
+
 ## 0.0.5 – 2026-12-14
 
 ### Viewer

@@ -4,7 +4,7 @@
 
 - Source: https://github.com/bonk-dev/HarpoS7, tag v1.2.0, commit `151b046053fd0f31c1ac06212fafc032f4ab25e0`
 - License: MIT
-- Location: `dotnet/src/OpenPEData/Online/ThirdParty/HarpoS7/`, compiled into `OpenPEData.dll`
+- Location: `dotnet/src/OpenPEData/Online/S7CommPlus/ThirdParty/HarpoS7/`, compiled into `OpenPEData.dll`
 - Use: authentication and password legitimation on connections without TLS
 - Changes: namespaces renamed, types made internal, `CommunityToolkit.HighPerformance` replaced by
   `Utilities/Compatibility/MemoryOwner.cs`, no fixed fill sequence in debug builds, unused transport helpers not included
@@ -25,7 +25,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
   file `src/S7CommPlusDriver/Core/BlobDecompressor.cs`
 - Copyright (C) 2023 Thomas Wiens
 - License: LGPL-3.0-or-later; license texts in `COPYING.LESSER` and `COPYING` next to the files
-- Location: `dotnet/src/OpenPEData/Online/Dictionaries/`, distributed as separate files in the folder `dictionaries`
+- Location: `dotnet/src/OpenPEData/Online/S7CommPlus/Dictionaries/`, distributed as separate files in the folder `dictionaries`
   next to the application; not compiled into `OpenPEData.dll`
 - Use: zlib preset dictionaries for the compressed attributes of program blocks
 - Changes: each byte array of the source file is stored unchanged as one file named after its Adler-32 checksum

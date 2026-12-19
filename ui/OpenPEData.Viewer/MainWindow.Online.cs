@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using OpenPEData.Online.S7CommPlus;
 using OpenPEData.Online;
 
 namespace OpenPEData.Viewer;
@@ -10,7 +11,7 @@ namespace OpenPEData.Viewer;
 /// buffer, program status. The viewer never writes to the CPU and never changes its operating state.</summary>
 public partial class MainWindow
 {
-    private PlcConnection? _plc;
+    private S7CommPlusConnection? _plc;
     private TreeNode? _onlineNode;
     /// <summary>Canceled when the connection is closed: ends running requests and the program status.</summary>
     private CancellationTokenSource? _onlineCts;
@@ -68,7 +69,7 @@ public partial class MainWindow
     private void OnlineLog(string line) => _onlineLog.Add($"{DateTime.Now:HH:mm:ss}  {line}");
 
     /// <summary>Assesses every code block (no measuring point is set) and marks it in the tree.</summary>
-    private async Task AssessBlocksAsync(PlcConnection plc, TreeNode online, CancellationToken stop)
+    private async Task AssessBlocksAsync(S7CommPlusConnection plc, TreeNode online, CancellationToken stop)
     {
         _onlineRequests++;
         try
@@ -111,17 +112,17 @@ public partial class MainWindow
     {
         if (_plc != null) Disconnect("Disconnected.");
         var settings = ViewerSettings.Current;
-        var options = new OnlineOptions
+        var options = new S7CommPlusOptions
         {
             Password = password,
             Timeout = TimeSpan.FromSeconds(Math.Clamp(settings.OnlineTimeoutSeconds, 1, 600)),
         };
         ConnectButton.IsEnabled = false;
         SetBusy(true, $"Connecting to {host} …");
-        PlcConnection? plc = null;
+        S7CommPlusConnection? plc = null;
         try
         {
-            plc = await PlcConnection.ConnectAsync(host, options);
+            plc = await S7CommPlusConnection.ConnectAsync(host, options);
             var blocks = await plc.GetBlocksAsync();
             _plc = plc;
             _onlineCts = new CancellationTokenSource();
@@ -345,7 +346,7 @@ public partial class MainWindow
 
     /// <summary>Program status of a code block: started by the user after a confirmation, stopped with the button, by
     /// leaving the tab or by disconnecting.</summary>
-    private UIElement ProgramStatus(PlcConnection plc, OnlineBlock block)
+    private UIElement ProgramStatus(S7CommPlusConnection plc, OnlineBlock block)
     {
         var start = new Button { Content = "Start monitoring", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left };
         _monitorStart = start;

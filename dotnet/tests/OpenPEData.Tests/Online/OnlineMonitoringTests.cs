@@ -1,5 +1,5 @@
-using OpenPEData.Online;
-using OpenPEData.Online.Monitoring;
+using OpenPEData.Online.S7CommPlus;
+using OpenPEData.Online.S7CommPlus.Monitoring;
 
 namespace OpenPEData.Tests.Online;
 

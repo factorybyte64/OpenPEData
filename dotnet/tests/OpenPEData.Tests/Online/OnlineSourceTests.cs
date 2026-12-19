@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using OpenPEData.Online.Blocks;
+using OpenPEData.Online.S7CommPlus.Blocks;
 
 namespace OpenPEData.Tests.Online;
 

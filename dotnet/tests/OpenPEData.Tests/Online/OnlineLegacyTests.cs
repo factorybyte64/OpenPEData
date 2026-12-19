@@ -1,8 +1,9 @@
 using System.Collections.Concurrent;
 using System.Xml.Linq;
-using OpenPEData.Online.Blocks;
-using OpenPEData.Online.Protocol;
-using OpenPEData.Online.Transport;
+using OpenPEData.Online.S7CommPlus.Blocks;
+using OpenPEData.Online.S7CommPlus.Protocol;
+using OpenPEData.Online.S7CommPlus.Transport;
+using OpenPEData.Online;
 
 namespace OpenPEData.Tests.Online;
 
@@ -47,7 +48,7 @@ public static class OnlineLegacyTests
     public static void LegitimationByFirmware()
     {
         var c = new Check("legitimation by firmware");
-        bool Legacy(string identity) => OpenPEData.Online.S7CommPlusClient.UsesLegacyLegitimation(identity);
+        bool Legacy(string identity) => OpenPEData.Online.S7CommPlus.S7CommPlusClient.UsesLegacyLegitimation(identity);
         c.True(Legacy("1;6ES7 511-1AK02-0AB0;V2.5"), "S7-1500 V2.5");
         c.True(Legacy("1;6ES7 511-1AK02-0AB0;V2.9"), "S7-1500 V2.9");
         c.True(Legacy("1;6ES7 511-1AK02-0AB0;V3.0"), "S7-1500 V3.0");

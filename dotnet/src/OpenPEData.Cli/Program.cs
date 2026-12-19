@@ -1,5 +1,6 @@
 using System.Text;
-using OpenPEData;
+using OpenPEData.Projects.Tia;
+using OpenPEData.Online;
 
 namespace OpenPEData.Cli;
 
@@ -148,14 +149,14 @@ public static class Program
     static int Screens(TiaProject p, string dir, string[] argv, Stream stdout, Stream stderr)
     {
         static string Safe(string name) => string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
-        var options = new OpenPEData.Rendering.ImageOptions
+        var options = new OpenPEData.Projects.Tia.Rendering.ImageOptions
         {
             Language = argv.FirstOrDefault(a => a.StartsWith("--lang=", StringComparison.Ordinal))?["--lang=".Length..],
             RuntimeVisibility = argv.Contains("--runtime-visibility"),
         };
-        var renderer = new OpenPEData.Rendering.HmiRenderer(p);
+        var renderer = new OpenPEData.Projects.Tia.Rendering.HmiRenderer(p);
         int done = 0, failed = 0;
-        void Write(string file, Func<OpenPEData.Rendering.RenderedImage> draw)
+        void Write(string file, Func<OpenPEData.Projects.Tia.Rendering.RenderedImage> draw)
         {
             try
             {

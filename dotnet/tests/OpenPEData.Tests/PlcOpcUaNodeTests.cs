@@ -1,5 +1,6 @@
 using System.Xml.Linq;
-using OpenPEData.Runtime;
+using OpenPEData.Projects.Tia.Runtime;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 

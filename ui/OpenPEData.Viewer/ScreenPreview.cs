@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using OpenPEData.Rendering;
+using OpenPEData.Projects.Tia.Rendering;
 
 namespace OpenPEData.Viewer;
 
@@ -25,7 +25,7 @@ public static class ScreenPreview
     }
 
     /// <summary>The screen (inside its screen window when that is switched on) as a drawing.</summary>
-    public static OpenPEData.Rendering.Scene.SceneDrawing Draw(JsonObject screen, IEnumerable<JsonNode> items) =>
+    public static OpenPEData.Graphics.SceneDrawing Draw(JsonObject screen, IEnumerable<JsonNode> items) =>
         ScreenRenderer.RenderInWindows(screen, items).ToDrawing();
 
     /// <summary>The screen at 1:1 as a bitmap.</summary>
