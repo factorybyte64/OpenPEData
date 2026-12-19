@@ -1,9 +1,9 @@
-using OpenPEData.Online.ThirdParty.HarpoS7.Auth;
-using OpenPEData.Online.ThirdParty.HarpoS7.Extensions;
-using OpenPEData.Online.ThirdParty.HarpoS7.Keys;
-using OpenPEData.Online.ThirdParty.HarpoS7.PublicKeys.Impl;
-using OpenPEData.Online.ThirdParty.HarpoS7.Utilities.Auth;
-using OpenPEData.Online.ThirdParty.HarpoS7.Utilities.Extensions;
+using OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.Auth;
+using OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.Extensions;
+using OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.Keys;
+using OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.PublicKeys.Impl;
+using OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.Utilities.Auth;
+using OpenPEData.Online.S7CommPlus.ThirdParty.HarpoS7.Utilities.Extensions;
 
 namespace OpenPEData.Tests.Online;
 

@@ -1,5 +1,5 @@
 using System.Reflection;
-using OpenPEData.Online;
+using OpenPEData.Online.S7CommPlus;
 
 namespace OpenPEData.Tests.Online;
 
@@ -10,8 +10,8 @@ public static class OnlineSurfaceTests
     [
         "BlockFile", "BlockFiles", "BlockMonitorAssessment", "BlockMonitorOptions", "BlockMonitorSample", "BlockMonitorVerdict", "DiagnosticEntry", "MonitorRule", "MonitorSafetyInfo", "MonitoredAction", "MonitoredNetwork", "MonitoredStatement", "MonitoredStep", "MonitoredTransition", "NamedValue",
         "NetworkElementStatus", "NetworkOperand", "NetworkPinValue",
-        "OnlineAlarm", "OnlineBlock", "OnlineBlockNetworks", "OnlineBlockSource", "OnlineCallEnvironment", "OnlineDbValues", "OnlineModule", "OnlineNetwork", "OnlineOptions", "OnlinePort", "OnlineProfinetInterface", "OnlineUploadResult", "OnlineValueChange", "OnlineVariable",
-        "OnlineWriteResult", "PlcAccessDeniedException", "PlcConnection", "PlcConnectionException", "PlcOperatingState",
+        "OnlineAlarm", "OnlineBlock", "OnlineBlockNetworks", "OnlineBlockSource", "OnlineCallEnvironment", "OnlineDbValues", "OnlineModule", "OnlineNetwork", "S7CommPlusOptions", "OnlinePort", "OnlineProfinetInterface", "OnlineUploadResult", "OnlineValueChange", "OnlineVariable",
+        "OnlineWriteResult", "PlcAccessDeniedException", "S7CommPlusConnection", "PlcConnectionException", "PlcOperatingState",
         "PlcOperationNotAllowedException", "PlcStatus",
     ];
 
@@ -19,9 +19,9 @@ public static class OnlineSurfaceTests
     public static void OnlyTheFacadeIsPublic()
     {
         var c = new Check("online surface");
-        var visible = typeof(PlcConnection).Assembly.GetExportedTypes()
-            .Where(t => t.Namespace is { } n && (n == "OpenPEData.Online" || n.StartsWith("OpenPEData.Online.", StringComparison.Ordinal))).ToList();
-        c.Eq(string.Join(" ", PublicTypes), string.Join(" ", visible.Select(t => t.FullName!["OpenPEData.Online.".Length..]).Order(StringComparer.Ordinal)), "public types");
+        var visible = typeof(S7CommPlusConnection).Assembly.GetExportedTypes()
+            .Where(t => t.Namespace is { } n && (n == "OpenPEData.Online.S7CommPlus" || n.StartsWith("OpenPEData.Online.S7CommPlus.", StringComparison.Ordinal))).ToList();
+        c.Eq(string.Join(" ", PublicTypes), string.Join(" ", visible.Select(t => t.FullName!["OpenPEData.Online.S7CommPlus.".Length..]).Order(StringComparer.Ordinal)), "public types");
         foreach (var t in visible.Where(t => typeof(Exception).IsAssignableFrom(t)))
             c.True(typeof(OpenPEDataException).IsAssignableFrom(t), t.Name + " derives from OpenPEDataException");
         // no internal type in a public signature
@@ -38,7 +38,7 @@ public static class OnlineSurfaceTests
                 foreach (var u in used.SelectMany(Flatten).Where(u => u.Assembly == t.Assembly))
                     c.True(u.IsVisible, $"{t.Name}.{m.Name} uses {u.Name}");
             }
-        var options = new OnlineOptions();
+        var options = new S7CommPlusOptions();
         c.Eq(102, options.Port, "default port");
         c.True(!options.AllowWrite && !options.AllowStateChange, "read-only by default");
         c.True(options.DictionaryPath is null, "no dictionary path by default");
@@ -89,7 +89,7 @@ public static class OnlineSurfaceTests
                     var owner = callee?.DeclaringType;
                     if (owner is null)
                         continue;
-                    var connects = owner.Namespace is { } n && n.StartsWith("OpenPEData.Online", StringComparison.Ordinal) &&
+                    var connects = owner.Namespace is { } n && n.StartsWith("OpenPEData.Online.S7CommPlus", StringComparison.Ordinal) &&
                                    callee!.Name.StartsWith("Connect", StringComparison.Ordinal);
                     if (connects || owner.Namespace is "System.Net.Sockets" or "System.Net.Http")
                         c.Fail($"{t.Name}.{m.Name} calls {owner.Name}.{callee!.Name}");
@@ -120,16 +120,16 @@ public static class OnlineSurfaceTests
         var raw = new byte[52];
         raw[1] = 1; raw[3] = 0x5E; raw[12] = 0x44; raw[13] = 0x29;      // incoming, security, event 16#4429
         raw[16] = 0x81; raw[17] = 0x05; raw[18] = 0x06; raw[19] = 0x00;  // session id
-        var entry = OpenPEData.Online.Diagnostics.DiagBufferEntry.Decode(1, raw)!;
+        var entry = OpenPEData.Online.S7CommPlus.Diagnostics.DiagBufferEntry.Decode(1, raw)!;
 
-        var builtIn = PlcConnection.ToPublic(entry, null);
+        var builtIn = S7CommPlusConnection.ToPublic(entry, null);
         c.Eq("Security", builtIn.Category, "category of class 0x5E");
         c.Eq("Event 16#4429", builtIn.Text, "no text list and not in the built-in table: the id");
 
-        var lib = new OpenPEData.Online.Diagnostics.CpuTextLibrary();
+        var lib = new OpenPEData.Online.S7CommPlus.Diagnostics.CpuTextLibrary();
         lib.Lists[0x0002] = new() { [0x4429] = "Session authentication not successful\n SessionID @3W%u@-@4W%u@" };
         lib.Lists[0x00FF] = new() { [0x5E] = "Security event: @1W%t#2W@" };
-        var fromCpu = PlcConnection.ToPublic(entry, new OpenPEData.Online.Diagnostics.DiagTextFormatter(lib));
+        var fromCpu = S7CommPlusConnection.ToPublic(entry, new OpenPEData.Online.S7CommPlus.Diagnostics.DiagTextFormatter(lib));
         c.Eq("Security event: Session authentication not successful", fromCpu.Text, "text from the text lists of the CPU");
         c.Eq(1, fromCpu.Details.Count(d => d.StartsWith("SessionID", StringComparison.Ordinal)), "session id once");
         c.Done();

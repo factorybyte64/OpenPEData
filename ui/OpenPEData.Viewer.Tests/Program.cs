@@ -441,7 +441,7 @@ public static class Program
     /// (no connection).</summary>
     static void OnlineNodes()
     {
-        var blocks = new List<OpenPEData.Online.OnlineBlock>
+        var blocks = new List<OpenPEData.Online.S7CommPlus.OnlineBlock>
         {
             new("OB", 1, "Main", null), new("FB", 1, "FB_Motor", "Motor control"), new("DB", 1, "DB_Data", null),
         };
@@ -452,14 +452,14 @@ public static class Program
         var folder = online.Children[1];
         Eq("3", folder.Suffix, "online: block count");
         Eq("Main OB1|FB_Motor FB1|DB_Data DB1", string.Join("|", folder.Children.Select(c => c.Name + " " + c.Suffix)), "online: blocks");
-        Eq(true, folder.Children.All(c => c.Kind == NodeKind.OnlineBlock && c.Tag is OpenPEData.Online.OnlineBlock), "online: block nodes");
+        Eq(true, folder.Children.All(c => c.Kind == NodeKind.OnlineBlock && c.Tag is OpenPEData.Online.S7CommPlus.OnlineBlock), "online: block nodes");
         Eq(true, online.Children.Concat(folder.Children).Append(online).All(c => MainWindow.IsOnline(c.Kind)), "online: kinds");
         Eq(false, MainWindow.IsOnline(NodeKind.Block), "online: a project block is not an online node");
         Eq(true, online.ApplyFilter("motor") && folder.Children[1].IsVisible && !folder.Children[0].IsVisible, "online: search filter");
 
         var rows = OnlineViews.BlockRows(blocks);
         Eq("FB|1|FB_Motor|Motor control", string.Join("|", rows[1].Values), "online: block row");
-        var status = new OpenPEData.Online.PlcStatus("RUN", "6ES7 512-1DM03-0AB0", "S C-A1B2C3D40000", "V4.1.0", 3, 1,
+        var status = new OpenPEData.Online.S7CommPlus.PlcStatus("RUN", "6ES7 512-1DM03-0AB0", "S C-A1B2C3D40000", "V4.1.0", 3, 1,
             TimeSpan.FromMilliseconds(1.1), TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(2));
         var s = OnlineViews.StatusRows(status, "192.168.0.1", true).ToDictionary(r => r.Label, r => r.Value);
         Eq("RUN", s["Operating state"], "online: operating state");
@@ -489,12 +489,12 @@ public static class Program
             "<Wire UId=\"30\"><OCon UId=\"24\" /><PCon UId=\"23\" PinName=\"operand\" /></Wire>" +
             "<Wire UId=\"31\"><PCon UId=\"23\" PinName=\"out\" /><PCon UId=\"25\" PinName=\"in\" /></Wire>" +
             "<Wire UId=\"32\"><OCon UId=\"26\" /><PCon UId=\"25\" PinName=\"operand\" /></Wire></Wires></FlgNet></Network>";
-        var operands = new Dictionary<string, OpenPEData.Online.NetworkOperand>
+        var operands = new Dictionary<string, OpenPEData.Online.S7CommPlus.NetworkOperand>
         {
             ["2"] = new("\"Data\".a", null, 1, true, null), ["3"] = new("%M10.3", "%M10.3", 1, true, null), ["4"] = new("\"Data\".q", null, 1, true, null),
         };
-        var block = new OpenPEData.Online.OnlineBlock("FC", 2, "Logic", null);
-        var networks = new OpenPEData.Online.OnlineBlockNetworks(block,
+        var block = new OpenPEData.Online.S7CommPlus.OnlineBlock("FC", 2, "Logic", null);
+        var networks = new OpenPEData.Online.S7CommPlus.OnlineBlockNetworks(block,
             [new(1, "LAD_CLASSIC", lad) { Title = "Start", Comment = "Latch" }, new(2, "SCL", "<Network Lang=\"SCL\" />"), new(3, "LAD_CLASSIC", "<Network")], operands);
         var diagrams = new NetworkDiagrams(networks);
         Eq(true, diagrams.HasDiagrams, "online diagrams: a LAD network is drawn");
@@ -503,7 +503,7 @@ public static class Program
         Eq(true, list.Children[1] is LadDiagram, "online diagrams: LAD diagram");
         Eq(true, list.Children[0] is StackPanel { Children.Count: 2 }, "online diagrams: title band and comment");
         Eq(true, list.Children[3] is TextBlock && list.Children[5] is TextBlock, "online diagrams: other networks as a note");
-        var status = new List<OpenPEData.Online.MonitoredNetwork>
+        var status = new List<OpenPEData.Online.S7CommPlus.MonitoredNetwork>
         {
             new(1, "LAD_CLASSIC", true,
             [
@@ -544,8 +544,8 @@ public static class Program
         scl.Show(null);
         Eq(true, ReferenceEquals(scl.Scroller.Content, scl.List), "online status: back to the networks");
         // assessment of a block: dot in the tree, rows of the tab
-        var verified = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.DebugInfo, "from the debug information", 3, true, false);
-        var refused = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.Refused, "firmware not supported", 0, false, false);
+        var verified = new OpenPEData.Online.S7CommPlus.BlockMonitorAssessment(block, OpenPEData.Online.S7CommPlus.BlockMonitorVerdict.DebugInfo, "from the debug information", 3, true, false);
+        var refused = new OpenPEData.Online.S7CommPlus.BlockMonitorAssessment(block, OpenPEData.Online.S7CommPlus.BlockMonitorVerdict.Refused, "firmware not supported", 0, false, false);
         var dot = new TreeNode("Main", NodeKind.OnlineBlock) { Tag = block };
         Eq(true, dot.Badge == null, "online assessment: no dot before the assessment");
         MainWindow.MarkBlock(dot, verified);
@@ -556,7 +556,7 @@ public static class Program
         Eq("Verdict=from debug information|Networks=3", string.Join("|", OnlineViews.AssessmentRows(verified).Where(r => r[0] is "Verdict" or "Networks").Select(r => r[0] + "=" + r[1])), "online assessment: rows");
         Eq("Firmware=not verified", string.Join("|", OnlineViews.RuleRows(new(false, "x", false, [new("Firmware", "not verified", true)])).Select(r => r[0] + "=" + r[1])), "online rules: rows");
         // diagnostics: alarms, hardware tree, ports
-        var module = new OpenPEData.Online.OnlineModule("Station", null, false, "", null, null, null,
+        var module = new OpenPEData.Online.S7CommPlus.OnlineModule("Station", null, false, "", null, null, null,
             [new("CPU", 5, true, "fault; IO state: bad", "6ES7 000", "S1", "V1.0", [])]);
         Eq("Station||   CPU|fault; IO state: bad", string.Join("|", OnlineViews.ModuleRows(new("root", null, false, "", null, null, null, [module])).Select(r => r["Name"] + "|" + r["State"])), "online hardware: rows");
         Eq("16#3955", OnlineViews.AlarmRows([new(1, null, "text", "source", "", 0x3955, 2)])[0]["Event"], "online alarms: event");

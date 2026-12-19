@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using OpenPEData.Online.Diagnostics;
+using OpenPEData.Online.S7CommPlus.Diagnostics;
 
 namespace OpenPEData.Tests.Online;
 

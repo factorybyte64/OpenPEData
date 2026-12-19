@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using OpenPEData.Online;
+using OpenPEData.Online.S7CommPlus;
 
 namespace OpenPEData.Viewer;
 
@@ -26,7 +26,7 @@ internal static class OnlineViews
         ("Access", "read-only"),
     ];
 
-    public static UIElement Status(PlcStatus s, PlcConnection plc, Action refresh, Action disconnect)
+    public static UIElement Status(PlcStatus s, S7CommPlusConnection plc, Action refresh, Action disconnect)
     {
         var grid = new Grid { Margin = new Thickness(16, 14, 16, 8) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });

@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using OpenPEData.Online;
+using OpenPEData.Online.S7CommPlus;
 
 namespace OpenPEData.Viewer;
 

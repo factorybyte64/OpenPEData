@@ -1,6 +1,6 @@
 using System.Text;
-using OpenPEData.Online;
-using OpenPEData.Online.Protocol;
+using OpenPEData.Online.S7CommPlus;
+using OpenPEData.Online.S7CommPlus.Protocol;
 
 namespace OpenPEData.Cli;
 
