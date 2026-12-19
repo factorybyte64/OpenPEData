@@ -71,6 +71,24 @@ public sealed class Step7Project : IDisposable
         return project;
     }
 
+    /// <summary>True when the path is a STEP 7 project: a project file (.s7p, .s7l) or a folder with one. Reads no
+    /// file and throws nothing.</summary>
+    public static bool Probe(string? path)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(path))
+                return false;
+            if (Directory.Exists(path))
+                return Directory.EnumerateFiles(path).Any(IsProjectFile);
+            return File.Exists(path) && IsProjectFile(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsProjectFile(string path) =>
         path.EndsWith(".s7p", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".s7l", StringComparison.OrdinalIgnoreCase);
 
@@ -87,6 +105,77 @@ public sealed class Step7Project : IDisposable
     /// <summary>The content as JSON text.</summary>
     public string ToJson(CancellationToken cancellationToken = default) =>
         GetStructure(cancellationToken).ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+
+    /// <summary>The content as an indented text tree: programs, blocks with their networks and statements, sources.</summary>
+    public string ToText(Mc7Mnemonics mnemonics = Mc7Mnemonics.International, CancellationToken cancellationToken = default)
+    {
+        var content = GetContent(cancellationToken);
+        var text = new System.Text.StringBuilder();
+        text.Append(Info.Name).Append(Info.Kind == Step7ProjectKind.Library ? " (library)" : " (project)").Append('\n');
+        foreach (var program in content.Programs)
+        {
+            text.Append("  ").Append(program.Name).Append('\n');
+            foreach (var block in program.Blocks)
+            {
+                text.Append("    ").Append(block.Name);
+                if (block.Language.Length > 0)
+                    text.Append("  ").Append(block.Language);
+                if (block.Title.Length > 0)
+                    text.Append("  ").Append(block.Title);
+                text.Append('\n');
+                foreach (var network in block.Networks)
+                {
+                    text.Append("      Network ").Append(network.Number);
+                    if (network.Title.Length > 0)
+                        text.Append(": ").Append(network.Title);
+                    text.Append('\n');
+                    foreach (var s in network.Statements)
+                    {
+                        text.Append("        ").Append(s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ").Append(s.ToString(mnemonics)).Append('\n');
+                        foreach (var parameter in s.Parameters)
+                            text.Append("                ").Append(parameter).Append('\n');
+                    }
+                }
+            }
+            foreach (var source in program.Sources)
+                text.Append("    ").Append(source.Name).Append("  ").Append(source.Language).Append(" source\n");
+        }
+        return text.ToString();
+    }
+
+    /// <summary>Writes the sources of the project as files into a folder: one folder per S7 program, the files named
+    /// after the sources with the extension of their language (.awl, .scl, .gr7). Existing files are overwritten.</summary>
+    /// <returns>The paths of the files written.</returns>
+    public IReadOnlyList<string> ExportSources(string folder, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(folder);
+        static string Safe(string name)
+        {
+            var invalid = System.IO.Path.GetInvalidFileNameChars();
+            var safe = string.Concat(name.Select(ch => invalid.Contains(ch) ? '_' : ch)).Trim().TrimEnd('.');
+            return safe.Length == 0 ? "_" : safe;
+        }
+        var written = new List<string>();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var program in GetContent(cancellationToken).Programs)
+        {
+            if (program.Sources.Count == 0)
+                continue;
+            var directory = System.IO.Path.Combine(System.IO.Path.GetFullPath(folder), Safe(program.Name));
+            Directory.CreateDirectory(directory);
+            foreach (var source in program.Sources)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var extension = source.Language switch { "SCL" => ".scl", "GRAPH" => ".gr7", _ => ".awl" };
+                var path = System.IO.Path.Combine(directory, Safe(source.Name) + extension);
+                for (var n = 2; !used.Add(path); n++)
+                    path = System.IO.Path.Combine(directory, $"{Safe(source.Name)} ({n}){extension}");
+                File.WriteAllText(path, source.Text, Ansi.Default);
+                written.Add(path);
+            }
+        }
+        return written;
+    }
 
     /// <summary>What could not be read. Reads the content first.</summary>
     public IReadOnlyList<Step7Issue> GetIssues(CancellationToken cancellationToken = default)

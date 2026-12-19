@@ -93,6 +93,44 @@ public static class Step7ProjectTests
     }
 
     [Test]
+    public static void TextAndExport()
+    {
+        var c = new Check("STEP 7 text and export");
+        c.True(Step7Project.Probe(Sample()), "probe: folder");
+        c.True(Step7Project.Probe(Sample("Basic300.s7p")), "probe: project file");
+        c.True(!Step7Project.Probe(Sample("hrs")), "probe: another folder");
+        c.True(!Step7Project.Probe(Sample("hrs", "S7RESOFF.DBF")), "probe: another file");
+        c.True(!Step7Project.Probe(null) && !Step7Project.Probe("") && !Step7Project.Probe("\0"), "probe: no path");
+
+        using var p = Step7Project.Open(Sample());
+        var text = p.ToText().Split('\n');
+        c.Eq("Basic300 (project)", text[0], "first line");
+        c.Eq("  S7 Program(1)", text[1], "program");
+        c.Eq("    OB1  STL  Main cycle", text[2], "block");
+        c.Eq("      Network 1: Cycle counter", text[3], "network");
+        c.True(text.Contains("              A I 0.2"), "statement");
+        c.True(text.Contains("        M001: NOP 0"), "label");
+        c.True(text.Contains("    basic_en  STL source"), "source");
+        c.True(p.ToText(OpenPEData.Blocks.Mc7.Mc7Mnemonics.German).Contains("              U E 0.2\n"), "German mnemonics");
+
+        var dir = Path.Combine(Path.GetTempPath(), "openpedata-step7-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var files = p.ExportSources(dir);
+            c.Eq(2, files.Count, "source files");
+            c.Eq(Path.Combine(dir, "S7 Program(1)", "basic_en.awl"), files[0], "path of the first source");
+            c.True(File.ReadAllBytes(files[0]).AsSpan().SequenceEqual(File.ReadAllBytes(Sample("s7asrcom", "00000001", "00000002.AWL"))), "the file is the source of the project");
+            c.Eq(2, p.ExportSources(dir).Count, "a second export overwrites");
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, true);
+        }
+        c.Done();
+    }
+
+    [Test]
     public static void DamagedProject()
     {
         var c = new Check("STEP 7 damaged project");

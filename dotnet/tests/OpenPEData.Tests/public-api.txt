@@ -871,11 +871,14 @@ namespace OpenPEData.Projects.Step7
     Step7Project: OpenPEData.Projects.Step7.Step7ProjectContent GetContent(System.Threading.CancellationToken cancellationToken = null)
     Step7Project: OpenPEData.Projects.Step7.Step7ProjectInfo Info { get; }
     Step7Project: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Issue> GetIssues(System.Threading.CancellationToken cancellationToken = null)
+    Step7Project: System.Collections.Generic.IReadOnlyList<System.String> ExportSources(System.String folder, System.Threading.CancellationToken cancellationToken = null)
     Step7Project: System.String Path { get; }
     Step7Project: System.String ToJson(System.Threading.CancellationToken cancellationToken = null)
+    Step7Project: System.String ToText(OpenPEData.Blocks.Mc7.Mc7Mnemonics mnemonics = 0, System.Threading.CancellationToken cancellationToken = null)
     Step7Project: System.Text.Json.Nodes.JsonObject GetStructure(System.Threading.CancellationToken cancellationToken = null)
     Step7Project: System.Void Dispose()
     Step7Project: static OpenPEData.Projects.Step7.Step7Project Open(System.String path, System.Threading.CancellationToken cancellationToken = null)
+    Step7Project: static System.Boolean Probe(System.String path)
   sealed class Step7ProjectContent
     Step7ProjectContent: OpenPEData.Projects.Step7.Step7ProjectInfo Info { get; }
     Step7ProjectContent: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Program> Programs { get; }

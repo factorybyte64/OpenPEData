@@ -8,7 +8,7 @@ namespace OpenPEData.Cli;
 public static class Program
 {
     const string Usage = """
-        OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal.
+        OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal and a STEP 7 V5 project without STEP 7.
 
         Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--screens=<folder>] [--comm] [--state]
                OpenPEData online <host> <command> ...   connects to a CPU; "OpenPEData online" lists the commands
@@ -28,6 +28,12 @@ public static class Program
                      interfaces, symbols (PLC tags, data block members) (always JSON)
           --state    also one line "state: {...}" on stderr: time of the save that was read, save id, whether XRef.db
                      belongs to it, records and bytes of a save in progress that were left out
+
+        Usage: OpenPEData <STEP 7 project folder | .s7p | .s7l> [--json] [--german] [--sources=<folder>]
+          --json     JSON output (default: indented text tree with the networks and statements of every block)
+          --german   German mnemonics in the text tree (U E 0.0 instead of A I 0.0)
+          --sources=<folder> write the sources of the project into the folder (<S7 program>/<source>.awl, .scl, .gr7).
+                     Prints one line per file
 
         """;
 
@@ -81,6 +87,8 @@ public static class Program
             Print(stderr, Usage);
             return 2;
         }
+        if (OpenPEData.Projects.Step7.Step7Project.Probe(args[0]))
+            return Step7(args[0], argv, stdout, stderr);
         var content = argv.Contains("--verify") ? TiaContent.Integrity
             : argv.Contains("--xref") ? TiaContent.CrossReferences
             : argv.Contains("--proginfo") ? TiaContent.ProgramInfo
@@ -143,6 +151,32 @@ public static class Program
                     Print(stderr, $"not readable: {e.Object}: {e.Message}");
             return 0;
         }
+    }
+
+    /// <summary>A STEP 7 V5 project: text tree, JSON or the sources as files.</summary>
+    static int Step7(string path, string[] argv, Stream stdout, Stream stderr)
+    {
+        using var p = OpenPEData.Projects.Step7.Step7Project.Open(path);
+        if (argv.FirstOrDefault(a => a.StartsWith("--sources=", StringComparison.Ordinal)) is { } so)
+        {
+            var dir = so["--sources=".Length..];
+            if (dir.Length == 0)
+            {
+                Print(stderr, Usage);
+                return 2;
+            }
+            var files = p.ExportSources(dir);
+            foreach (var file in files)
+                Print(stdout, file);
+            Print(stderr, $"{files.Count} source files in {Path.GetFullPath(dir)}");
+        }
+        else if (argv.Contains("--json"))
+            Print(stdout, p.ToJson());
+        else
+            Print(stdout, p.ToText(argv.Contains("--german") ? OpenPEData.Blocks.Mc7.Mc7Mnemonics.German : OpenPEData.Blocks.Mc7.Mc7Mnemonics.International).TrimEnd('\n'));
+        foreach (var e in p.GetIssues())
+            Print(stderr, $"not readable: {e.Key}: {e.Message}");
+        return 0;
     }
 
     /// <summary>--screens: every screen and faceplate type as an SVG file.</summary>
