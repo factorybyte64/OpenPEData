@@ -5368,6 +5368,28 @@ NETWORK
 TITLE =Instance without parameters
 
       CALL #Motor ;
+NETWORK
+TITLE =Parameters from a data block
+
+      CALL FB 1 , DB 2 (
+           Start                    := DB1.DBX 4.0,
+           Setpoint                 := DB1.DBW 0,
+           Running                  := DB1.DBX 4.1,
+           Speed                    := DB1.DBW 2);
+NETWORK
+TITLE =Instance with parameters from a data block
+
+      CALL #Motor (
+           Setpoint                 := DB1.DBW 0,
+           Speed                    := DB1.DBW 2);
+NETWORK
+TITLE =Pointer to a variable of the instance
+
+      CALL FC 121 (
+           PAR1                     := #Stat1,
+           PAR2                     := P#M 12.0,
+           PAR3                     := DB 2,
+           PAR4                     := #In1);
 END_FUNCTION_BLOCK
 
 DATA_BLOCK DB 3

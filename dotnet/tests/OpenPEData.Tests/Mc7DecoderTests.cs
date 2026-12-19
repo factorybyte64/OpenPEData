@@ -207,7 +207,7 @@ public static partial class Mc7DecoderTests
                 calls += block.Networks[i].Lines.Count(s => s.Operation == "CALL");
             }
         }
-        c.Eq(19, calls, "calls");
+        c.Eq(22, calls, "calls");
 
         var fc = program.Blocks.Single(b => b.Name == "FC122").Networks[3];
         c.Eq("CALL FC 1 // Scale | Raw := MW 10 // The raw value | Factor := 2 | RET_VAL := MW 12 // The result | Overflow := M 1.0 | A M 1.0 // After the call | CALL FC 2 // Plain call | NOP 0 // Last",
