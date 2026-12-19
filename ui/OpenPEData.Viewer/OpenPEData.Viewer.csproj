@@ -17,6 +17,11 @@
     <Resource Include="Assets\app_icon.png" />
   </ItemGroup>
 
+  <!-- changes of all versions for Settings > Changelog, read offline -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\CHANGELOG.md" Link="CHANGELOG.md" LogicalName="CHANGELOG.md" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Velopack" />
   </ItemGroup>

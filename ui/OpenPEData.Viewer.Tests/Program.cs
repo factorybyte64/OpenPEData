@@ -574,6 +574,23 @@ public static class Program
         ZoomScrollViewer.Factor = before;
     }
 
+    /// <summary>CHANGELOG.md is embedded and parsed: the newest entry is the viewer version, every version has a date
+    /// and at least one change.</summary>
+    static void ChangelogEntries()
+    {
+        var entries = Changelog.Load();
+        Eq(true, entries.Count > 0, "changelog: entries");
+        if (entries.Count == 0) return;
+        Eq(AppVersion.Display, entries[0].Version, "changelog: newest entry is the viewer version");
+        foreach (var e in entries)
+        {
+            Eq(true, e.Date.Length == 10, $"changelog {e.Version}: date");
+            Eq(true, e.Groups.Sum(g => g.Items.Count) > 0, $"changelog {e.Version}: changes");
+        }
+        var parsed = Changelog.Parse("## 1.2.3 – 2026-01-02\r\n### Viewer\r\n- one `code`\r\n- two\r\n");
+        Eq("1.2.3|2026-01-02|Viewer|2", $"{parsed[0].Version}|{parsed[0].Date}|{parsed[0].Groups[0].Title}|{parsed[0].Groups[0].Items.Count}", "changelog: parse");
+    }
+
     [STAThread]
     public static int Main()
     {
@@ -598,6 +615,7 @@ public static class Program
         HmiRendererApi();
         OnlineNodes();
         OnlineDiagrams();
+        ChangelogEntries();
         Console.WriteLine($"OpenPEData viewer tests: {_checks - Failures.Count}/{_checks} checks passed");
         foreach (var f in Failures) Console.WriteLine("  FAIL " + f);
         return Failures.Count == 0 ? 0 : 1;

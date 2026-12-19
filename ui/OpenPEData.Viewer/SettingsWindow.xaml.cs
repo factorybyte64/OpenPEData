@@ -7,8 +7,8 @@ using OpenPEData.Viewer.Updates;
 
 namespace OpenPEData.Viewer;
 
-/// <summary>Dialog "Settings": the persistent settings of the viewer in categories (General, Display, Export, Updates,
-/// About). Saved on OK: <see cref="ViewerSettings"/> in settings.json, the updater in updates.json.</summary>
+/// <summary>Dialog "Settings": the persistent settings of the viewer in categories (General, Display, Export, Online,
+/// Updates, Changelog, About). Saved on OK: <see cref="ViewerSettings"/> in settings.json, the updater in updates.json.</summary>
 public partial class SettingsWindow : Window
 {
     private readonly UpdateSettings _updates = UpdateSettings.Load();
@@ -29,6 +29,7 @@ public partial class SettingsWindow : Window
             ("", "Export", PageExport),
             ("\uE839", "Online", PageOnline),
             ("", "Updates", PageUpdates),
+            ("\uE81C", "Changelog", PageChangelog),
             ("", "About", PageAbout),
         ];
         foreach (var (glyph, title, _) in _pages)
@@ -63,6 +64,7 @@ public partial class SettingsWindow : Window
         ParserText.Text = ParserRunner.BackendDescription();
         FolderText.Text = ViewerSettings.Folder;
         FooterHint.Text = "Saved in " + ViewerSettings.Folder;
+        Changelog.Fill(ChangelogList, this);
 
         Nav.SelectedIndex = Math.Max(0, Array.FindIndex(_pages, p => string.Equals(p.Title, page, StringComparison.OrdinalIgnoreCase)));
     }

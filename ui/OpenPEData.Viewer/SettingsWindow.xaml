@@ -145,6 +145,13 @@
                     </Border>
                 </StackPanel>
 
+                <!-- Changelog -->
+                <StackPanel x:Name="PageChangelog" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Changelog"/>
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Changes of every version, newest first. The list is part of the viewer and needs no connection."/>
+                    <StackPanel x:Name="ChangelogList"/>
+                </StackPanel>
+
                 <!-- Online -->
                 <StackPanel x:Name="PageOnline" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="Online"/>
