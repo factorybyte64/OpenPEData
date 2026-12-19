@@ -58,6 +58,8 @@ public sealed class Step7Program
     /// <summary>Blocks and data types, ordered by type and number.</summary>
     public IReadOnlyList<Step7Block> Blocks { get; internal init; } = [];
     public IReadOnlyList<Step7Source> Sources { get; internal init; } = [];
+    /// <summary>The symbol table of the program.</summary>
+    public IReadOnlyList<Step7Symbol> Symbols { get; internal init; } = [];
 
     public override string ToString() => Name;
 
@@ -68,6 +70,29 @@ public sealed class Step7Program
         ["modified"] = Step7Json.Time(Modified),
         ["blocks"] = new JsonArray([.. Blocks.Select(b => b.ToJson())]),
         ["sources"] = new JsonArray([.. Sources.Select(s => s.ToJson())]),
+        ["symbols"] = new JsonArray([.. Symbols.Select(s => s.ToJson())]),
+    };
+}
+
+/// <summary>An entry of the symbol table of a program.</summary>
+public sealed class Step7Symbol
+{
+    internal Step7Symbol() { }
+
+    public string Name { get; internal init; } = "";
+    /// <summary>The address with international mnemonics, e.g. I 0.0, MW 10, FB 1.</summary>
+    public string Address { get; internal init; } = "";
+    public string DataType { get; internal init; } = "";
+    public string Comment { get; internal init; } = "";
+
+    public override string ToString() => $"{Name} = {Address}";
+
+    public JsonObject ToJson() => new()
+    {
+        ["name"] = Name,
+        ["address"] = Address,
+        ["dataType"] = DataType,
+        ["comment"] = Comment,
     };
 }
 

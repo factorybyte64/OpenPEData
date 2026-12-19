@@ -875,6 +875,7 @@ namespace OpenPEData.Projects.Step7
   sealed class Step7Program
     Step7Program: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Block> Blocks { get; }
     Step7Program: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Source> Sources { get; }
+    Step7Program: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Symbol> Symbols { get; }
     Step7Program: System.DateTime? Created { get; }
     Step7Program: System.DateTime? Modified { get; }
     Step7Program: System.String Name { get; }
@@ -913,6 +914,13 @@ namespace OpenPEData.Projects.Step7
     Step7Source: System.String Text { get; }
     Step7Source: System.String ToString()
     Step7Source: System.Text.Json.Nodes.JsonObject ToJson()
+  sealed class Step7Symbol
+    Step7Symbol: System.String Address { get; }
+    Step7Symbol: System.String Comment { get; }
+    Step7Symbol: System.String DataType { get; }
+    Step7Symbol: System.String Name { get; }
+    Step7Symbol: System.String ToString()
+    Step7Symbol: System.Text.Json.Nodes.JsonObject ToJson()
   sealed class Step7Variable
     Step7Variable: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Step7.Step7Variable> Members { get; }
     Step7Variable: System.String Comment { get; }

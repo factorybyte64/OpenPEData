@@ -162,6 +162,27 @@ public static class Step7ProjectTests
     }
 
     [Test]
+    public static void SymbolTable()
+    {
+        var c = new Check("STEP 7 symbol table");
+        using var p = Step7Project.Open(Path.Combine(Program.Root, "samples", "step7", "stl300"));
+        var program = p.GetContent().Programs[0];
+        var symbols = program.Symbols.OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
+        c.Eq("Delay_Timer=T 1|Motor_Control=FB 1|Motor_On=Q 0.0|Part_Counter=C 1|Plant_Data=DB 1|SET_CLK=SFC 0|Scale=FC 1|Setpoint=MW 10|Start_Button=I 0.0|Stop_Button=I 0.1|TIME_TCK=SFC 64",
+            string.Join("|", symbols.Select(s => s.ToString().Replace(" = ", "="))), "symbols");
+        var start = symbols.Single(s => s.Name == "Start_Button");
+        c.Eq(("BOOL", "Start button of the motor"), (start.DataType, start.Comment), "data type and comment");
+        c.Eq("FB 1", symbols.Single(s => s.Name == "Motor_Control").DataType, "data type of a block");
+        c.Eq("", symbols.Single(s => s.Name == "Delay_Timer").Comment, "no comment");
+        c.Eq(11, program.ToJson()["symbols"]!.AsArray().Count, "JSON");
+        c.True(p.ToText().Contains("    Symbols  11\n"), "text");
+        c.Eq(0, p.GetIssues().Count, "nothing unreadable");
+        using var empty = Step7Project.Open(Sample());
+        c.Eq(0, empty.GetContent().Programs[0].Symbols.Count, "a table without symbols");
+        c.Done();
+    }
+
+    [Test]
     public static void DamagedProject()
     {
         var c = new Check("STEP 7 damaged project");

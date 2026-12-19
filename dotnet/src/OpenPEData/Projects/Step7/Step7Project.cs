@@ -142,6 +142,8 @@ public sealed class Step7Project : IDisposable
             }
             foreach (var source in program.Sources)
                 text.Append("    ").Append(source.Name).Append("  ").Append(source.Language).Append(" source\n");
+            if (program.Symbols.Count > 0)
+                text.Append("    Symbols  ").Append(program.Symbols.Count).Append('\n');
         }
         return text.ToString();
     }
@@ -235,6 +237,7 @@ public sealed class Step7Project : IDisposable
             var links = programLinks?.At(row.Number("RSRVD4_L") ?? 0) ?? [];
             var blockFolder = links.FirstOrDefault(x => x.TargetType == ObjectType.BlockFolder).TargetId;
             var sourceFolder = links.FirstOrDefault(x => x.TargetType == ObjectType.SourceFolder).TargetId;
+            var symbolTable = links.FirstOrDefault(x => x.TargetType == ObjectType.SymbolTable).TargetId;
             if (blockFolder > 0)
                 usedBlockFolders.Add(blockFolder);
             programs.Add(new Step7Program
@@ -244,6 +247,7 @@ public sealed class Step7Project : IDisposable
                 Modified = Step7Time.Read(row.Bytes("LASTMODIF")),
                 Blocks = blockFolder > 0 ? ReadBlocks(blockFolder) : [],
                 Sources = sourceFolder > 0 ? ReadSources(sourceFolder) : [],
+                Symbols = symbolTable > 0 ? ReadSymbols(symbolTable) : [],
             });
         }
 
@@ -503,6 +507,33 @@ public sealed class Step7Project : IDisposable
             Local = Lookup(temporary),
             Instance = Lookup(instance),
         }, temporary.Placed, instance.Placed);
+    }
+
+    /// <summary>The symbol table: the list of the tables names the folder of each, the table in it holds the symbols.</summary>
+    private IReadOnlyList<Step7Symbol> ReadSymbols(int tableId)
+    {
+        const string listKey = @"YDBs\SYMLISTS.DBF";
+        if (ProjectFiles.Find(Info.Folder, "YDBs", "SYMLISTS.DBF") is not { } listPath || Try(listKey, () => DbfTable.Read(listPath)) is not { } list)
+            return [];
+        var entry = list.Records.FirstOrDefault(r => !r.Deleted && r.Int("_ID") == tableId);
+        var name = entry?.Text("_DBPATH") ?? "";
+        if (name.Length == 0 || name.IndexOfAny(['\\', '/', ':']) >= 0 || name is "." or "..")
+            return [];
+        var key = $@"YDBs\{name}\SYMLIST.DBF";
+        if (ProjectFiles.Find(Info.Folder, "YDBs", name, "SYMLIST.DBF") is not { } path)
+        {
+            Issue(key, "The symbol table is missing.");
+            return [];
+        }
+        if (Try(key, () => DbfTable.Read(path)) is not { } table)
+            return [];
+        return [.. table.Records.Where(r => !r.Deleted && r.Text("_SKZ").Length > 0).Select(r => new Step7Symbol
+        {
+            Name = r.Text("_SKZ"),
+            Address = string.Join(' ', r.Text("_OPIEC").Split(' ', StringSplitOptions.RemoveEmptyEntries)),
+            DataType = string.Join(' ', r.Text("_DATATYP").Split(' ', StringSplitOptions.RemoveEmptyEntries)),
+            Comment = r.Text("_COMMENT"),
+        })];
     }
 
     private IReadOnlyList<Step7Source> ReadSources(int folderId)
