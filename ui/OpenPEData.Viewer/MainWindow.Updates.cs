@@ -59,9 +59,6 @@ public partial class MainWindow
     {
         var dialog = new SettingsWindow(page) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        if (dialog.RestartNeeded)
-            MessageBox.Show(this, "The rendering setting applies after the viewer is started again.", "Settings – OpenPEData Viewer",
-                MessageBoxButton.OK, MessageBoxImage.Information);
         if (dialog.ShowUpdatesRequested) OnUpdates(this, new RoutedEventArgs());
         var settings = UpdateSettings.Load();
         if (!settings.AutoCheck) ShowUpdateNotice(null);         // turned off: no notice any more

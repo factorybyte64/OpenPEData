@@ -19,9 +19,6 @@ public partial class SettingsWindow : Window
     /// update dialog.</summary>
     public bool ShowUpdatesRequested { get; private set; }
 
-    /// <summary>Software rendering changed: the caller tells the user that it applies after a restart.</summary>
-    public bool RestartNeeded { get; private set; }
-
     public SettingsWindow(string? page = null)
     {
         InitializeComponent();
@@ -49,7 +46,6 @@ public partial class SettingsWindow : Window
         ReopenBox.IsChecked = _settings.ReopenLastProject;
         LastProjectText.Text = string.IsNullOrEmpty(_settings.LastProject) ? "No project opened yet." : "Last project: " + _settings.LastProject;
         RuntimeVisibilityBox.IsChecked = _settings.RuntimeVisibility;
-        SoftwareRenderBox.IsChecked = _settings.SoftwareRendering;
         SeparatorBox.SelectedItem = SeparatorBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _settings.CsvSeparator)
                                     ?? SeparatorBox.Items[0];
         BomBox.IsChecked = _settings.CsvByteOrderMark;
@@ -81,8 +77,6 @@ public partial class SettingsWindow : Window
     {
         _settings.ReopenLastProject = ReopenBox.IsChecked == true;
         _settings.RuntimeVisibility = RuntimeVisibilityBox.IsChecked == true;
-        RestartNeeded = _settings.SoftwareRendering != (SoftwareRenderBox.IsChecked == true);
-        _settings.SoftwareRendering = SoftwareRenderBox.IsChecked == true;
         _settings.CsvSeparator = (SeparatorBox.SelectedItem as ComboBoxItem)?.Tag as string ?? ";";
         _settings.CsvByteOrderMark = BomBox.IsChecked == true;
         if (int.TryParse(OnlineTimeoutBox.Text.Trim(), out var seconds) && seconds is >= 1 and <= 600) _settings.OnlineTimeoutSeconds = seconds;
