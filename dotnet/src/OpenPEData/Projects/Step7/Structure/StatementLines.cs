@@ -2,13 +2,17 @@ using OpenPEData.Blocks.Mc7;
 
 namespace OpenPEData.Projects.Step7.Structure;
 
-/// <summary>Turns the statements of a network into the lines the editor shows: the opening of a data block and the
-/// access that follows as one statement (L DB1.DBW 0), with the comments of the lines.</summary>
+/// <summary>Turns the statements of a network into the lines the editor shows: block calls with their parameters, the
+/// opening of a data block and the access that follows as one statement (L DB1.DBW 0), with the comments of the lines.</summary>
 internal static class StatementLines
 {
-    public static IReadOnlyList<Mc7Statement> Build(IReadOnlyList<Mc7Statement> statements, IReadOnlyList<LineComment> comments)
+    /// <param name="named">The statements of the network with the names of the variables.</param>
+    /// <param name="plain">The same statements with addresses only.</param>
+    public static IReadOnlyList<Mc7Statement> Build(IReadOnlyList<Mc7Statement> named, IReadOnlyList<Mc7Statement> plain,
+        IReadOnlyList<LineComment> comments, CallContext context)
     {
-        // the lines of a block call are not known from the statements alone
+        var statements = BlockCalls.Fold(named, plain, context);
+        // a block call that could not be read: its lines are not known
         if (statements.Any(s => s.Operation == "BLD"))
             comments = [];
         var lines = new List<Mc7Statement>(statements.Count);

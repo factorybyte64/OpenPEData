@@ -145,6 +145,10 @@ public static partial class Mc7DecoderTests
         return networks;
     }
 
+    /// <summary>The source closes a call with brackets and commas.</summary>
+    static string Call(string statement) =>
+        statement.Contains("CALL ") || statement.Contains(" := ") ? statement.TrimEnd('(', ',', ')', ' ').Replace(" , ", ", ") : statement;
+
     static string LineText(Step7Network n) =>
         string.Join(" ; ", n.Lines.Select(s => (s.Label.Length > 0 ? s.Label + ": " : "") + s));
 
@@ -162,18 +166,9 @@ public static partial class Mc7DecoderTests
             c.Eq(written.Count, block.Networks.Count, $"{name}: networks");
             for (var i = 0; i < written.Count && i < block.Networks.Count; i++)
             {
-                var decoded = LineText(block.Networks[i]);
-                if (written[i].Contains("CALL "))
-                {
-                    // a call is kept as the statements that pass the parameters; what follows it reads like the source
-                    var after = written[i][(written[i].LastIndexOf(") ; ", StringComparison.Ordinal) + 4)..];
-                    if (written[i].EndsWith(')'))
-                        c.True(decoded.StartsWith("BLD "), $"{name} network {i + 1}: call");
-                    else
-                        c.True(decoded.EndsWith(after), $"{name} network {i + 1}: '{decoded}' ends with '{after}'");
-                }
-                else
-                    c.Eq(written[i], decoded, $"{name} network {i + 1}");
+                // the source closes a call with brackets and commas
+                var expected = string.Join(" ; ", written[i].Split(" ; ").Select(Call));
+                c.Eq(expected, LineText(block.Networks[i]), $"{name} network {i + 1}");
             }
         }
         var fb1 = program.Blocks.Single(b => b.Name == "FB1");
@@ -188,6 +183,42 @@ public static partial class Mc7DecoderTests
         var udt = program.Blocks.Single(b => b.Type == "UDT");
         c.Eq("Label : STRING[8]", udt.Interface[0].Variables[^1].ToString(), "string");
         c.Eq("'M1'", udt.Interface[0].Variables[^1].InitialValue, "initial value of the string");
+        c.Done();
+    }
+
+    [Test]
+    public static void CallsOfTheSource()
+    {
+        var c = new Check("MC7 calls of the source");
+        using var p = Step7Project.Open(Sample());
+        var program = p.GetContent().Programs[0];
+        var source = program.Sources.Single(s => s.Name == "opcodes_en").Text;
+        var calls = 0;
+        foreach (var (name, line) in new[] { ("FC123", "FUNCTION FC 123 "), ("FB2", "FUNCTION_BLOCK FB 2") })
+        {
+            var block = program.Blocks.Single(b => b.Name == name);
+            // the source closes a call with brackets and commas; a bit as a pointer is written as a pointer
+            var written = SourceNetworks(source, line).Select(n => string.Join(" ; ", n.Split(" ; ")
+                .Select(s => Call(s).Replace("PAR2 := M 12.0", "PAR2 := P#M 12.0")))).ToList();
+            c.Eq(written.Count, block.Networks.Count, $"{name}: networks");
+            for (var i = 0; i < written.Count && i < block.Networks.Count; i++)
+            {
+                c.Eq(written[i], LineText(block.Networks[i]), $"{name} network {i + 1}: {block.Networks[i].Title}");
+                calls += block.Networks[i].Lines.Count(s => s.Operation == "CALL");
+            }
+        }
+        c.Eq(19, calls, "calls");
+
+        var fc = program.Blocks.Single(b => b.Name == "FC122").Networks[3];
+        c.Eq("CALL FC 1 // Scale | Raw := MW 10 // The raw value | Factor := 2 | RET_VAL := MW 12 // The result | Overflow := M 1.0 | A M 1.0 // After the call | CALL FC 2 // Plain call | NOP 0 // Last",
+            string.Join(" | ", fc.Lines.Select(s => s + (s.Comment.Length > 0 ? " //" + s.Comment : ""))), "comments of a call and its parameters");
+        var call = fc.Lines[0];
+        c.Eq((fc.CodeOffset, "CALL", "FC 1"), (call.Offset, call.Operation, call.Operand), "the call");
+        c.Eq(fc.Statements.TakeWhile(s => s.ToString() != "BLD 2").Sum(s => s.Length) + 2, call.Length, "the call covers its statements");
+        c.Eq(("", "Raw := MW 10"), (fc.Lines[1].Operation, fc.Lines[1].Operand), "a parameter");
+        var german = program.Blocks.Single(b => b.Name == "FC123").Networks[2].Lines;
+        c.Eq("CALL FC 1 | Raw := DB1.DBW 0 | Factor := EW 4 | RET_VAL := AW 4 | Overflow := A 1.0", string.Join(" | ", german.Select(s => s.ToString(Mc7Mnemonics.German))), "German mnemonics");
+        c.True(p.ToText().Contains("              CALL FC 1\n                  Raw := MW 10\n"), "text");
         c.Done();
     }
 

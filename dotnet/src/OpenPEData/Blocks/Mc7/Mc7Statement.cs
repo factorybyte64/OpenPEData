@@ -19,12 +19,15 @@ public sealed class Mc7Statement
     /// <summary>The jump label in front of the statement when a jump of the block leads here, e.g. M001. The compiled code
     /// holds no label names; without given names they are numbered in the order of the code.</summary>
     public string Label { get; internal set; } = "";
-    /// <summary>The operation with international mnemonics, e.g. A, L, JC, CALL.</summary>
+    /// <summary>The operation with international mnemonics, e.g. A, L, JC, CALL. Empty for a line that is only a comment
+    /// and for the parameter of a block call, whose operand reads Name := actual parameter.</summary>
     public string Operation { get; internal init; } = "";
     /// <summary>The address or constant with international mnemonics, e.g. I 0.0, MW 10, W#16#FF, M001; may be empty.</summary>
     public string Operand { get; internal set; } = "";
     /// <summary>The actual parameters that follow a block call in the code, as pointers; mostly empty.</summary>
     public IReadOnlyList<string> Parameters { get; internal init; } = [];
+    /// <summary>The actual parameters that follow a block call in the code, as they are: four bytes each.</summary>
+    internal IReadOnlyList<uint> Pointers { get; init; } = [];
     /// <summary>False when the bytes are no known statement; Operand then holds the bytes.</summary>
     public bool IsKnown { get; internal init; } = true;
     /// <summary>Offset of the statement a jump leads to; -1 for other statements.</summary>
@@ -43,7 +46,11 @@ public sealed class Mc7Statement
         var operation = mnemonics == Mc7Mnemonics.German ? GermanOperation(Operation) : Operation;
         var operand = mnemonics == Mc7Mnemonics.German && JumpTarget < 0 ? GermanOperand(Operand) : Operand;
         if (operation.Length == 0)
-            return operand;
+        {
+            // the parameter of a block call: name := actual parameter
+            var assign = Operand.IndexOf(" := ", StringComparison.Ordinal);
+            return assign > 0 && mnemonics == Mc7Mnemonics.German ? Operand[..(assign + 4)] + GermanOperand(Operand[(assign + 4)..]) : Operand;
+        }
         return operand.Length == 0 ? operation : operation + " " + operand;
     }
 

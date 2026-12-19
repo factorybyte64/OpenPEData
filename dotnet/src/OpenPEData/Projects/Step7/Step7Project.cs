@@ -131,7 +131,8 @@ public sealed class Step7Project : IDisposable
                     text.Append('\n');
                     foreach (var s in network.Lines)
                     {
-                        text.Append("        ").Append(s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ").Append(Line(s, mnemonics, false)).Append('\n');
+                        text.Append("        ").Append(s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ");
+                        text.Append(s.Operation.Length == 0 && s.Operand.Length > 0 ? "    " : "").Append(Line(s, mnemonics, false)).Append('\n');
                         foreach (var parameter in s.Parameters)
                             text.Append("                ").Append(parameter).Append('\n');
                     }
@@ -147,7 +148,7 @@ public sealed class Step7Project : IDisposable
     internal static string Line(Mc7Statement s, Mc7Mnemonics mnemonics, bool label = true)
     {
         var text = (label && s.Label.Length > 0 ? s.Label + ": " : "") + s.ToString(mnemonics);
-        if (s.Comment.Length > 0 || s.Operation.Length == 0)
+        if (s.Comment.Length > 0 || text.Length == 0)
             text += (text.Length > 0 ? " " : "") + "//" + s.Comment;
         return text;
     }
@@ -290,7 +291,7 @@ public sealed class Step7Project : IDisposable
             var space = type.IndexOf(' ');
             if (space > 0 && int.TryParse(type.AsSpan(space + 1), out var number))
             {
-                var code = type[..space] switch { "UDT" => 0, "FB" => 14, "SFB" => 15, _ => -1 };
+                var code = type[..space] switch { "UDT" => 0, "FB" => 14, "SFB" => 15, "FC" => 12, "SFC" => 13, _ => -1 };
                 var block = raw.FirstOrDefault(b => b.TypeCode == code && b.Number == number && b.Declaration is not null);
                 if (block is not null)
                     declarations[type] = DeclarationText.Parse(Ansi.Default.GetString(block.Declaration!.Code));
@@ -348,7 +349,8 @@ public sealed class Step7Project : IDisposable
         var declarationText = raw.Declaration is null ? "" : Ansi.Default.GetString(raw.Declaration.Code);
         var declaration = DeclarationText.Parse(declarationText);
         var code = raw.Compiled?.Code ?? [];
-        var names = Names(type, declaration, typeOf);
+        var (names, locals, instance) = Names(type, declaration, typeOf);
+        var calls = new CallContext { DeclarationOf = typeOf, Locals = locals, Instance = instance };
         var labelNames = raw.Comments is null || raw.Compiled is null ? [] : BlockFolder.LabelNames(raw.Comments.Additional);
         if (codeLengths.Count > 0 && labelNames.Count > 0)
         {
@@ -362,6 +364,7 @@ public sealed class Step7Project : IDisposable
             names = new Mc7Names { Parameters = names.Parameters, Local = names.Local, Instance = names.Instance, Labels = labels };
         }
         var statements = codeLengths.Count > 0 ? Mc7Decoder.Decode(code, names) : [];
+        var plain = codeLengths.Count > 0 ? Mc7Decoder.Decode(code) : [];
         var lineComments = raw.Comments is null ? [] : BlockFolder.LineComments(raw.Comments.Code, BlockFolder.NetworkLengths(raw.Comments.Additional));
         var networks = new List<Step7Network>();
         var start = 0;
@@ -378,7 +381,7 @@ public sealed class Step7Project : IDisposable
                 CodeLength = length,
                 Statements = [.. statements.Where(s => s.Offset >= from && s.Offset < to)],
             });
-            networks[^1] = Lined(networks[^1], i < lineComments.Count ? lineComments[i] : []);
+            networks[^1] = Lined(networks[^1], [.. plain.Where(s => s.Offset >= from && s.Offset < to)], i < lineComments.Count ? lineComments[i] : [], calls);
             start = to;
         }
 
@@ -404,7 +407,7 @@ public sealed class Step7Project : IDisposable
         };
     }
 
-    private static Step7Network Lined(Step7Network n, IReadOnlyList<LineComment> comments) => new()
+    private static Step7Network Lined(Step7Network n, IReadOnlyList<Mc7Statement> plain, IReadOnlyList<LineComment> comments, CallContext calls) => new()
     {
         Number = n.Number,
         Title = n.Title,
@@ -412,7 +415,7 @@ public sealed class Step7Project : IDisposable
         CodeOffset = n.CodeOffset,
         CodeLength = n.CodeLength,
         Statements = n.Statements,
-        Lines = StatementLines.Build(n.Statements, comments),
+        Lines = StatementLines.Build(n.Statements, plain, comments, calls),
     };
 
     private static Step7Variable Variable(DeclaredVariable v) => new()
@@ -426,14 +429,15 @@ public sealed class Step7Project : IDisposable
 
     /// <summary>The names the statements of a block use: the parameters of a function by their number, the variables
     /// of a function block by their address in the instance, temporary variables by their address in the local data.</summary>
-    private static Mc7Names Names(string type, List<DeclaredSection> declaration, Func<string, List<DeclaredSection>?> typeOf)
+    private static (Mc7Names Names, IReadOnlyList<PlacedVariable> Locals, IReadOnlyList<PlacedVariable> Instance) Names(
+        string type, List<DeclaredSection> declaration, Func<string, List<DeclaredSection>?> typeOf)
     {
         static Func<int, int, string?>? Lookup(DeclarationLayout layout)
         {
             if (layout.Placed.Count == 0)
                 return null;
             var byAddress = new Dictionary<(int, int), string>();
-            foreach (var p in layout.Placed)
+            foreach (var p in layout.Placed.Where(p => p.Bits > 0))
                 byAddress.TryAdd((p.BitAddress, p.Bits), p.Path);
             return (address, bits) => byAddress.GetValueOrDefault((address, bits));
         }
@@ -441,19 +445,15 @@ public sealed class Step7Project : IDisposable
         var temporary = new DeclarationLayout(typeOf);
         temporary.Place(declaration.Where(s => s.Name == "TEMP"));
         var parameters = declaration.Where(s => s.Name is "IN" or "OUT" or "IN_OUT");
-        Func<int, int, string?>? instance = null;
+        var instance = new DeclarationLayout(typeOf);
         if (type is "FB" or "SFB")
-        {
-            var layout = new DeclarationLayout(typeOf);
-            layout.Place(declaration.Where(s => s.Name != "TEMP"));
-            instance = Lookup(layout);
-        }
-        return new Mc7Names
+            instance.Place(declaration.Where(s => s.Name != "TEMP"));
+        return (new Mc7Names
         {
             Parameters = type is "FC" or "SFC" ? [.. parameters.SelectMany(s => s.Variables).Select(v => v.Name)] : [],
             Local = Lookup(temporary),
-            Instance = instance,
-        };
+            Instance = Lookup(instance),
+        }, temporary.Placed, instance.Placed);
     }
 
     private IReadOnlyList<Step7Source> ReadSources(int folderId)

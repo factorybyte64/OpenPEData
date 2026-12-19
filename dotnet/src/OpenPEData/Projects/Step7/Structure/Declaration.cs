@@ -159,8 +159,9 @@ internal static class DeclarationText
     }
 }
 
-/// <summary>Where a variable lies: its path (Motor.Speed, Values[2]), its bit address and its size in bits.</summary>
-internal readonly record struct PlacedVariable(string Path, int BitAddress, int Bits);
+/// <summary>Where a variable lies: its path (Motor.Speed, Values[2]), its bit address, its size in bits (0 when it is
+/// more than one value: a structure, an array, a pointer) and its type.</summary>
+internal readonly record struct PlacedVariable(string Path, int BitAddress, int Bits, string Type);
 
 /// <summary>The addresses of the variables of a declaration by the rules of S7-300/400: bits are packed, bytes follow
 /// each other, everything larger starts at an even byte, and structures, arrays and strings also end at one.</summary>
@@ -210,10 +211,10 @@ internal sealed class DeclarationLayout
         _ => 0,
     };
 
-    private void Add(string path, int address, int bits)
+    private void Add(string path, int address, int bits, string type)
     {
         if (_placed.Count < MaxPlaced)
-            _placed.Add(new PlacedVariable(path, address, bits));
+            _placed.Add(new PlacedVariable(path, address, bits, type));
     }
 
     private int Place(DeclaredVariable v, int cursor, string path, bool inOut) => Place(v.Type, v.Members, cursor, path, inOut);
@@ -223,21 +224,22 @@ internal sealed class DeclarationLayout
         var bits = SimpleBits(type);
         if (bits == 1)
         {
-            Add(path, cursor, 1);
+            Add(path, cursor, 1, type);
             return cursor + 1;
         }
         if (bits == 8)
         {
             cursor = Byte(cursor);
-            Add(path, cursor, 8);
+            Add(path, cursor, 8, type);
             return cursor + 8;
         }
         cursor = Even(cursor);
         if (bits > 0)
         {
-            Add(path, cursor, bits);
+            Add(path, cursor, bits, type);
             return cursor + bits;
         }
+        Add(path, cursor, 0, type);
         switch (type)
         {
             case "POINTER": return cursor + 48;

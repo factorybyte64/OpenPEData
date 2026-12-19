@@ -5325,3 +5325,211 @@ TITLE =Calls
       NOP   0; // Last
 END_FUNCTION
 
+FUNCTION_BLOCK FB 2
+TITLE =Calls in a function block
+VERSION : 0.1
+
+VAR_INPUT
+  In1 : INT ;
+END_VAR
+VAR
+  Motor : FB 1;
+  Stat1 : INT ;
+  StatBit : BOOL ;
+END_VAR
+VAR_TEMP
+  T1 : INT ;
+END_VAR
+BEGIN
+NETWORK
+TITLE =Instance of its own
+
+      CALL #Motor (
+           Start                    := #StatBit,
+           Stop                     := I 0.1,
+           Setpoint                 := #In1,
+           Running                  := Q 0.0,
+           Speed                    := #Stat1,
+           Starts                   := #Stat1);
+NETWORK
+TITLE =Function with variables of the instance
+
+      CALL FC 1 (
+           Raw                      := #In1,
+           Factor                   := #Stat1,
+           RET_VAL                  := #T1,
+           Overflow                 := #StatBit);
+NETWORK
+TITLE =Function block with instance data block
+
+      CALL FB 1 , DB 2 (
+           Setpoint                 := #Stat1);
+NETWORK
+TITLE =Instance without parameters
+
+      CALL #Motor ;
+END_FUNCTION_BLOCK
+
+DATA_BLOCK DB 3
+TITLE =Instance of the calls
+VERSION : 0.1
+
+ FB 2
+BEGIN
+END_DATA_BLOCK
+
+FUNCTION FC 123 : VOID
+TITLE =Calls
+VERSION : 0.1
+
+VAR_INPUT
+  In1 : INT ;
+  InBit : BOOL ;
+END_VAR
+VAR_IN_OUT
+  Io : INT ;
+END_VAR
+VAR_TEMP
+  T1 : INT ;
+  TB : BOOL ;
+  TDt : DATE_AND_TIME ;
+END_VAR
+BEGIN
+NETWORK
+TITLE =Addresses and a constant
+
+      CALL FC 1 (
+           Raw                      := MW 10,
+           Factor                   := 2,
+           RET_VAL                  := MW 12,
+           Overflow                 := M 1.0);
+NETWORK
+TITLE =Parameters and temporary variables
+
+      CALL FC 1 (
+           Raw                      := #In1,
+           Factor                   := #T1,
+           RET_VAL                  := #Io,
+           Overflow                 := #TB);
+NETWORK
+TITLE =Data block and peripherals
+
+      CALL FC 1 (
+           Raw                      := DB1.DBW 0,
+           Factor                   := IW 4,
+           RET_VAL                  := QW 4,
+           Overflow                 := Q 1.0);
+NETWORK
+TITLE =All types
+
+      CALL FC 120 (
+           PAR1                     := I 0.0,
+           PAR2                     := B#16#12,
+           PAR3                     := W#16#1234,
+           PAR4                     := DW#16#12345678,
+           PAR5                     := -5,
+           PAR6                     := L#100000,
+           PAR7                     := 1.500000e+000,
+           PAR8                     := T 1,
+           PAR9                     := C 2,
+           PAR10                    := FC 1,
+           PAR11                    := FB 1,
+           PAR12                    := DB 1,
+           PAR13                    := Q 0.0,
+           PAR14                    := MB 20,
+           PAR15                    := MW 22,
+           PAR16                    := MD 24,
+           PAR17                    := M 30.0,
+           PAR18                    := MW 32,
+           PAR19                    := MD 34);
+NETWORK
+TITLE =Constant bit and addresses
+
+      CALL FC 120 (
+           PAR1                     := TRUE,
+           PAR2                     := IB 2,
+           PAR3                     := IW 4,
+           PAR4                     := ID 8,
+           PAR5                     := MW 40,
+           PAR6                     := MD 42,
+           PAR7                     := MD 46,
+           PAR8                     := T 3,
+           PAR9                     := C 4,
+           PAR10                    := FC 2,
+           PAR11                    := FB 1,
+           PAR12                    := DB 2,
+           PAR13                    := #TB,
+           PAR14                    := QB 2,
+           PAR15                    := QW 4,
+           PAR16                    := QD 8,
+           PAR17                    := #TB,
+           PAR18                    := #Io,
+           PAR19                    := DB1.DBD 6);
+NETWORK
+TITLE =Pointers
+
+      CALL FC 121 (
+           PAR1                     := P#M 10.0 BYTE 8,
+           PAR2                     := P#DB1.DBX 0.0,
+           PAR3                     := DB 1,
+           PAR4                     := 7);
+NETWORK
+TITLE =Pointers to variables
+
+      CALL FC 121 (
+           PAR1                     := MW 10,
+           PAR2                     := M 12.0,
+           PAR3                     := DB 2,
+           PAR4                     := #T1);
+NETWORK
+TITLE =Pointers to data
+
+      CALL FC 121 (
+           PAR1                     := DB1.DBW 0,
+           PAR2                     := P#Q 4.0,
+           PAR3                     := DB 2,
+           PAR4                     := #In1);
+NETWORK
+TITLE =Function block
+
+      CALL FB 1 , DB 2 (
+           Start                    := I 0.0,
+           Stop                     := I 0.1,
+           Setpoint                 := MW 10,
+           Running                  := Q 0.0,
+           Speed                    := MW 12,
+           Starts                   := MW 14);
+NETWORK
+TITLE =Function block without parameters
+
+      CALL FB 1 , DB 2 ;
+NETWORK
+TITLE =Function block with some parameters
+
+      CALL FB 1 , DB 2 (
+           Start                    := #InBit,
+           Setpoint                 := #In1,
+           Starts                   := #Io);
+NETWORK
+TITLE =System functions
+
+      CALL SFC 64 (
+           RET_VAL                  := MD 40);
+      CALL SFC 0 (
+           PDT                      := #TDt,
+           RET_VAL                  := MW 44);
+NETWORK
+TITLE =Calls between statements
+
+      A     I 0.0;
+      JCN   skip;
+      CALL FC 2 ;
+skip: CALL FC 1 (
+           Raw                      := MW 10,
+           Factor                   := 2,
+           RET_VAL                  := MW 12,
+           Overflow                 := M 1.0);
+      A     M 1.0;
+      =     Q 1.1;
+END_FUNCTION
+

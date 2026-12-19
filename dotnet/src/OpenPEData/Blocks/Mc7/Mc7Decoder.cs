@@ -131,9 +131,13 @@ public static class Mc7Decoder
                 if (words >= 2 && words % 2 == 0 && end <= c.Length)
                 {
                     var parameters = new List<string>();
+                    var pointers = new List<uint>();
                     for (var p = next + 4; p < end; p += 4)
+                    {
                         parameters.Add(Pointer(c, p));
-                    return new Mc7Statement { Offset = o, Length = end - o, Operation = operation, Operand = operand, Parameters = parameters };
+                        pointers.Add(U32(c, p));
+                    }
+                    return new Mc7Statement { Offset = o, Length = end - o, Operation = operation, Operand = operand, Parameters = parameters, Pointers = pointers };
                 }
             }
             return S(length, operation, operand);
@@ -594,6 +598,52 @@ public static class Mc7Decoder
                 var t = TimeSpan.FromMilliseconds(v);
                 return $"TOD#{(int)t.TotalHours}:{t.Minutes}:{t.Seconds}.{t.Milliseconds:000}";
             default: return null;
+        }
+    }
+
+    /// <summary>A value as the constant of an elementary data type, e.g. W#16#1234 for a WORD; null for other types.</summary>
+    internal static string? Constant(string type, uint value)
+    {
+        byte[] b = [(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];
+        return type switch
+        {
+            "BYTE" => "B#16#" + (value & 0xFF).ToString("X"),
+            "CHAR" => $"'{Char(b[3])}'",
+            "WORD" => Constant16(0x07, b, 2),
+            "INT" => Constant16(0x03, b, 2),
+            "DATE" => Constant16(0x0A, b, 2),
+            "S5TIME" => Constant16(0x0C, b, 2),
+            "DWORD" => Constant32(0x07, b, 0),
+            "DINT" => Constant32(0x03, b, 0),
+            "REAL" => Constant32(0x01, b, 0),
+            "TIME" => Constant32(0x09, b, 0),
+            "TIME_OF_DAY" or "TOD" => Constant32(0x0B, b, 0),
+            _ => null,
+        };
+    }
+
+    /// <summary>The value of a constant that is written as a number: 5, -5, L#5, B#16#5, W#16#5, DW#16#5, 2#101.</summary>
+    internal static bool TryNumber(string constant, out uint value)
+    {
+        value = 0;
+        var hash = constant.LastIndexOf('#');
+        var digits = constant[(hash + 1)..];
+        switch (hash < 0 ? "" : constant[..hash])
+        {
+            case "" or "L":
+                if (!long.TryParse(digits, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number) || number < int.MinValue || number > uint.MaxValue)
+                    return false;
+                value = (uint)number;
+                return true;
+            case "B#16" or "W#16" or "DW#16":
+                return uint.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
+            case "2":
+                if (digits.Length is 0 or > 32 || digits.Any(d => d is not ('0' or '1')))
+                    return false;
+                value = Convert.ToUInt32(digits, 2);
+                return true;
+            default:
+                return false;
         }
     }
 
