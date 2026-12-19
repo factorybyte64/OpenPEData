@@ -115,6 +115,16 @@ internal static class BlockCalls
     private sealed class Frame(IReadOnlyList<Mc7Statement> named, IReadOnlyList<Mc7Statement> plain, int begin, int end, CallContext context)
     {
         private readonly bool[] _used = new bool[plain.Count];
+        /// <summary>The statement that opens the instance data block; in front of an access to another data block the
+        /// compiler opens that block with the same register and the instance again behind it.</summary>
+        private string _instance = "";
+
+        /// <summary>DB5.DBW 2 for an access the compiler wrote as DIW 2 with data block 5 opened as instance.</summary>
+        private string? Other(int open, int access) =>
+            _instance.Length > 0 && Is(open, "OPN") && plain[open].Operand.StartsWith("DI ", StringComparison.Ordinal) && plain[open].Operand != _instance
+            && Parse(plain[access].Operand) is { Area: "DI", Relative: false }
+                ? "DB" + plain[open].Operand[3..] + ".DB" + plain[access].Operand[2..]
+                : null;
 
         private bool Is(int i, string operation, string? operand = null) =>
             i > begin && i < end && !_used[i] && plain[i].Operation == operation && (operand is null || plain[i].Operand == operand);
@@ -218,6 +228,12 @@ internal static class BlockCalls
         /// <summary>Marks the statements that load a value and store it at an address; returns what is loaded.</summary>
         private string? Stored(int store, string type)
         {
+            if (Is(store - 1, "OPN", _instance) && _instance.Length > 0 && Is(store - 2, type == "BOOL" ? "A" : "L") && Other(store - 3, store - 2) is { } other)
+            {
+                for (var i = store - 3; i <= store; i++)
+                    _used[i] = true;
+                return other;
+            }
             if (Source(store - 1, type, out var first) is not { } source)
                 return null;
             for (var i = first; i <= store; i++)
@@ -228,6 +244,12 @@ internal static class BlockCalls
         /// <summary>Marks the statements that load from an address and store the value; returns where it is stored.</summary>
         private string? Fetched(int load, string type)
         {
+            if (_instance.Length > 0 && Is(load + 2, type == "BOOL" ? "=" : "T") && Is(load + 3, "OPN", _instance) && Other(load + 1, load + 2) is { } other)
+            {
+                for (var i = load; i <= load + 3; i++)
+                    _used[i] = true;
+                return other;
+            }
             var store = load + 1;
             var opened = Is(store, "OPN") && plain[store].Operand.StartsWith("DB ", StringComparison.Ordinal);
             if (opened)
@@ -269,6 +291,8 @@ internal static class BlockCalls
         {
             pointer = "";
             block = 0;
+            if (OwnInstanceAt(from, to, area, bit, relative) is { } own)
+                return own;
             if (ConstantAt(from, to, area, bit, 16, relative) is not { } number || !Mc7Decoder.TryNumber(number, out var db)
                 || ConstantAt(from, to, area, bit + 16, 32, relative) is not { } address || !address.StartsWith("P#", StringComparison.Ordinal))
                 return null;
@@ -277,6 +301,50 @@ internal static class BlockCalls
             if (address.StartsWith("P#V ", StringComparison.Ordinal) || address.StartsWith("P#L ", StringComparison.Ordinal))
                 return PointerBit(address[4..]) is { } local && NameAt(context.Locals, local, -1) is { } name ? "#" + name : null;
             return block > 0 && address.StartsWith("P#DBX ", StringComparison.Ordinal) ? $"P#DB{N(block)}.{address[2..]}" : address;
+        }
+
+        private int StoreAt(int from, int to, string area, int bit, int bits, bool relative) =>
+            Find(from, to, s => s.Operation == "T" && Parse(s.Operand) is { } a && a.Area == area && a.Bit == bit && a.Bits == bits && a.Relative == relative);
+
+        /// <summary>A pointer to a variable of the instance of the calling function block: the number of the instance
+        /// data block and the address register, moved to the variable.</summary>
+        private string? OwnInstanceAt(int from, int to, string area, int bit, bool relative)
+        {
+            var number = StoreAt(from, to, area, bit, 16, relative);
+            var pointer = StoreAt(from, to, area, bit + 16, 32, relative);
+            if (number < 0 || pointer < 0 || !Is(number - 1, "L", "DINO"))
+                return null;
+            int first, offset = 0;
+            if (Is(pointer - 1, "LAR2") && Is(pointer - 2, "TAR2", "") && Is(pointer - 3, "+AR2") && plain[pointer - 3].Operand.StartsWith("P#", StringComparison.Ordinal)
+                && PointerBit(plain[pointer - 3].Operand[2..]) is { } moved)
+            {
+                first = pointer - 3;
+                offset = moved;
+            }
+            else if (Is(pointer - 1, "TAR2", ""))
+                first = pointer - 1;
+            else
+                return null;
+            if (NameAt(context.Instance, offset, -1) is not { } name)
+                return null;
+            for (var i = first; i <= pointer; i++)
+                _used[i] = true;
+            _used[number] = _used[number - 1] = true;
+            return "#" + name;
+        }
+
+        /// <summary>An ANY pointer copied from a temporary variable of the calling block: two double words and a word.</summary>
+        private string? CopiedAt(int from, int to, int bit, bool relative)
+        {
+            int[] stores = [StoreAt(from, to, "DI", bit, 32, relative), StoreAt(from, to, "DI", bit + 32, 32, relative), StoreAt(from, to, "DI", bit + 64, 16, relative)];
+            if (stores.Any(s => s < 0 || !Is(s - 1, "L")) || Parse(plain[stores[0] - 1].Operand) is not { Area: "L", Bits: 32, Relative: false } source
+                || Parse(plain[stores[1] - 1].Operand) != source with { Bit = source.Bit + 32 }
+                || Parse(plain[stores[2] - 1].Operand) != source with { Bit = source.Bit + 64, Bits = 16 }
+                || NameAt(context.Locals, source.Bit, 0) is not { } name)
+                return null;
+            foreach (var s in stores)
+                _used[s] = _used[s - 1] = true;
+            return "#" + name;
         }
 
         private static int? PointerBit(string text)
@@ -361,10 +429,14 @@ internal static class BlockCalls
 
         private string? Local(int call, string type, int bits, int bit)
         {
-            if (type == "ANY")
-                return AnyAt(begin + 1, call, "L", bit, false);
             if (bits == 0)
-                return PointerAt(begin + 1, call, "L", bit, false, out _, out _);
+            {
+                // without a pointer the compiler built: a temporary variable of the calling block, passed as it is
+                var built = Find(begin + 1, call, s => s.Operation == "T" && Parse(s.Operand) is { Area: "L", Relative: false, Bits: 16 } a && a.Bit == bit) >= 0;
+                if (!built)
+                    return NameAt(context.Locals, bit, 0) is { } variable ? "#" + variable : null;
+                return type == "ANY" ? AnyAt(begin + 1, call, "L", bit, false) : PointerAt(begin + 1, call, "L", bit, false, out _, out _);
+            }
             bool At(Mc7Statement s, string operation) => s.Operation == operation && Parse(s.Operand) is { Area: "L", Relative: false } a && a.Bit == bit && a.Bits == bits;
             var store = Find(begin + 1, call, s => At(s, bits == 1 ? "=" : "T"));
             var load = Find(call + 1, end, s => At(s, bits == 1 ? "A" : "L"));
@@ -398,6 +470,7 @@ internal static class BlockCalls
                 // an instance in the instance of the calling block: the address register is moved to it
                 for (var k = i; k <= i + 4; k++)
                     _used[k] = true;
+                _instance = plain[i + 3].Operand;
                 offset = 0;
                 if (Is(call - 1, "+AR2") && plain[call - 1].Operand.StartsWith("P#", StringComparison.Ordinal))
                 {
@@ -419,6 +492,7 @@ internal static class BlockCalls
                 offset = 0;
                 relative = false;
                 head = $"{callee}, DB {N(db)}";
+                _instance = plain[i + 1].Operand;
             }
             else
                 return null;
@@ -440,7 +514,9 @@ internal static class BlockCalls
                 if (formal.Bits == 0)
                 {
                     // a pointer in the instance: written piece by piece
-                    var pointer = formal.Type == "ANY" ? AnyAt(begin + 1, call, "DI", bit, relative) : PointerAt(begin + 1, call, "DI", bit, relative, out _, out _);
+                    var pointer = formal.Type == "ANY"
+                        ? CopiedAt(begin + 1, call, bit, relative) ?? AnyAt(begin + 1, call, "DI", bit, relative)
+                        : PointerAt(begin + 1, call, "DI", bit, relative, out _, out _);
                     if (pointer is not null)
                         actual[formal.Path] = pointer;
                     continue;

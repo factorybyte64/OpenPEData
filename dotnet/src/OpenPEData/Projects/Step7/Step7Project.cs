@@ -16,6 +16,7 @@ public sealed class Step7Project : IDisposable
 {
     private readonly List<Step7Issue> _issues = [];
     private readonly Lazy<Step7ProjectContent> _content;
+    private readonly Lazy<Dictionary<string, List<DeclaredSection>>> _systemBlocks;
 
     /// <summary>The path that was opened.</summary>
     public string Path { get; }
@@ -26,6 +27,7 @@ public sealed class Step7Project : IDisposable
         Path = path;
         Info = info;
         _content = new Lazy<Step7ProjectContent>(Build);
+        _systemBlocks = new Lazy<Dictionary<string, List<DeclaredSection>>>(SystemBlocks);
     }
 
     /// <summary>Opens a project folder or the project file (.s7p, .s7l) in it.</summary>
@@ -267,6 +269,35 @@ public sealed class Step7Project : IDisposable
         return ProjectFiles.Find(dir, id.ToString("x8")) ?? ProjectFiles.Find(dir, id.ToString("d8"));
     }
 
+    /// <summary>The declarations of the system functions and system function blocks of all block folders: a library
+    /// keeps them in a folder of their own, and they are the same for every program.</summary>
+    private Dictionary<string, List<DeclaredSection>> SystemBlocks()
+    {
+        var result = new Dictionary<string, List<DeclaredSection>>(StringComparer.Ordinal);
+        try
+        {
+            if (ProjectFiles.Find(Info.Folder, "ombstx", "offline") is not { } offline)
+                return result;
+            foreach (var folder in Directory.EnumerateDirectories(offline).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    foreach (var b in BlockFolder.Read(folder).Where(b => b.TypeCode is 13 or 15 && b.Declaration is not null))
+                        result.TryAdd((b.TypeCode == 13 ? "SFC " : "SFB ") + b.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            DeclarationText.Parse(Ansi.Default.GetString(b.Declaration!.Code)));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or IndexOutOfRangeException)
+                {
+                    // what is wrong with a folder is reported where the folder is read
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+        return result;
+    }
+
     private static readonly string[] TypeOrder = ["SDB", "OB", "FB", "FC", "DB", "UDT", "VAT", "SFB", "SFC"];
 
     private IReadOnlyList<Step7Block> ReadBlocks(int folderId)
@@ -295,6 +326,8 @@ public sealed class Step7Project : IDisposable
                 var block = raw.FirstOrDefault(b => b.TypeCode == code && b.Number == number && b.Declaration is not null);
                 if (block is not null)
                     declarations[type] = DeclarationText.Parse(Ansi.Default.GetString(block.Declaration!.Code));
+                else if (code is 13 or 15)
+                    declarations[type] = _systemBlocks.Value.GetValueOrDefault(type);
             }
             return declarations[type];
         }
