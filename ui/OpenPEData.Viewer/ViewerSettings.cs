@@ -19,9 +19,6 @@ public sealed class ViewerSettings
     /// <summary>Draw a screen that is loaded into a screen window inside that window (preview and screen export).</summary>
     public bool ScreensInWindows { get; set; } = true;
 
-    /// <summary>Software rendering instead of the GPU (Remote Desktop, virtual machines); applies after a restart.</summary>
-    public bool SoftwareRendering { get; set; }
-
     /// <summary>Field separator of CSV exports: ";" (Excel with a German or other comma-decimal locale), "," or "\t".</summary>
     public string CsvSeparator { get; set; } = ";";
 
