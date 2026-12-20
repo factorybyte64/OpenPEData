@@ -1,0 +1,21 @@
+<Network Lang="LAD_CLASSIC" ProgrammingContext="Interlock" Mnemonic="International" RefID="9" NetPos="9"><FlgNet xmlns="http://www.siemens.com/automation/2015/FunctionLadderDiagram" Version="14.0.0.2" Lang="LAD_CLASSIC" RefId="3" UId="2">
+  <Parts>
+    <Part UId="21" Gate="Contact" />
+    <Part UId="22" Gate="IlCoil" />
+    <ORef UId="23" RefId="5" />
+  </Parts>
+  <Wires>
+    <Wire UId="24">
+      <Powerrail />
+      <PCon UId="21" PinName="in" />
+    </Wire>
+    <Wire UId="25">
+      <OCon UId="23" />
+      <PCon UId="21" PinName="operand" />
+    </Wire>
+    <Wire UId="26">
+      <PCon UId="21" PinName="out" />
+      <PCon UId="22" PinName="in" />
+    </Wire>
+  </Wires>
+</FlgNet></Network>

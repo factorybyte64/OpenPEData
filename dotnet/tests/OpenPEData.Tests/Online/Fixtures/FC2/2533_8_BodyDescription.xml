@@ -1,0 +1,43 @@
+<Network Lang="LAD_CLASSIC" ProgrammingContext="Plain" Mnemonic="International" RefID="7" NetPos="6"><FlgNet xmlns="http://www.siemens.com/automation/2015/FunctionLadderDiagram" Version="14.0.0.2" Lang="LAD_CLASSIC" Routed="true">
+  <Parts>
+    <CRef UId="21" RefId="14">
+      <CodeBlock UId="29" RefId="13" />
+    </CRef>
+    <ORef UId="22" RefId="10" />
+    <ORef UId="23" RefId="12" />
+    <ORef UId="24" RefId="15" />
+    <ORef UId="25" RefId="16" />
+    <ORef UId="26" RefId="17" />
+    <ORef UId="27" RefId="18" />
+  </Parts>
+  <Wires>
+    <Wire UId="30">
+      <Powerrail />
+      <PCon UId="21" PinName="en" />
+    </Wire>
+    <Wire UId="31">
+      <OCon UId="22" />
+      <PCon UId="21" PinName="a" />
+    </Wire>
+    <Wire UId="32">
+      <OCon UId="23" />
+      <PCon UId="21" PinName="b" />
+    </Wire>
+    <Wire UId="33">
+      <OCon UId="24" />
+      <PCon UId="21" PinName="mode" />
+    </Wire>
+    <Wire UId="34">
+      <OCon UId="25" />
+      <PCon UId="21" PinName="values" />
+    </Wire>
+    <Wire UId="35">
+      <PCon UId="21" PinName="Ret_Val" />
+      <OCon UId="26" />
+    </Wire>
+    <Wire UId="36">
+      <PCon UId="21" PinName="sum" />
+      <OCon UId="27" />
+    </Wire>
+  </Wires>
+</FlgNet></Network>

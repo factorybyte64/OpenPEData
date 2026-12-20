@@ -1,0 +1,31 @@
+<Network Lang="LAD_CLASSIC" ProgrammingContext="Plain" Mnemonic="International" RefID="4" NetPos="3"><FlgNet xmlns="http://www.siemens.com/automation/2015/FunctionLadderDiagram" Version="14.0.0.2" Lang="LAD_CLASSIC" Routed="true">
+  <Parts>
+    <Part UId="21" Gate="PContact" />
+    <Part UId="24" Gate="SCoil" />
+    <ORef UId="22" RefId="3" />
+    <ORef UId="23" RefId="8" />
+    <ORef UId="25" RefId="9" />
+  </Parts>
+  <Wires>
+    <Wire UId="26">
+      <Powerrail />
+      <PCon UId="21" PinName="pre" />
+    </Wire>
+    <Wire UId="27">
+      <OCon UId="22" />
+      <PCon UId="21" PinName="operand" />
+    </Wire>
+    <Wire UId="28">
+      <OCon UId="23" />
+      <PCon UId="21" PinName="bit" />
+    </Wire>
+    <Wire UId="29">
+      <PCon UId="21" PinName="out" />
+      <PCon UId="24" PinName="in" />
+    </Wire>
+    <Wire UId="30">
+      <OCon UId="25" />
+      <PCon UId="24" PinName="operand" />
+    </Wire>
+  </Wires>
+</FlgNet></Network>
