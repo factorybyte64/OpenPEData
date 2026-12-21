@@ -31,6 +31,11 @@ public partial class MainWindow
 
     private async Task ExportSourcesAsync()
     {
+        if (_step7 is { } step7)
+        {
+            await ExportStep7SourcesAsync(step7);
+            return;
+        }
         var project = _project;
         if (project == null) return;
         var dlg = new OpenFolderDialog { Title = "Folder for the source files" };

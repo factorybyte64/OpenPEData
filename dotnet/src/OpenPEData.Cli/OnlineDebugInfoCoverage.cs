@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
-using OpenPEData.Online;
-using OpenPEData.Online.Blocks;
-using OpenPEData.Online.Monitoring;
+using OpenPEData.Online.S7CommPlus;
+using OpenPEData.Online.S7CommPlus.Blocks;
+using OpenPEData.Online.S7CommPlus.Monitoring;
 
 namespace OpenPEData.Cli;
 
@@ -65,7 +65,7 @@ static class OnlineDebugInfoCoverage
         foreach (var blk in all.Where(b => b.Type is "OB" or "FB" or "FC" or "SFB" or "SFC").OrderBy(b => b.Type).ThenBy(b => b.Number))
         {
             string id = $"{blk.Type}{blk.Number}";
-            OpenPEData.Online.Blocks.BlockSource src;
+            OpenPEData.Online.S7CommPlus.Blocks.BlockSource src;
             try { src = await BlockSourceReader.ReadAsync(client, blk, all, decomp); }
             catch (Exception e) { rows.Add($"{id}\t{blk.Name}\t?\t?\tunreadable\t\t\t\t\t{e.Message}\t\tnot observable (block unreadable)"); continue; }
             var langAttr = src.Attributes.FirstOrDefault(a => a.Id == 2523);

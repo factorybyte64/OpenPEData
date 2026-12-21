@@ -33,6 +33,24 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="22,2,0,0"/>
         </Style>
+        <Style x:Key="HelpMark" TargetType="Border">
+            <Setter Property="Width" Value="15"/>
+            <Setter Property="Height" Value="15"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Muted}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Help"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="NavItem" TargetType="ListBoxItem">
             <Setter Property="Padding" Value="12,8"/>
             <Setter Property="Margin" Value="0,1"/>
@@ -105,13 +123,6 @@
                             <TextBlock Style="{StaticResource Hint}" Text="Start value of the switch &quot;Like runtime&quot; on the screen preview. Off: like the TIA screen editor, hidden objects are drawn."/>
                         </StackPanel>
                     </Border>
-                    <TextBlock Style="{StaticResource GroupTitle}" Text="Rendering"/>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <CheckBox x:Name="SoftwareRenderBox" Content="Software rendering (no graphics card acceleration)"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="For Remote Desktop sessions and virtual machines with display problems. Applies after a restart of the viewer. The environment variable OPENPEDATA_SOFTWARE_RENDER=1 turns it on as well."/>
-                        </StackPanel>
-                    </Border>
                 </StackPanel>
 
                 <!-- Export -->
@@ -134,17 +145,54 @@
                     </Border>
                 </StackPanel>
 
+                <!-- Changelog -->
+                <StackPanel x:Name="PageChangelog" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Changelog"/>
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Changes of every version, newest first. The list is part of the viewer and needs no connection."/>
+                    <StackPanel x:Name="ChangelogList"/>
+                </StackPanel>
+
                 <!-- Online -->
                 <StackPanel x:Name="PageOnline" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="Online"/>
-                    <TextBlock Style="{StaticResource PageIntro}" Text="Connection to a CPU (&quot;Connect to CPU&quot;). The viewer only reads from the CPU."/>
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Connection to a CPU (&quot;Connect to CPU&quot;). Without the permissions below the viewer only reads from the CPU."/>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <DockPanel>
-                                <TextBlock Text="Time limit" VerticalAlignment="Center" Width="140"/>
+                                <StackPanel Orientation="Horizontal" Width="140" VerticalAlignment="Center">
+                                    <TextBlock Text="Time limit" VerticalAlignment="Center"/>
+                                    <Border Style="{StaticResource HelpMark}">
+                                        <Border.ToolTip>
+                                            <ToolTip>
+                                                <StackPanel MaxWidth="400">
+                                                    <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="How long the viewer waits for the CPU to answer."/>
+                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="• Connecting: one limit for the whole setup, login included."/>
+                                                    <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="• Then: one limit for each read (blocks, data, tags, diagnostics)."/>
+                                                    <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="• Not for the program status of a block."/>
+                                                    <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Text="1 to 600 s, default 10. Applies from the next connection."/>
+                                                </StackPanel>
+                                            </ToolTip>
+                                        </Border.ToolTip>
+                                        <TextBlock Text="?" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Muted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
                                 <TextBox x:Name="OnlineTimeoutBox" Width="60" Padding="4,3" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
                                 <TextBlock Text="seconds per request" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{StaticResource Muted}"/>
                             </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Style="{StaticResource GroupTitle}" Text="Writing to S7-300/400 CPUs"/>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" Text="All off by default. Each action asks for confirmation with the CPU and its operating state. Fail-safe and H CPUs are never written (except PLCSIM). Applies from the next connection."/>
+                            <CheckBox x:Name="AllowWriteBox" Content="Modify bit memory, data blocks and outputs"/>
+                            <CheckBox x:Name="AllowIoBox" Margin="20,6,0,0" Content="also inputs and peripheral addresses"/>
+                            <CheckBox x:Name="AllowStateBox" Margin="0,10,0,0" Content="STOP, warm and cold restart, set the clock"/>
+                            <CheckBox x:Name="AllowDownloadBox" Margin="0,10,0,0" Content="Download and delete blocks, compress, RAM to ROM"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="A download or delete needs STOP or a second confirmation; the block it replaces is saved first."/>
+                            <CheckBox x:Name="AuditBox" Margin="0,10,0,0" Content="Record every write action in the audit file:"/>
+                            <TextBlock x:Name="AuditPathText" Style="{StaticResource Hint}" FontFamily="Cascadia Mono, Consolas"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -179,6 +227,7 @@
                                 <RowDefinition/>
                                 <RowDefinition/>
                                 <RowDefinition/>
+                                <RowDefinition/>
                             </Grid.RowDefinitions>
                             <TextBlock Text="Viewer" Foreground="{StaticResource Muted}" Margin="0,2"/>
                             <TextBlock x:Name="VersionText" Grid.Column="1" Margin="0,2" TextWrapping="Wrap"/>
@@ -186,12 +235,16 @@
                             <TextBlock x:Name="ParserText" Grid.Row="1" Grid.Column="1" Margin="0,2" TextWrapping="Wrap"/>
                             <TextBlock Grid.Row="2" Text="Settings folder" Foreground="{StaticResource Muted}" Margin="0,2"/>
                             <TextBlock x:Name="FolderText" Grid.Row="2" Grid.Column="1" Margin="0,2" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas"/>
+                            <TextBlock Grid.Row="3" Text="License" Foreground="{StaticResource Muted}" Margin="0,2"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,2" Text="Mozilla Public License 2.0 (MPL-2.0)"/>
                         </Grid>
                     </Border>
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                         <Button Padding="14,5" Click="OnOpenFolder" Content="Open settings folder"/>
                         <Button Padding="14,5" Margin="8,0,0,0" Click="OnOpenProjectPage" Content="Project page on GitHub"/>
                     </StackPanel>
+                    <TextBlock Style="{StaticResource GroupTitle}" Margin="2,16,0,6" Text="License texts"/>
+                    <TabControl x:Name="LicenseTabs" Height="300" Background="White"/>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

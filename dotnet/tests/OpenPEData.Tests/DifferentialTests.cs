@@ -3,9 +3,10 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
-using OpenPEData.Format;
-using OpenPEData.Model;
-using OpenPEData.Runtime;
+using OpenPEData.Projects.Tia.Format;
+using OpenPEData.Projects.Tia.Model;
+using OpenPEData.Projects.Tia.Runtime;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 
@@ -66,6 +67,34 @@ public static class DifferentialTests
             inputs[name.Replace("__", "/")] = per;
         }
         File.WriteAllText(file, PyJson.Dumps(PyDict.Of("source", "OpenPEData.Cli (.NET) output stored by run_cli.py; regression baseline, see dotnet/README.md", "inputs", inputs), 1, true));
+    }
+
+    /// <summary>Replaces the entries of the inputs whose name contains <paramref name="filter"/> in baseline.json with the
+    /// output of the current library, and adds sample archives that have no entry yet: a deliberate change of the expected
+    /// output, reviewed in the diff.</summary>
+    public static void UpdateBaseline(string filter, string file)
+    {
+        var root = (PyDict)PyJson.Loads(File.ReadAllText(file))!;
+        var inputs = (PyDict)root["inputs"]!;
+        var added = Directory.EnumerateFiles(Path.Combine(Program.Root, "samples"), "*.zap??")
+            .Select(f => "samples/" + Path.GetFileName(f)).Where(k => !inputs.ContainsKey(k));
+        foreach (var input in inputs.Keys.Select(k => (string)k!).Concat(added).Where(k => k.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                     .Order(StringComparer.Ordinal).ToList())
+        {
+            var per = new PyDict();
+            foreach (var m in Modes)
+            {
+                var (o, e, rc) = Run(m, input);
+                per[m] = Py.L(Sha(o), Sha(e), (long)rc);
+            }
+            inputs[input] = per;
+            Console.WriteLine("updated " + input);
+        }
+        var sorted = new PyDict();
+        foreach (var k in inputs.Keys.Select(k => (string)k!).Order(StringComparer.Ordinal))
+            sorted[k] = inputs[k];
+        root["inputs"] = sorted;
+        File.WriteAllText(file, PyJson.Dumps(root, 1, true));
     }
 
     static string Crlf(string s) => (s + "\n").Replace("\n", "\r\n");

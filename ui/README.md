@@ -1,7 +1,6 @@
 # OpenPEData Viewer
 
-Windows viewer (WPF, .NET 10) for TIA Portal projects and global libraries. It uses the libraries `OpenPEData.dll` and
-`OpenPEData.Rendering.dll`.
+Windows viewer (WPF, .NET 10) for TIA Portal projects, global libraries and STEP 7 V5 projects. It uses the library `OpenPEData.dll`.
 
 - Project tree in the order of TIA Portal, details of the selected object, HMI screen preview
 - **Overview**: key figures, devices, integrity check, cross references
@@ -11,6 +10,10 @@ Windows viewer (WPF, .NET 10) for TIA Portal projects and global libraries. It u
   diagrams, in the program status with signal flow and values; SCL and STL show the values per line, GRAPH the steps
   and transitions. A dot at each code block tells whether its program status can be shown. The viewer only reads from
   the CPU.
+- **Connect to CPU** with an S7-300 or S7-400 CPU (S7comm): status, system status lists, values, blocks with head data
+  and statements, upload of all blocks to a folder, diagnostic buffer and module states, the station as the CPU tells it
+  (hardware, network view, modules, interfaces, properties); the status bar shows the current operating state. The CPU type is chosen in the
+  dialog or taken from the identification of the CPU.
 - **Block files**: code blocks from a folder with their XML parts, as an upload from a CPU writes them.
 
 ## Run
@@ -23,7 +26,7 @@ Operation: `Ctrl+O` open, drag a file or folder into the window, `F5` reload, `C
 copies table cells. Settings: gear button in the toolbar.
 
 Command line: `OpenPEData.Viewer.exe <project> [--select "Project/PLC_1/Program blocks/Main"] [--tab <name>]
-[--verify] [--xref] [--proginfo] [--dump <file.txt>] [--snapshot <image.png>] [--connect <CPU address>]
+[--verify] [--xref] [--proginfo] [--dump <file.txt>] [--snapshot <image.png>] [--connect <CPU address>] [--protocol s7commplus|s7comm|auto]
 [--blocks <folder with block files>] [--monitor]`.
 
 ## Tests

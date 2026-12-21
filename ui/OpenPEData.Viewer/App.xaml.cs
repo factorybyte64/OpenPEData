@@ -36,8 +36,7 @@ public partial class App : Application
             TaskScheduler.UnobservedTaskException += (_, ex) => ex.SetObserved();
         }
         // Snapshots and sessions without a GPU desktop (Remote Desktop, locked console) need software rendering.
-        if (e.Args.Contains("--snapshot") || Environment.GetEnvironmentVariable("OPENPEDATA_SOFTWARE_RENDER") == "1"
-            || ViewerSettings.Current.SoftwareRendering)
+        if (e.Args.Contains("--snapshot") || Environment.GetEnvironmentVariable("OPENPEDATA_SOFTWARE_RENDER") == "1")
             RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         base.OnStartup(e);
     }

@@ -19,9 +19,6 @@ public sealed class ViewerSettings
     /// <summary>Draw a screen that is loaded into a screen window inside that window (preview and screen export).</summary>
     public bool ScreensInWindows { get; set; } = true;
 
-    /// <summary>Software rendering instead of the GPU (Remote Desktop, virtual machines); applies after a restart.</summary>
-    public bool SoftwareRendering { get; set; }
-
     /// <summary>Field separator of CSV exports: ";" (Excel with a German or other comma-decimal locale), "," or "\t".</summary>
     public string CsvSeparator { get; set; } = ";";
 
@@ -34,6 +31,28 @@ public sealed class ViewerSettings
 
     /// <summary>Address of the CPU that was connected last.</summary>
     public string? LastOnlineHost { get; set; }
+
+    /// <summary>Protocol chosen last in "Connect to CPU": auto, s7commplus or s7comm.</summary>
+    public string? LastOnlineProtocol { get; set; }
+
+    /// <summary>S7-300/400: allow modifying bit memory, data blocks and outputs.</summary>
+    public bool S7AllowWrite { get; set; }
+
+    /// <summary>S7-300/400: allow modifying inputs and peripheral addresses too.</summary>
+    public bool S7AllowInputAndPeripheryWrite { get; set; }
+
+    /// <summary>S7-300/400: allow STOP, restarts and setting the clock.</summary>
+    public bool S7AllowStateChange { get; set; }
+
+    /// <summary>S7-300/400: allow downloading and deleting blocks, compressing and copying RAM to ROM.</summary>
+    public bool S7AllowDownload { get; set; }
+
+    /// <summary>Record every write action in <see cref="AuditFile"/>.</summary>
+    public bool S7Audit { get; set; } = true;
+
+    /// <summary>Audit file of the write actions (one line of JSON per action); the same file the command line tool uses.</summary>
+    public static string AuditFile => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenPEData", "s7comm-audit.jsonl");
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

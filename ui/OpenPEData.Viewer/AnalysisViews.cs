@@ -614,8 +614,8 @@ public static class AnalysisViews
                             var dir = subfolders ? Path.Combine([folder, SafeName(hmi.Name), .. folders.Select(SafeName)]) : folder;
                             var name = (!subfolders && severalHmis ? hmi.Name + "_" : "") + node.Name + (lang != null ? "_" + lang : "");
                             Directory.CreateDirectory(dir);
-                            var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.RenderInWindows(screen, TreeBuilder.Arr(screen["items"])));
-                            ScreenRenderer.SavePng(bmp, Path.Combine(dir, SafeName(name) + ".png"));
+                            var bmp = ScreenPreview.Bitmap(screen, TreeBuilder.Arr(screen["items"]));
+                            ScenePainter.SavePng(bmp, Path.Combine(dir, SafeName(name) + ".png"));
                             written++;
                         }
                         catch (Exception ex) when (ex is not IOException and not UnauthorizedAccessException)

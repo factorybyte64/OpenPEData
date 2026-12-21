@@ -6,8 +6,11 @@ obj/
 ui/artifacts/
 ui/OpenPEData.SetupLauncher/Embedded/SetupPayload.exe
 
-# Test projects that stay local: third-party device descriptions (GSDML) and third-party demo projects
-samples/local_gsd/
+# Test projects: loaded by eng/Get-Samples.ps1 in the version of samples.lock.json
+/samples
+/.samples-download/
+
+# Third-party demo projects that stay local
 analysis/real/
 
 # Output of the classic screen render comparison (viewer tests)

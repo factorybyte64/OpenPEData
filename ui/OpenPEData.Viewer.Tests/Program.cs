@@ -3,10 +3,12 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
-using OpenPEData.Rendering;
+using OpenPEData.Projects.Tia.Rendering;
+using LCanvas = OpenPEData.Projects.Tia.Rendering.Layout.Canvas;
 using OpenPEData.Viewer;
 using OpenPEData.Viewer.Updates;
 using Velopack;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Viewer.Tests;
 
@@ -206,14 +208,14 @@ public static class Program
         ScreenRenderer.SetGraphics(res.Json["project"]?["graphics"]);
         var statesDir = Directory.Exists(Path.Combine(truth, "states")) ? Path.Combine(truth, "states")
             : Path.Combine(Path.GetDirectoryName(truth)!, "C03_classic_hmi_dyn_truth", "states");
-        void One(string dev, JsonObject s, string label, string refFile, string outFile, Action<Canvas>? overlay = null)
+        void One(string dev, JsonObject s, string label, string refFile, string outFile, Action<LCanvas>? overlay = null)
         {
             try
             {
                 var canvas = ScreenRenderer.Render(s, (s["items"] as JsonArray ?? []).OfType<JsonNode>());
                 overlay?.Invoke(canvas);
-                var bmp = ScreenRenderer.ToBitmap(canvas);
-                var share = ScreenRenderer.Compare(bmp, refFile, outFile);
+                var bmp = ScenePainter.ToBitmap(canvas.ToDrawing());
+                var share = ScenePainter.Compare(bmp, refFile, outFile);
                 total.Add(share);
                 lines.Add(string.Format(CultureInfo.InvariantCulture, "| {0}/{1} | {2:P2} |", dev, label, share));
             }
@@ -257,7 +259,7 @@ public static class Program
                         // state S4 (README of the sample)
                         if (states["4"] is JsonObject s4)
                         {
-                            void Overlay(string suffix, Action<Canvas> add, string? focus)
+                            void Overlay(string suffix, Action<LCanvas> add, string? focus)
                             {
                                 var refFile = Path.Combine(runtimeDir, $"{dev}_{name}_{suffix}_runtime.png");
                                 if (!File.Exists(refFile)) return;
@@ -276,8 +278,8 @@ public static class Program
                                 Overlay("Popup", c =>
                                 {
                                     var pc = ScreenRenderer.Render(pop, ItemsOf(pop));
-                                    Canvas.SetLeft(pc, 200);
-                                    Canvas.SetTop(pc, 120);
+                                    LCanvas.SetLeft(pc, 200);
+                                    LCanvas.SetTop(pc, 120);
                                     c.Children.Add(pc);
                                 }, "Popup"); // the focus stays on the Popup button of the screen: the pop-up window has none
                             if (Kind("SlideinScreen") is { } slide)
@@ -318,10 +320,16 @@ public static class Program
         var symbols = 0;
         void Walk(object o)
         {
-            if (o is TextBlock tb) texts.Add(tb.Text);
-            if (o is Viewbox { Child: Canvas { Children.Count: 1 } c } && c.Children[0] is System.Windows.Shapes.Path) symbols++;
-            if (o is DependencyObject d)
-                foreach (var child in LogicalTreeHelper.GetChildren(d)) Walk(child);
+            if (o is OpenPEData.Projects.Tia.Rendering.Layout.TextBlock tb) texts.Add(tb.Text);
+            if (o is OpenPEData.Projects.Tia.Rendering.Layout.Viewbox { Child: LCanvas { Children.Count: 1 } c } && c.Children[0] is OpenPEData.Projects.Tia.Rendering.Layout.Shapes.Path) symbols++;
+            switch (o)
+            {
+                case OpenPEData.Projects.Tia.Rendering.Layout.Panel panel:
+                    foreach (var child in panel.Children) Walk(child);
+                    break;
+                case OpenPEData.Projects.Tia.Rendering.Layout.Border { Child: { } child }: Walk(child); break;
+                case OpenPEData.Projects.Tia.Rendering.Layout.Viewbox { Child: { } child }: Walk(child); break;
+            }
         }
         Walk(canvas);
         Eq(true, texts.Contains("100") && texts.Contains("0"), $"{mode}: value axis labels 0 and 100");
@@ -377,9 +385,10 @@ public static class Program
         Eq(true, html.Contains("<h2 id=\"plcTags\">PLC tags") && html.Contains("Start; &quot;button&quot;"), "analysis: report has lists, HTML encoded");
     }
 
-    /// <summary>ProjectRenderer (package OpenPEData.Rendering): the screens and faceplate types of a project are listed
-    /// and drawn as PNG and SVG; the PNG of a screen is the one the viewer exports (same renderer); scale and errors.</summary>
-    static void ProjectRendererApi()
+    /// <summary>HmiRenderer (OpenPEData.Projects.Tia.Rendering): the screens and faceplate types of a project are listed and drawn
+    /// as SVG; the drawing of a screen is the one the viewer shows and exports (same renderer); the tree of the
+    /// screen items; scale and errors.</summary>
+    static void HmiRendererApi()
     {
         var root = AppContext.BaseDirectory;
         while (root != null && !File.Exists(Path.Combine(root, "samples", "174_hmi_scripts.zap21"))) root = Path.GetDirectoryName(root);
@@ -390,23 +399,27 @@ public static class Program
         }
         using (var project = TiaProject.Open(Path.Combine(root, "samples", "174_hmi_scripts.zap21")))
         {
-            var r = new ProjectRenderer(project);
+            var r = new HmiRenderer(project);
             Eq("HMI_1/Screen_1", string.Join(",", r.Screens().Select(s => s.Hmi + "/" + s.Screen)), "render API: screens");
-            var png = r.RenderScreen("HMI_1", "Screen_1");
-            Eq("800x480", $"{png.Width}x{png.Height}", "render API: screen size");
-            Eq(true, png.Data.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }), "render API: PNG signature");
-            Eq(0, png.NotRendered.Count, "render API: every item drawn");
-            // the same image as the viewer export: renderer state from the structure, then Render + ToBitmap
+            var image = r.RenderScreen("HMI_1", "Screen_1");
+            Eq("800x480", $"{image.Width}x{image.Height}", "render API: screen size");
+            Eq(true, image.Svg.StartsWith("<svg ", StringComparison.Ordinal) && image.Svg.TrimEnd().EndsWith("</svg>", StringComparison.Ordinal), "render API: SVG document");
+            Eq(0, image.NotRendered.Count, "render API: every item drawn");
+            var loaded = r.LoadScreen("HMI_1", "Screen_1");
+            Eq("Screen_1 800x480", $"{loaded.Name} {loaded.Width}x{loaded.Height}", "render API: screen element");
+            Eq(true, loaded.Items.Count > 0 && loaded.Descendants().All(i => i.Name.Length > 0 && i.Visual != null), "render API: items with their drawing");
+            Eq(image.Svg, loaded.Drawing.ToSvg(), "render API: the SVG is the drawing of the screen element");
+            // the same drawing as the viewer: renderer state from the structure, then Render + ToDrawing
             var json = project.GetStructure();
             ScreenRenderer.SetGraphics(json["project"]?["graphics"], json["library"]);
             var hmi = json["project"]!["devices"]!.AsArray().SelectMany(d => d!["hmi"] as JsonArray ?? []).First()!;
             ScreenRenderer.UseHmi(hmi);
             var screen = hmi["screens"]!.AsArray().First(s => (string?)s!["name"] == "Screen_1")!.AsObject();
             ScreenRenderer.SetStyle(screen, hmi["style"] as JsonObject);
-            var file = Path.Combine(Path.GetTempPath(), $"opd-render-{Environment.ProcessId}.png");
-            ScreenRenderer.SavePng(ScreenRenderer.ToBitmap(ScreenRenderer.Render(screen, (screen["items"] as JsonArray ?? []).OfType<JsonNode>())), file);
-            Eq(true, File.ReadAllBytes(file).SequenceEqual(png.Data), "render API: PNG equals the viewer export");
-            File.Delete(file);
+            var drawing = ScreenRenderer.Render(screen, (screen["items"] as JsonArray ?? []).OfType<JsonNode>()).ToDrawing();
+            var bmp = ScenePainter.ToBitmap(drawing);
+            Eq("800x480", $"{bmp.PixelWidth}x{bmp.PixelHeight}", "render API: viewer bitmap size");
+            Eq(true, ScenePainter.Pixels(bmp, 800, 480).AsSpan().SequenceEqual(ScenePainter.Pixels(ScenePainter.ToBitmap(loaded.Drawing), 800, 480)), "render API: same pixels as the viewer drawing");
             var big = r.RenderScreen(null, "Screen_1", new ImageOptions { Scale = 2 });
             Eq("1600x960", $"{big.Width}x{big.Height}", "render API: scale 2");
             var thrown = false;
@@ -416,20 +429,159 @@ public static class Program
         }
         using (var project = TiaProject.Open(Path.Combine(root, "samples", "F40_fp_type_scripts.zap21")))
         {
-            var r = new ProjectRenderer(project);
+            var r = new HmiRenderer(project);
             Eq(true, r.Faceplates().Any(f => f.Type == "FP_Script" && f.Version == "0.0.1"), "render API: faceplate types");
-            var svg = r.RenderFaceplate("FP_Script", null, new ImageOptions { Format = ImageFormat.Svg });
-            var text = System.Text.Encoding.UTF8.GetString(svg.Data);
-            Eq(true, text.StartsWith("<svg ", StringComparison.Ordinal) && text.Contains("data:image/png;base64,"), "render API: SVG document");
+            var svg = r.RenderFaceplate("FP_Script");
+            Eq(true, svg.Svg.StartsWith("<svg ", StringComparison.Ordinal) && svg.Svg.Contains("data-name=\"S_Button1\""), "render API: SVG of a faceplate type names its items");
             Eq(true, svg.Width > 0 && svg.Height > 0, "render API: faceplate size");
         }
+    }
+
+    /// <summary>A STEP 7 project: the tree as the SIMATIC Manager lists it and the rows of its lists.</summary>
+    static void Step7Nodes()
+    {
+        var root = AppContext.BaseDirectory;
+        while (root != null && !Directory.Exists(Path.Combine(root, "samples", "step7", "stl300"))) root = Path.GetDirectoryName(root);
+        if (root == null) { Failures.Add("STEP 7: sample project not found"); return; }
+        var path = Path.Combine(root, "samples", "step7", "stl300");
+        Eq(true, OpenPEData.Projects.Step7.Step7Project.Probe(path), "STEP 7: the folder is a project");
+        using var project = OpenPEData.Projects.Step7.Step7Project.Open(path);
+        var content = project.GetContent();
+        var tree = Step7Views.Build(content, project.GetIssues());
+        Eq("Basic300", tree.Name, "STEP 7: project node");
+        var program = tree.Children[0];
+        Eq("Sources|Blocks|Symbols", string.Join("|", program.Children.Select(c => c.Name)), "STEP 7: folders of the program");
+        var blocks = program.Children[1];
+        Eq("OB1 STL|FB1 STL|FB2 STL|FB3 STL|FB4 STL|FB10 GRAPH", string.Join("|", blocks.Children.Take(6).Select(c => (c.Name + " " + c.Suffix).Trim())), "STEP 7: blocks by type and number");
+        Eq("DB3|DB10|UDT1|SFC0 STL|SFC52 STL|SFC64 STL", string.Join("|", blocks.Children.TakeLast(6).Select(c => (c.Name + " " + c.Suffix).Trim())), "STEP 7: data blocks, data types, system blocks");
+        Eq(true, tree.Children.Concat(program.Children).Concat(blocks.Children).Append(tree).All(c => Step7Views.IsStep7(c.Kind)), "STEP 7: kinds");
+        Eq(false, Step7Views.IsStep7(NodeKind.Block), "STEP 7: a TIA block is not a STEP 7 node");
+        Eq(true, tree.ApplyFilter("fb2") && blocks.Children[2].IsVisible && !blocks.Children[0].IsVisible, "STEP 7: search filter");
+
+        string Tabs(TreeNode n) => string.Join("|", Step7Views.Tabs(n).Select(t => t.Header));
+        Eq("Properties|S7 programs (1)", Tabs(tree), "STEP 7: tabs of the project");
+        Eq("Blocks (30)", Tabs(blocks), "STEP 7: tabs of the block folder");
+        Eq(true, Step7Views.BlockRows((OpenPEData.Projects.Step7.Step7Program)blocks.Tag!).All(r => Step7Views.Target(blocks, r["Block"]!)?.Name == r["Block"]),
+            "STEP 7: every row of the block list opens its block");
+        Eq("Networks (7)|Interface|Properties|Declaration", Tabs(blocks.Children[2]), "STEP 7: tabs of a function block");
+        Eq("Sequencer (6)|Networks (17)|Interface|Properties|Declaration", Tabs(blocks.Children.First(c => c.Name == "FB10")), "STEP 7: tabs of a block written in S7-GRAPH");
+        Eq("SCL|Networks (1)|Interface|Properties|Declaration", Tabs(blocks.Children.First(c => c.Name == "FC20")), "STEP 7: tabs of a block written in SCL");
+        Eq("SCL source(1)", Step7Views.BlockProperties((OpenPEData.Projects.Step7.Step7Block)blocks.Children.First(c => c.Name == "FC20").Tag!).First(r => r.Item1 == "Source").Item2, "STEP 7: source of a block written in SCL");
+        Eq("Symbols (12)", Tabs(program.Children[2]), "STEP 7: tabs of the symbol table");
+        Eq("Source", Tabs(program.Children[0].Children[0]), "STEP 7: tabs of a source");
+        var db = blocks.Children.First(c => c.Name == "DB1");
+        Eq(true, Tabs(db).StartsWith("Values (", StringComparison.Ordinal), "STEP 7: a data block shows its values first");
+
+        var s7 = content.Programs[0];
+        var rows = Step7Views.BlockRows(s7);
+        Eq("FB1|Motor_Control|STL", string.Join("|", rows[1].Values.Take(3)), "STEP 7: block row with the symbolic name");
+        Eq("Start_Button|I 0.0|BOOL|Start button of the motor", string.Join("|", Step7Views.SymbolRows(s7).First(r => r["Symbol"] == "Start_Button").Values), "STEP 7: symbol row");
+        var values = Step7Views.ValueRows((OpenPEData.Projects.Step7.Step7Block)db.Tag!);
+        Eq("2.0|Limit|INT|500|500|Counter limit", string.Join("|", values[1].Values), "STEP 7: value row");
+        var fb1 = (OpenPEData.Projects.Step7.Step7Block)blocks.Children[1].Tag!;
+        Eq("IN|Start|BOOL||Start button", string.Join("|", Step7Views.InterfaceRows(fb1)[0].Values), "STEP 7: interface row");
+        Eq("STEP 7 project", Step7Views.ProjectRows(content).First(r => r.Item1 == "Kind").Item2, "STEP 7: kind of the project");
+        Eq(true, MainWindow.TiaFileFilter().Contains("*.s7p;*.s7l;*.zip", StringComparison.Ordinal), "STEP 7: open dialog lists the project files");
+        Eq("STL|LAD|FBD", string.Join("|", new[] { "FB1", "FC2", "FC3" }.Select(n => Step7Views.DefaultView((OpenPEData.Projects.Step7.Step7Block)blocks.Children.First(c => c.Name == n).Tag!))),
+            "STEP 7: a block opens in the language it was written in");
+        var text = fb1.ToText();
+        Eq(true, text.StartsWith("Network 1: Latch\n\n      A(\n      O     #Start\n", StringComparison.Ordinal), "STEP 7: statement list of a block");
+        Eq(true, fb1.ToText(OpenPEData.Blocks.Mc7.Mc7Mnemonics.German).Contains("      U(\n", StringComparison.Ordinal), "STEP 7: German mnemonics");
+
+        // online/offline comparison and current values of a data block against this project
+        var dbBlock = (OpenPEData.Projects.Step7.Step7Block)db.Tag!;
+        var stamps = s7.Blocks.Select(b => b.ToStamp()).ToList();
+        var compared = OpenPEData.Blocks.Mc7.Mc7Compare.Compare(stamps.Skip(1), stamps);
+        var compareRows = OnlineViews.S7CompareRows(compared);
+        Eq("offline only", compareRows[0]["Result"], "S7comm: block only offline");
+        Eq(true, compareRows.Skip(1).All(r => r["Result"] == "same"), "S7comm: blocks the same");
+        Eq("different", OnlineViews.CompareWord(OpenPEData.Blocks.Mc7.Mc7CompareState.Different), "S7comm: word for a difference");
+        var dbRows = OnlineViews.S7DbValueRows(dbBlock.ValuesOf(dbBlock.Code.Span));
+        Eq("2.0|Limit|INT|500|500|Counter limit", string.Join("|", dbRows[1].Values), "S7comm: DB value row");
+        var watchRows = OnlineViews.S7DbWatchRows(dbBlock.ValuesOf(dbBlock.Code.Span),
+            new Dictionary<string, DateTime> { ["0.0 Cycles"] = new DateTime(2026, 1, 2, 3, 4, 5, 678) });
+        Eq("03:04:05.678|", watchRows[0]["Changed"] + "|" + watchRows[1]["Changed"], "S7comm: time a watched DB value changed");
+        var alarmRows = OnlineViews.S7AlarmRows([new OpenPEData.Online.S7Comm.S7CommAlarm(0x60000002, true, false, new DateTime(2026, 1, 2, 3, 4, 5, 678), "0D20", null, "")]);
+        Eq("16#60000002|coming|no|2026-01-02 03:04:05.678|16#0D20||", string.Join("|", alarmRows[0].Values), "S7comm: alarm row");
+
+        // the state of an S7-GRAPH sequencer from its instance data block
+        var graphBlocks = content.Programs[0].Blocks;
+        var instance = graphBlocks.Single(b => b.Type == "DB" && b.Number == 10);
+        var running = instance.Code.ToArray();
+        running[187] |= 0x01;
+        var state = graphBlocks.Single(b => b.Type == "FB" && b.Number == 10).Sequence!.StateOf(instance.ValuesOf(running));
+        var sequenceRows = OnlineViews.S7SequenceRows(state);
+        Eq("S2|Fill|active", string.Join("|", sequenceRows[1].Values.Take(3)), "S7comm: active step of a sequencer");
+        Eq("T1|Start|", string.Join("|", sequenceRows.First(r => r["Element"] == "T1").Values.Take(3)), "S7comm: transition of a sequencer");
+        var writeRows = OnlineViews.S7WriteRows([new OpenPEData.Online.S7Comm.S7CommWriteResult("MW10:INT", "0", "5", null),
+            new OpenPEData.Online.S7Comm.S7CommWriteResult("QB0", "16#00", "16#0C", "written, but the CPU shows 16#0C")]);
+        Eq("MW10:INT|0|5|written", string.Join("|", writeRows[0].Values), "S7comm: row of a written value");
+        Eq("written, but the CPU shows 16#0C", writeRows[1]["Result"], "S7comm: row of a value the CPU shows differently");
+        Eq("MW10:INT=5|DB2.DBB0:STRING[20]='a b'", string.Join("|", OnlineViews.Split("MW10:INT=5  \"DB2.DBB0:STRING[20]='a b'\"")),
+            "S7comm: Modify splits at blanks outside quotes");
+        var station = new OpenPEData.Online.S7Comm.S7CommStation
+        {
+            Racks = [new OpenPEData.Online.S7Comm.S7CommStationRack(0, [new OpenPEData.Online.S7Comm.S7CommStationModule
+            {
+                Slot = 4, Position = "4", Kind = "Input module", TypeCode = 0x9FC2, Inputs = new(0, 2), State = "OK", Source = "SZL 16#0D91, SDB 1",
+            }])],
+            Subsystems = [new OpenPEData.Online.S7Comm.S7CommStationSubsystem
+            {
+                Kind = "PROFINET IO", Number = 100, Stations = [new OpenPEData.Online.S7Comm.S7CommStationDevice { Number = 1, Name = "dev", IpAddress = "10.0.0.2" }],
+            }],
+            Interfaces = [new OpenPEData.Online.S7Comm.S7CommStationInterface { Position = "X1", Kind = "PROFIBUS", Address = 2, BaudRate = "1.5 Mbit/s" }],
+            Properties = [new OpenPEData.Online.S7Comm.S7CommStationProperty("System areas", "Timers", "256", "SZL 16#0014")],
+            SystemData = [new OpenPEData.Online.S7Comm.S7CommSystemDataBlock(1, 224, "addresses of the central modules")],
+            NotDelivered = ["SZL 16#0131 index 16#0007: not available"],
+        };
+        var moduleRows = OnlineViews.S7StationModuleRows(station);
+        Eq("Rack 0|4|Input module|16#9FC2||0..1", string.Join("|", moduleRows[0].Values.Take(6)), "S7comm station: module row");
+        Eq("IO device, 10.0.0.2", moduleRows[1]["Module"], "S7comm station: IO device row with its IP address");
+        Eq("X1|PROFIBUS|2|1.5 Mbit/s", string.Join("|", OnlineViews.S7StationInterfaceRows(station)[0].Values.Take(4)), "S7comm station: interface row");
+        Eq("System areas|Timers|256", string.Join("|", OnlineViews.S7StationPropertyRows(station)[0].Values.Take(3)), "S7comm station: property row");
+        Eq(2, OnlineViews.S7StationSystemDataRows(station).Count, "S7comm station: system data and what was not delivered");
+    }
+
+    /// <summary>A STEP 7 project with hardware: stations, CPUs and subnets in the tree, the configuration tables of HW
+    /// Config and the nodes of NetPro.</summary>
+    static void Step7HardwareNodes()
+    {
+        var root = AppContext.BaseDirectory;
+        while (root != null && !Directory.Exists(Path.Combine(root, "samples", "step7", "hw300"))) root = Path.GetDirectoryName(root);
+        if (root == null) { Failures.Add("STEP 7 hardware: sample project not found"); return; }
+        using var project = OpenPEData.Projects.Step7.Step7Project.Open(Path.Combine(root, "samples", "step7", "hw300"));
+        var tree = Step7Views.Build(project.GetContent(), project.GetIssues(), project.GetHardware(), project.GetNetworks());
+        Eq("Ethernet(1)|MPI(1)|PROFIBUS(1)|Station A|Station B|Station C|Station H", string.Join("|", tree.Children.Select(c => c.Name)), "STEP 7 hardware: subnets and stations by name");
+        var station = tree.Children[3];
+        var cpu = station.Children.Single();
+        Eq("CPU 315-2 PN/DP/S7 Program(1)", cpu.Name + "/" + cpu.Children.Single().Name, "STEP 7 hardware: the program below its CPU");
+        Eq(true, tree.Children.Append(cpu).All(c => Step7Views.IsStep7(c.Kind)), "STEP 7 hardware: kinds");
+        string Tabs(TreeNode n) => string.Join("|", Step7Views.Tabs(n).Select(t => t.Header));
+        Eq("Properties|S7 programs (5)|Network view|Subnets (3)|Topology (2)|Not readable (1)", Tabs(tree), "STEP 7 hardware: tabs of the project");
+        Eq("(0) UR|PROFIBUS(1): DP master system (1)|Ethernet(1): PROFINET IO system (100)|Properties", Tabs(station), "STEP 7 hardware: tabs of a station");
+        Eq("Properties|Interfaces (2)", Tabs(cpu), "STEP 7 hardware: tabs of a CPU");
+        Eq("Nodes (4)|Properties", Tabs(tree.Children[2]), "STEP 7 hardware: tabs of a subnet");
+        var s = ((Step7Views.Step7StationView)station.Tag!).Station;
+        var rack = Step7Views.RackRows(s.Racks[0]);
+        Eq("1|2|X1|X2|X3|X4|4|5|6", string.Join("|", rack.Select(r => r["Slot"])), "STEP 7 hardware: slots of the rack");
+        Eq("2|CPU 315-2 PN/DP|6ES7 315-2EH14-0AB0|V3.2", string.Join("|", rack[1]["Slot"], rack[1]["Module"], rack[1]["Order number"], rack[1]["Firmware"]), "STEP 7 hardware: CPU row");
+        Eq("X2|plc-a||2046|192.168.0.10", string.Join("|", rack[3]["Slot"], rack[3]["Module"], rack[3]["Order number"], rack[3]["Diagnostic address"], rack[3]["Subnet address"]), "STEP 7 hardware: interface row");
+        Eq("0..1", rack[6]["I address"], "STEP 7 hardware: input addresses");
+        var dp = Step7Views.SubsystemRows(s.Subsystems[0]);
+        Eq("3|ET 200M|6ES7 153-1AA03-0XB0|2041", string.Join("|", dp[0]["Address"], dp[0]["Module"], dp[0]["Order number"], dp[0]["Diagnostic address"]), "STEP 7 hardware: DP slave row");
+        Eq("2|4|5", string.Join("|", dp.Skip(1).Select(r => r["Slot"])), "STEP 7 hardware: slots of the DP slave");
+        var interfaces = Step7Views.InterfaceRows(((Step7Views.Step7ModuleView)cpu.Tag!).Module);
+        Eq("X2|Industrial Ethernet|192.168.0.10|255.255.255.0|Ethernet(1)", string.Join("|", interfaces[1]["Slot"], interfaces[1]["Kind"], interfaces[1]["Address"], interfaces[1]["Subnet mask"], interfaces[1]["Subnet"]), "STEP 7 hardware: interface of the CPU");
+        var nodes = Step7Views.NodeRows((OpenPEData.Projects.Step7.Step7Subnet)tree.Children[2].Tag!);
+        Eq("2 Station A CPU 315-2 PN/DP|3 Station A ET 200M|4 Station B CP 342-5|5 Station B ET 200M",
+            string.Join("|", nodes.Select(n => $"{n["Address"]} {n["Station"]} {n["Module"]}")), "STEP 7 hardware: nodes of PROFIBUS(1)");
     }
 
     /// <summary>The "Online" part of the tree and the rows of its lists, built from results as a CPU delivers them
     /// (no connection).</summary>
     static void OnlineNodes()
     {
-        var blocks = new List<OpenPEData.Online.OnlineBlock>
+        var blocks = new List<OpenPEData.Online.S7CommPlus.OnlineBlock>
         {
             new("OB", 1, "Main", null), new("FB", 1, "FB_Motor", "Motor control"), new("DB", 1, "DB_Data", null),
         };
@@ -440,14 +592,14 @@ public static class Program
         var folder = online.Children[1];
         Eq("3", folder.Suffix, "online: block count");
         Eq("Main OB1|FB_Motor FB1|DB_Data DB1", string.Join("|", folder.Children.Select(c => c.Name + " " + c.Suffix)), "online: blocks");
-        Eq(true, folder.Children.All(c => c.Kind == NodeKind.OnlineBlock && c.Tag is OpenPEData.Online.OnlineBlock), "online: block nodes");
+        Eq(true, folder.Children.All(c => c.Kind == NodeKind.OnlineBlock && c.Tag is OpenPEData.Online.S7CommPlus.OnlineBlock), "online: block nodes");
         Eq(true, online.Children.Concat(folder.Children).Append(online).All(c => MainWindow.IsOnline(c.Kind)), "online: kinds");
         Eq(false, MainWindow.IsOnline(NodeKind.Block), "online: a project block is not an online node");
         Eq(true, online.ApplyFilter("motor") && folder.Children[1].IsVisible && !folder.Children[0].IsVisible, "online: search filter");
 
         var rows = OnlineViews.BlockRows(blocks);
         Eq("FB|1|FB_Motor|Motor control", string.Join("|", rows[1].Values), "online: block row");
-        var status = new OpenPEData.Online.PlcStatus("RUN", "6ES7 512-1DM03-0AB0", "S C-A1B2C3D40000", "V4.1.0", 3, 1,
+        var status = new OpenPEData.Online.S7CommPlus.PlcStatus("RUN", "6ES7 512-1DM03-0AB0", "S C-A1B2C3D40000", "V4.1.0", 3, 1,
             TimeSpan.FromMilliseconds(1.1), TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(2));
         var s = OnlineViews.StatusRows(status, "192.168.0.1", true).ToDictionary(r => r.Label, r => r.Value);
         Eq("RUN", s["Operating state"], "online: operating state");
@@ -477,12 +629,12 @@ public static class Program
             "<Wire UId=\"30\"><OCon UId=\"24\" /><PCon UId=\"23\" PinName=\"operand\" /></Wire>" +
             "<Wire UId=\"31\"><PCon UId=\"23\" PinName=\"out\" /><PCon UId=\"25\" PinName=\"in\" /></Wire>" +
             "<Wire UId=\"32\"><OCon UId=\"26\" /><PCon UId=\"25\" PinName=\"operand\" /></Wire></Wires></FlgNet></Network>";
-        var operands = new Dictionary<string, OpenPEData.Online.NetworkOperand>
+        var operands = new Dictionary<string, OpenPEData.Online.S7CommPlus.NetworkOperand>
         {
             ["2"] = new("\"Data\".a", null, 1, true, null), ["3"] = new("%M10.3", "%M10.3", 1, true, null), ["4"] = new("\"Data\".q", null, 1, true, null),
         };
-        var block = new OpenPEData.Online.OnlineBlock("FC", 2, "Logic", null);
-        var networks = new OpenPEData.Online.OnlineBlockNetworks(block,
+        var block = new OpenPEData.Online.S7CommPlus.OnlineBlock("FC", 2, "Logic", null);
+        var networks = new OpenPEData.Online.S7CommPlus.OnlineBlockNetworks(block,
             [new(1, "LAD_CLASSIC", lad) { Title = "Start", Comment = "Latch" }, new(2, "SCL", "<Network Lang=\"SCL\" />"), new(3, "LAD_CLASSIC", "<Network")], operands);
         var diagrams = new NetworkDiagrams(networks);
         Eq(true, diagrams.HasDiagrams, "online diagrams: a LAD network is drawn");
@@ -491,7 +643,7 @@ public static class Program
         Eq(true, list.Children[1] is LadDiagram, "online diagrams: LAD diagram");
         Eq(true, list.Children[0] is StackPanel { Children.Count: 2 }, "online diagrams: title band and comment");
         Eq(true, list.Children[3] is TextBlock && list.Children[5] is TextBlock, "online diagrams: other networks as a note");
-        var status = new List<OpenPEData.Online.MonitoredNetwork>
+        var status = new List<OpenPEData.Online.S7CommPlus.MonitoredNetwork>
         {
             new(1, "LAD_CLASSIC", true,
             [
@@ -532,8 +684,8 @@ public static class Program
         scl.Show(null);
         Eq(true, ReferenceEquals(scl.Scroller.Content, scl.List), "online status: back to the networks");
         // assessment of a block: dot in the tree, rows of the tab
-        var verified = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.DebugInfo, "from the debug information", 3, true, false);
-        var refused = new OpenPEData.Online.BlockMonitorAssessment(block, OpenPEData.Online.BlockMonitorVerdict.Refused, "firmware not supported", 0, false, false);
+        var verified = new OpenPEData.Online.S7CommPlus.BlockMonitorAssessment(block, OpenPEData.Online.S7CommPlus.BlockMonitorVerdict.DebugInfo, "from the debug information", 3, true, false);
+        var refused = new OpenPEData.Online.S7CommPlus.BlockMonitorAssessment(block, OpenPEData.Online.S7CommPlus.BlockMonitorVerdict.Refused, "firmware not supported", 0, false, false);
         var dot = new TreeNode("Main", NodeKind.OnlineBlock) { Tag = block };
         Eq(true, dot.Badge == null, "online assessment: no dot before the assessment");
         MainWindow.MarkBlock(dot, verified);
@@ -544,7 +696,7 @@ public static class Program
         Eq("Verdict=from debug information|Networks=3", string.Join("|", OnlineViews.AssessmentRows(verified).Where(r => r[0] is "Verdict" or "Networks").Select(r => r[0] + "=" + r[1])), "online assessment: rows");
         Eq("Firmware=not verified", string.Join("|", OnlineViews.RuleRows(new(false, "x", false, [new("Firmware", "not verified", true)])).Select(r => r[0] + "=" + r[1])), "online rules: rows");
         // diagnostics: alarms, hardware tree, ports
-        var module = new OpenPEData.Online.OnlineModule("Station", null, false, "", null, null, null,
+        var module = new OpenPEData.Online.S7CommPlus.OnlineModule("Station", null, false, "", null, null, null,
             [new("CPU", 5, true, "fault; IO state: bad", "6ES7 000", "S1", "V1.0", [])]);
         Eq("Station||   CPU|fault; IO state: bad", string.Join("|", OnlineViews.ModuleRows(new("root", null, false, "", null, null, null, [module])).Select(r => r["Name"] + "|" + r["State"])), "online hardware: rows");
         Eq("16#3955", OnlineViews.AlarmRows([new(1, null, "text", "source", "", 0x3955, 2)])[0]["Event"], "online alarms: event");
@@ -561,6 +713,23 @@ public static class Program
         ZoomScrollViewer.Step(1);
         Eq(1.1, ZoomScrollViewer.Factor, "online diagrams: zoom step");
         ZoomScrollViewer.Factor = before;
+    }
+
+    /// <summary>CHANGELOG.md is embedded and parsed: the newest entry is the viewer version, every version has a date
+    /// and at least one change.</summary>
+    static void ChangelogEntries()
+    {
+        var entries = Changelog.Load();
+        Eq(true, entries.Count > 0, "changelog: entries");
+        if (entries.Count == 0) return;
+        Eq(AppVersion.Display, entries[0].Version, "changelog: newest entry is the viewer version");
+        foreach (var e in entries)
+        {
+            Eq(true, e.Date.Length == 10, $"changelog {e.Version}: date");
+            Eq(true, e.Groups.Sum(g => g.Items.Count) > 0, $"changelog {e.Version}: changes");
+        }
+        var parsed = Changelog.Parse("## 1.2.3 – 2026-01-02\r\n### Viewer\r\n- one `code`\r\n- two\r\n");
+        Eq("1.2.3|2026-01-02|Viewer|2", $"{parsed[0].Version}|{parsed[0].Date}|{parsed[0].Groups[0].Title}|{parsed[0].Groups[0].Items.Count}", "changelog: parse");
     }
 
     [STAThread]
@@ -584,9 +753,12 @@ public static class Program
         UpdaterReleases();
         ClassicRenderCompare();
         AnalysisLists();
-        ProjectRendererApi();
+        HmiRendererApi();
         OnlineNodes();
+        Step7Nodes();
+        Step7HardwareNodes();
         OnlineDiagrams();
+        ChangelogEntries();
         Console.WriteLine($"OpenPEData viewer tests: {_checks - Failures.Count}/{_checks} checks passed");
         foreach (var f in Failures) Console.WriteLine("  FAIL " + f);
         return Failures.Count == 0 ? 0 : 1;

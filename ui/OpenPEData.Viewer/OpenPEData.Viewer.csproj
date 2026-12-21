@@ -8,28 +8,39 @@
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <StartupObject>OpenPEData.Viewer.Program</StartupObject>
-    <Version>0.0.5</Version>
-    <AssemblyVersion>0.0.5.0</AssemblyVersion>
-    <FileVersion>0.0.5.0</FileVersion>
+    <Version>0.0.6</Version>
+    <AssemblyVersion>0.0.6.0</AssemblyVersion>
+    <FileVersion>0.0.6.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="Assets\app_icon.png" />
   </ItemGroup>
 
+  <!-- changes of all versions for Settings > Changelog, read offline -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\CHANGELOG.md" Link="CHANGELOG.md" LogicalName="CHANGELOG.md" />
+  </ItemGroup>
+
+  <!-- license texts for Settings > About -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="LICENSE" />
+    <EmbeddedResource Include="..\..\NOTICE" LogicalName="NOTICE" />
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.md" LogicalName="THIRD-PARTY-NOTICES.md" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Velopack" />
   </ItemGroup>
 
-  <!-- The parser runs in process: the library OpenPEData.dll (dotnet\src\OpenPEData); screens are drawn by
-       OpenPEData.Rendering.dll (dotnet\src\OpenPEData.Rendering). -->
+  <!-- The parser runs in process: the library OpenPEData.dll (dotnet\src\OpenPEData). It also draws the screens
+       (OpenPEData.Projects.Tia.Rendering); the viewer paints the drawing with WPF (ScenePainter). -->
   <ItemGroup>
     <ProjectReference Include="..\..\dotnet\src\OpenPEData\OpenPEData.csproj" />
-    <ProjectReference Include="..\..\dotnet\src\OpenPEData.Rendering\OpenPEData.Rendering.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Using Include="OpenPEData.Rendering" />
+    <Using Include="OpenPEData.Projects.Tia.Rendering" />
   </ItemGroup>
 
   <ItemGroup>

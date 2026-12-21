@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Viewer;
 
@@ -87,6 +88,7 @@ public partial class MainWindow : Window
             var compare = Opt("--compare");
             var settingsPng = Opt("--settings-snapshot");  // file.png or file.png:Page (documentation of the settings dialog)
             var connect = Opt("--connect");            // address of a CPU to connect to at start (no password)
+            var protocol = Opt("--protocol") ?? "s7commplus";  // with --connect: auto, s7commplus or s7comm
             var blockFiles = Opt("--blocks");          // folder with block files to open at start
             ScreenRenderer.Language = Opt("--lang");
             ScreenRenderer.RuntimeVisibility = args.Remove("--runtime-visibility") || ViewerSettings.Current.RuntimeVisibility;
@@ -100,7 +102,7 @@ public partial class MainWindow : Window
             if (args.Count > 0) await LoadAsync(args[0]);
             else if (ViewerSettings.Current is { ReopenLastProject: true, LastProject: { } last } && (File.Exists(last) || Directory.Exists(last)))
                 await LoadAsync(last);
-            if (connect != null) await ConnectAsync(connect, null);
+            if (connect != null) await ConnectAsync(connect, null, protocol);
             if (blockFiles != null) OpenBlockFiles(blockFiles);
             // --xref, --proginfo, --verify: run at once; without --select the node is selected
             async Task RunOption(TreeNode? node, Func<Task> run)
@@ -130,7 +132,11 @@ public partial class MainWindow : Window
                 foreach (var t in DetailTabs.Items.OfType<TabItem>())
                     if (t.Header as string == "Program status") t.IsSelected = true;
                 await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-                _monitorStart?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                if (_monitorStart == null) await OnlineIdleAsync();
+                // the program status of a block, else the Watch button of the tab shown (values of a data block)
+                var start = _monitorStart ?? (DetailTabs.SelectedContent as DependencyObject is { } shown ? WatchButton(shown) : null);
+                start?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                if (start != null) await Task.Delay(2500);   // the first values
             }
             // a command line run whose project could not be read has ended already (exit code 1): no output file
             if ((screenWindows ?? screenPng) != null && _root == null)
@@ -179,6 +185,19 @@ public partial class MainWindow : Window
         };
     }
 
+    /// <summary>The first button "Watch" in a view.</summary>
+    private static Button? WatchButton(DependencyObject view)
+    {
+        if (view is Button { Content: "Watch" } button) return button;
+        if (view is ContentControl { Content: DependencyObject content } && !(view is Button) && WatchButton(content) is { } inContent) return inContent;
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(view); i++)
+            if (WatchButton(System.Windows.Media.VisualTreeHelper.GetChild(view, i)) is { } found) return found;
+        if (view is Panel panel)
+            foreach (var child in panel.Children.OfType<DependencyObject>())
+                if (WatchButton(child) is { } found) return found;
+        return null;
+    }
+
     /// <summary>Option --screen-png: the selected screen at 1:1 as PNG (inside its screen window like the preview); with --compare a reference screenshot, the
     /// comparison image (file_cmp.png) and the share of differing pixels (file.txt).</summary>
     private void SaveScreen(string file, string? reference)
@@ -189,11 +208,11 @@ public partial class MainWindow : Window
             App.BatchFail("no screen selected (--select <HMI>/Screens/<screen>)");
             return;
         }
-        var bmp = ScreenRenderer.ToBitmap(ScreenRenderer.RenderInWindows(screen, TreeBuilder.Arr(screen["items"])));
-        ScreenRenderer.SavePng(bmp, file);
+        var bmp = ScreenPreview.Bitmap(screen, TreeBuilder.Arr(screen["items"]));
+        ScenePainter.SavePng(bmp, file);
         if (reference == null) return;
         var cmp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, Path.GetFileNameWithoutExtension(file) + "_cmp.png");
-        var share = ScreenRenderer.Compare(bmp, reference, cmp);
+        var share = ScenePainter.Compare(bmp, reference, cmp);
         File.WriteAllText(file + ".txt", string.Format(CultureInfo.InvariantCulture, "differing pixels: {0:P2}\n", share));
     }
 
@@ -252,7 +271,17 @@ public partial class MainWindow : Window
             node!.IsExpanded = true;
             node = next;
         }
-        if (node != null) node.IsSelected = true;
+        if (node == null) return;
+        // a node far down a long tree has no item yet, so the tree does not report it as selected: show it directly
+        static IEnumerable<TreeNode> All(TreeNode n) => n.Children.SelectMany(All).Prepend(n);
+        foreach (var other in _top.SelectMany(All).Where(n => n != node && n.IsSelected)) other.IsSelected = false;
+        // the other top-level nodes close, so that the node is in sight
+        var root = node;
+        while (root.Parent != null) root = root.Parent;
+        foreach (var other in _top.Where(t => t != root)) other.IsExpanded = false;
+        node.IsExpanded = true;
+        node.IsSelected = true;
+        if (Tree.SelectedItem != node) ShowNode(node);
     }
 
     // ---------- opening ----------
@@ -266,12 +295,13 @@ public partial class MainWindow : Window
         string Pat(params string[] kinds) => string.Join(";", kinds.SelectMany(k => nums.Select(n => $"*.{k}{n}")));
         return $"All TIA files – {label} ({Pat("ap", "zap", "al", "zal")})|{Pat("ap", "zap", "al", "zal")}|" +
                $"Projects ({Pat("ap")})|{Pat("ap")}|Project archives ({Pat("zap")})|{Pat("zap")}|" +
-               $"Global libraries ({Pat("al")})|{Pat("al")}|Library archives ({Pat("zal")})|{Pat("zal")}|All files (*.*)|*.*";
+               $"Global libraries ({Pat("al")})|{Pat("al")}|Library archives ({Pat("zal")})|{Pat("zal")}|" +
+               Step7Views.FileFilter + "|All files (*.*)|*.*";
     }
 
     private void OnOpenFile(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Title = "Open TIA file", Filter = TiaFileFilter() };
+        var dlg = new OpenFileDialog { Title = "Open project", Filter = TiaFileFilter() };
         if (dlg.ShowDialog(this) == true) _ = LoadAsync(dlg.FileName);
     }
 
@@ -296,6 +326,11 @@ public partial class MainWindow : Window
         _cts?.Cancel();
         var cts = _cts = new CancellationTokenSource();
         SetBusy(true, $"Reading {path} …");
+        if (OpenPEData.Projects.Step7.Step7Project.Probe(path))
+        {
+            await LoadStep7Async(path, cts);
+            return;
+        }
         var sw = Stopwatch.StartNew();
         try
         {
@@ -312,15 +347,8 @@ public partial class MainWindow : Window
                 return;
             }
             _path = path;
-            _project?.Dispose();
+            CloseProject();
             _project = project;
-            DetailViews.CrossRefs = null;
-            _progInfo?.Cts.Cancel();
-            _verify?.Cts.Cancel();
-            _xref?.Cts.Cancel();
-            _progInfo = null;
-            _verify = null;
-            _xref = null;
             _root = TreeBuilder.Build(res.Json, Path.GetFileNameWithoutExtension(path.TrimEnd('\\', '/')));
             _analysis = new AnalysisContext(res.Json, path, _root.Name)
             {
@@ -337,12 +365,7 @@ public partial class MainWindow : Window
             foreach (var v in AnalysisViews.ViewNodes(_analysis)) _top.Add(v);
             _top.Add(AnalysisViews.ExportNode());
             if (_onlineNode != null) _top.Add(_onlineNode);
-            if (!Environment.GetCommandLineArgs().Any(a => a is "--dump" or "--snapshot" or "--screen-png"))
-            {
-                var settings = ViewerSettings.Current.Clone();
-                settings.LastProject = Path.GetFullPath(path);
-                settings.Save();
-            }
+            RememberProject(path);
             Title = AppVersion.Title(_root.Name);
             ReloadButton.IsEnabled = true;
             if (FilterBox.Text.Length > 0) foreach (var n in _top) n.ApplyFilter(FilterBox.Text.Trim());
@@ -361,6 +384,33 @@ public partial class MainWindow : Window
             SetBusy(false, "Error while reading.");
             ShowError(ex.Message, ex.ToString());
         }
+    }
+
+    /// <summary>Closes the project shown and ends its background runs, before another one takes its place.</summary>
+    private void CloseProject()
+    {
+        _project?.Dispose();
+        _project = null;
+        _step7?.Dispose();
+        _step7 = null;
+        _step7Content = null;
+        _analysis = null;
+        DetailViews.CrossRefs = null;
+        _progInfo?.Cts.Cancel();
+        _verify?.Cts.Cancel();
+        _xref?.Cts.Cancel();
+        _progInfo = null;
+        _verify = null;
+        _xref = null;
+    }
+
+    /// <summary>The project to open again at the next start (not for command line runs that write a file).</summary>
+    private static void RememberProject(string path)
+    {
+        if (Environment.GetCommandLineArgs().Any(a => a is "--dump" or "--snapshot" or "--screen-png")) return;
+        var settings = ViewerSettings.Current.Clone();
+        settings.LastProject = Path.GetFullPath(path);
+        settings.Save();
     }
 
     /// <summary>A view node at the top level of the tree.</summary>
@@ -625,8 +675,9 @@ public partial class MainWindow : Window
         NodeKind.Verify => ["Properties"],
         NodeKind.CrossRefs => ["Usages"],
         NodeKind.ProgramInfo => ["Resources"],
-        NodeKind.OnlineBlock => ["Values", "Networks", "Source"],
+        NodeKind.OnlineBlock => ["Values", "Networks", "Source", "Statements"],
         NodeKind.BlockFile => ["Networks"],
+        NodeKind.Step7Block => ["Sequencer", "SCL", "Networks", "Values", "Interface"],
         _ => [],
     };
 
@@ -676,6 +727,9 @@ public partial class MainWindow : Window
         TabItem? select = null;
         if (node.Kind is NodeKind.BlockFiles or NodeKind.BlockFile)
             foreach (var (header, create) in BlockFileTabs(node))
+                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
+        else if (Step7Views.IsStep7(node.Kind))
+            foreach (var (header, create) in Step7Views.Tabs(node))
                 DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
         else if (IsOnline(node.Kind))
             foreach (var (header, create) in OnlineTabs(node))

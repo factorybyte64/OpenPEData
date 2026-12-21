@@ -25,6 +25,8 @@ concurrency:
 jobs:
   tests:
     name: CI
+    # only in the public repository: the private one hands release tags over with publish-public.yml
+    if: github.repository == 'factorybyte64/OpenPEData'
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ inputs.tag || github.ref }}

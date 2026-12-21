@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
-using OpenPEData.Runtime;
+using OpenPEData.Projects.Tia.Runtime;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 
@@ -132,10 +133,10 @@ public static class ScriptTests
     public static void LinkTokens()
     {
         var c = new Check("script link tokens");
-        c.Eq("Helpers", Model.Hmi.LinkText("Helpers@GlobalAlias"), "import alias");
-        c.Eq("Helpers", Model.Hmi.LinkText("Helpers#2@GlobalReference"), "module reference");
-        c.Eq("Clamp", Model.Hmi.LinkText("6f1c2a3e-0b4d-4c5e-9f60-718293a4b5c6#Clamp#_ScriptModuleLibraryVersionFunctionResolver_"), "library function");
-        c.Eq(null, Model.Hmi.LinkText("Helpers"), "no link form");
+        c.Eq("Helpers", Projects.Tia.Model.Hmi.LinkText("Helpers@GlobalAlias"), "import alias");
+        c.Eq("Helpers", Projects.Tia.Model.Hmi.LinkText("Helpers#2@GlobalReference"), "module reference");
+        c.Eq("Clamp", Projects.Tia.Model.Hmi.LinkText("6f1c2a3e-0b4d-4c5e-9f60-718293a4b5c6#Clamp#_ScriptModuleLibraryVersionFunctionResolver_"), "library function");
+        c.Eq(null, Projects.Tia.Model.Hmi.LinkText("Helpers"), "no link form");
         c.Done();
     }
 

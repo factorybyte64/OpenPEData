@@ -1,7 +1,7 @@
 using System.Reflection;
-using OpenPEData.Online;
-using OpenPEData.Online.Blocks;
-using OpenPEData.Online.Protocol;
+using OpenPEData.Online.S7CommPlus;
+using OpenPEData.Online.S7CommPlus.Blocks;
+using OpenPEData.Online.S7CommPlus.Protocol;
 
 namespace OpenPEData.Tests.Online;
 

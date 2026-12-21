@@ -1,7 +1,7 @@
 using System.Xml.Linq;
-using OpenPEData.Online;
-using OpenPEData.Online.Blocks;
-using OpenPEData.Online.Monitoring;
+using OpenPEData.Online.S7CommPlus;
+using OpenPEData.Online.S7CommPlus.Blocks;
+using OpenPEData.Online.S7CommPlus.Monitoring;
 
 namespace OpenPEData.Cli;
 
@@ -104,7 +104,7 @@ static class OnlineDebugInfoMonitor
             Console.WriteLine($"NOTE: {type}{number} is know-how protected: values from the CPU's debug information, no source.");
         if (src.DebugInfoXml is not { } xml) { Console.Error.WriteLine($"{type}{number}: the CPU serves no debug information"); return 1; }
         var watchRef = new WatchBlockRef(WatchBlockRef.TypeCode(type), number,
-            await OpenPEData.Online.Monitoring.BlockSource.ReadTimestampAsync(client, blk)) { OmitTimestamp = s71200 };
+            await OpenPEData.Online.S7CommPlus.Monitoring.BlockSource.ReadTimestampAsync(client, blk)) { OmitTimestamp = s71200 };
         if (listCalls || callIndex is not null)
         {
             var envs = CallEnvironments.FromCpu(client, decomp, all);
@@ -150,7 +150,7 @@ static class OnlineDebugInfoMonitor
         {
             var dbBlk = all.FirstOrDefault(b => b.Type == "DB" && b.Number == cdb);
             if (dbBlk is null) { Console.Error.WriteLine($"DB{cdb} not found"); return 1; }
-            watchRef = watchRef with { Condition = CallCondition.InstanceDb(cdb, await OpenPEData.Online.Monitoring.BlockSource.ReadTimestampAsync(client, dbBlk)) };
+            watchRef = watchRef with { Condition = CallCondition.InstanceDb(cdb, await OpenPEData.Online.S7CommPlus.Monitoring.BlockSource.ReadTimestampAsync(client, dbBlk)) };
         }
         else if (callPath is not null)
         {
@@ -165,7 +165,7 @@ static class OnlineDebugInfoMonitor
                 string v = m.Groups[3].Value;
                 uint cp = v.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Convert.ToUInt32(v[2..], 16) : uint.Parse(v);
                 frames.Add(new CallFrame(new WatchBlockRef(WatchBlockRef.TypeCode(ct), cn,
-                    await OpenPEData.Online.Monitoring.BlockSource.ReadTimestampAsync(client, cb)), cp));
+                    await OpenPEData.Online.S7CommPlus.Monitoring.BlockSource.ReadTimestampAsync(client, cb)), cp));
             }
             watchRef = watchRef with { Condition = CallCondition.CallPath(frames) };
         }

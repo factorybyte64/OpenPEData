@@ -1,7 +1,7 @@
 using System.IO.Compression;
-using OpenPEData.Format;
-using OpenPEData.Model;
-using OpenPEData.Runtime;
+using OpenPEData.Projects.Tia.Format;
+using OpenPEData.Projects.Tia.Model;
+using OpenPEData.Projects.Tia.Runtime;
 
 namespace OpenPEData.Tests;
 

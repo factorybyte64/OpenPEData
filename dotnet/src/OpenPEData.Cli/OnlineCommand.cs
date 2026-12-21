@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OpenPEData.Online.S7CommPlus;
 using OpenPEData.Online;
 
 namespace OpenPEData.Cli;
@@ -61,6 +62,8 @@ static class OnlineCommand
                                     a real CPU needs --real-readonly)
           OpenPEData online dicoverage <folder>   offline check of block folders
 
+          --protocol=s7comm|auto    S7comm for S7-300/400 (commands: OpenPEData online --protocol=s7comm);
+                                    auto chooses by the identification of the CPU
           --password=<text> | --password-file=<file>   access password of the CPU
           --user=<name>             user name (CPUs with user management)
           --port=<n>                TCP port (default 102)
@@ -87,6 +90,19 @@ static class OnlineCommand
     /// <param name="argv">Arguments after "online".</param>
     public static int Run(string[] argv, Stream stdout, Stream stderr, Action<Stream, string> print)
     {
+        switch (Switch(argv, "protocol")?.ToLowerInvariant())
+        {
+            case "s7comm":
+                return OnlineS7Comm.Run(argv, stdout, stderr, print);
+            case "auto" when OnlineS7Comm.Detect(argv):
+                return OnlineS7Comm.Run(argv, stdout, stderr, print);
+            case null or "auto" or "s7commplus":
+                argv = [.. argv.Where(a => !a.StartsWith("--protocol=", StringComparison.Ordinal))];
+                break;
+            default:
+                print(stderr, Usage);
+                return 2;
+        }
         var args = argv.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         // offline: no CPU
         if (args.Count >= 1 && args[0].ToLowerInvariant() is "dicoverage")
@@ -174,7 +190,7 @@ static class OnlineCommand
         var password = Switch(argv, "password");
         if (Switch(argv, "password-file") is { } pf)
             password = File.ReadAllText(pf, Encoding.UTF8).Trim('\r', '\n');
-        var options = new OnlineOptions
+        var options = new S7CommPlusOptions
         {
             Port = port,
             Password = password,
@@ -214,8 +230,8 @@ static class OnlineCommand
             if (tool && OwnConnection.Contains(command))
             {
                 // these tools open the sessions they need themselves
-                OnlineTools.DictionaryFolder = options.DictionaryPath ?? Online.Protocol.BlobDecompressor.DefaultFolder;
-                OnlineTools.Dictionaries = Online.Protocol.BlobDecompressor.LoadFrom(OnlineTools.DictionaryFolder);
+                OnlineTools.DictionaryFolder = options.DictionaryPath ?? Online.S7CommPlus.Protocol.BlobDecompressor.DefaultFolder;
+                OnlineTools.Dictionaries = Online.S7CommPlus.Protocol.BlobDecompressor.LoadFrom(OnlineTools.DictionaryFolder);
                 var own = argv.Where(a => a.StartsWith("--", StringComparison.Ordinal) && !ConnectionSwitches.Any(s => a.StartsWith("--" + s + "=", StringComparison.Ordinal)))
                     .SelectMany(a => a.IndexOf('=') is > 0 and var eq ? new[] { a[..eq] == "--count" ? "--samples" : a[..eq], a[(eq + 1)..] } : [a]).ToList();
                 if (command == "secprobe" && password is not null) own.AddRange(["--pw", password, "--user", options.UserName ?? ""]);
@@ -231,13 +247,13 @@ static class OnlineCommand
                         _ => await OnlineDebugInfoCoverage.RunAsync(toolArgs),
                     };
                 }
-                catch (Online.Monitoring.MonitorSafetyException e)
+                catch (Online.S7CommPlus.Monitoring.MonitorSafetyException e)
                 {
                     print(stderr, "REFUSED: " + e.Message);
                     return 5;
                 }
             }
-            await using var plc = await PlcConnection.ConnectAsync(host, options, cancel.Token);
+            await using var plc = await S7CommPlusConnection.ConnectAsync(host, options, cancel.Token);
             if (tool)
             {
                 // "--name=value" as "--name value" for the tools

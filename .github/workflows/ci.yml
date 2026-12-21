@@ -1,4 +1,4 @@
-# Build, parser tests and viewer tests (Windows).
+# Build, parser tests and viewer tests (Windows); library build and rendering tests (Linux).
 name: CI
 
 on:
@@ -49,6 +49,21 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
 
+      - name: Cache test projects
+        id: samples-cache
+        uses: actions/cache@v4
+        with:
+          path: samples
+          key: samples-${{ hashFiles('samples.lock.json') }}
+
+      - name: Get test projects
+        if: steps.samples-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          # the dev repository reads unreleased sample versions from the private samples repository
+          GH_TOKEN: ${{ secrets.SAMPLES_TOKEN || github.token }}
+        run: ./eng/Get-Samples.ps1
+
       - name: Build parser solution
         run: dotnet build dotnet/OpenPEData.sln -c Release
 
@@ -68,3 +83,46 @@ jobs:
           name: render-compare
           path: render-compare/
           if-no-files-found: ignore
+
+  linux:
+    name: Library and rendering tests on Linux
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache test projects
+        id: samples-cache
+        uses: actions/cache@v4
+        with:
+          path: samples
+          key: samples-${{ hashFiles('samples.lock.json') }}
+
+      - name: Get test projects
+        if: steps.samples-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          # the dev repository reads unreleased sample versions from the private samples repository
+          GH_TOKEN: ${{ secrets.SAMPLES_TOKEN || github.token }}
+        run: ./eng/Get-Samples.ps1
+
+      - name: Build library, command-line program and test program
+        run: |
+          dotnet build dotnet/src/OpenPEData.Cli -c Release
+          dotnet build dotnet/tests/OpenPEData.Tests -c Release
+
+      - name: Rendering tests
+        run: dotnet dotnet/tests/OpenPEData.Tests/bin/Release/net10.0/OpenPEData.Tests.dll RenderingTests
+
+      - name: Screens of a sample as SVG
+        run: |
+          dotnet dotnet/src/OpenPEData.Cli/bin/Release/net10.0/OpenPEData.Cli.dll samples/F01_hmi_allobjects.zap21 --screens=svg-out
+          test -n "$(find svg-out -name '*.svg' | head -1)"

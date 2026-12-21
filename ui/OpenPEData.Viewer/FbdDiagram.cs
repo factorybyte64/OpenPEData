@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Xml.Linq;
-using OpenPEData.Online;
+using OpenPEData.Online.S7CommPlus;
 using static OpenPEData.Viewer.LadDiagram;
 
 namespace OpenPEData.Viewer;

@@ -1,5 +1,6 @@
 using System.Text;
-using OpenPEData;
+using OpenPEData.Projects.Tia;
+using OpenPEData.Online;
 
 namespace OpenPEData.Cli;
 
@@ -7,9 +8,9 @@ namespace OpenPEData.Cli;
 public static class Program
 {
     const string Usage = """
-        OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal.
+        OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal and a STEP 7 V5 project without STEP 7.
 
-        Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--comm] [--state]
+        Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--screens=<folder>] [--comm] [--state]
                OpenPEData online <host> <command> ...   connects to a CPU; "OpenPEData online" lists the commands
           --json     JSON output (default: indented text tree)
           --keys     include record keys (typeLo:typeHi:oid) in the JSON output
@@ -20,10 +21,24 @@ public static class Program
                      block name -> one XML text per network, null for networks in other languages)
           --sources=<folder> write every block and PLC data type as a source file into the folder, as TIA "Generate source
                      from blocks": .scl, .awl, .db, .udt; LAD/FBD/GRAPH as SimaticML .xml. Prints one line per file
+          --screens=<folder> write every HMI screen and faceplate type as an SVG image into the folder
+                     (<HMI>/<screen>.svg, faceplates/<type>.svg). Prints one line per file.
+                     --lang=<culture> text language (for example en-US), --runtime-visibility leaves out hidden items
           --comm     communication data of every PLC: network interfaces, access settings, OPC UA server and
                      interfaces, symbols (PLC tags, data block members) (always JSON)
           --state    also one line "state: {...}" on stderr: time of the save that was read, save id, whether XRef.db
                      belongs to it, records and bytes of a save in progress that were left out
+
+        Usage: OpenPEData <STEP 7 project folder | .s7p | .s7l | .zip> [--json] [--german] [--hw] [--net] [--sources=<folder>] [--diagrams=<folder>]
+          --json     JSON output (default: indented text tree with the networks and statements of every block)
+          --hw       the hardware configuration: stations, racks, modules with order number, firmware and addresses,
+                     DP master systems and PROFINET IO systems with their devices
+          --net      the networks: subnets with their nodes, the connections, and the calls in the programs that use them
+          --german   German mnemonics in the text tree (U E 0.0 instead of A I 0.0)
+          --sources=<folder> write the sources of the project into the folder (<S7 program>/<source>.awl, .scl, .gr7).
+                     Prints one line per file
+          --diagrams=<folder> write every network of a LAD or FBD block and every S7-GRAPH sequencer as an SVG image
+                     into the folder (<S7 program>/<block> network <n>.svg, <block>.svg). Prints one line per file
 
         """;
 
@@ -77,6 +92,8 @@ public static class Program
             Print(stderr, Usage);
             return 2;
         }
+        if (OpenPEData.Projects.Step7.Step7Project.Probe(args[0]))
+            return Step7(args[0], argv, stdout, stderr);
         var content = argv.Contains("--verify") ? TiaContent.Integrity
             : argv.Contains("--xref") ? TiaContent.CrossReferences
             : argv.Contains("--proginfo") ? TiaContent.ProgramInfo
@@ -113,6 +130,16 @@ public static class Program
                 Print(stderr, $"{r.Sources.Count} source files in {r.Folder}, {r.Skipped.Count} blocks skipped");
                 return 0;
             }
+            if (argv.FirstOrDefault(a => a.StartsWith("--screens=", StringComparison.Ordinal)) is { } sc)
+            {
+                var dir = sc["--screens=".Length..];
+                if (dir.Length == 0)
+                {
+                    Print(stderr, Usage);
+                    return 2;
+                }
+                return Screens(p, dir, argv, stdout, stderr);
+            }
             if (argv.Contains("--simaticml"))
             {
                 var o = new System.Text.Json.Nodes.JsonObject();
@@ -129,5 +156,152 @@ public static class Program
                     Print(stderr, $"not readable: {e.Object}: {e.Message}");
             return 0;
         }
+    }
+
+    /// <summary>A STEP 7 V5 project: text tree, JSON or the sources as files.</summary>
+    static int Step7(string path, string[] argv, Stream stdout, Stream stderr)
+    {
+        using var p = OpenPEData.Projects.Step7.Step7Project.Open(path);
+        if (argv.FirstOrDefault(a => a.StartsWith("--sources=", StringComparison.Ordinal)) is { } so)
+        {
+            var dir = so["--sources=".Length..];
+            if (dir.Length == 0)
+            {
+                Print(stderr, Usage);
+                return 2;
+            }
+            var files = p.ExportSources(dir);
+            foreach (var file in files)
+                Print(stdout, file);
+            Print(stderr, $"{files.Count} source files in {Path.GetFullPath(dir)}");
+        }
+        else if (argv.FirstOrDefault(a => a.StartsWith("--diagrams=", StringComparison.Ordinal)) is { } dg)
+        {
+            var dir = dg["--diagrams=".Length..];
+            if (dir.Length == 0)
+            {
+                Print(stderr, Usage);
+                return 2;
+            }
+            var files = Step7Diagrams(p.GetContent(), dir);
+            if (OpenPEData.Projects.Step7.Step7Diagram.Draw(p.GetNetworks()) is { } netView)
+            {
+                Directory.CreateDirectory(dir);
+                var file = Path.Combine(dir, "networks.svg");
+                File.WriteAllText(file, netView.ToSvg());
+                files.Insert(0, file);
+            }
+            foreach (var file in files)
+                Print(stdout, file);
+            Print(stderr, $"{files.Count} diagrams in {Path.GetFullPath(dir)}");
+        }
+        else if (argv.Contains("--hw"))
+        {
+            var hw = p.GetHardware();
+            Print(stdout, argv.Contains("--json") ? hw.ToJson().ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) : hw.ToText().TrimEnd('\n'));
+            Print(stderr, $"{hw.Stations.Count} stations, {hw.Stations.Sum(st => st.AllModules().Count())} modules");
+        }
+        else if (argv.Contains("--net"))
+        {
+            var net = p.GetNetworks();
+            var uses = p.GetConnectionUses();
+            if (argv.Contains("--json"))
+            {
+                var json = net.ToJson();
+                json["uses"] = new System.Text.Json.Nodes.JsonArray([.. uses.Select(u => u.ToJson())]);
+                Print(stdout, json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            }
+            else
+            {
+                var text = new System.Text.StringBuilder(net.ToText());
+                if (uses.Count > 0)
+                    text.Append("Used in the programs\n");
+                foreach (var u in uses)
+                    text.Append($"  {u.Program}  {u.Block} network {u.Network}  {u.Call}  ID {u.Id}" +
+                        (u.Address.Length > 0 ? $"  LADDR {u.Address}" : "") +
+                        (u.Connection is { } c ? $"  -> {c.Station} / {c.Module} {c.LocalIdText} {c.Type}" : "  -> no connection") + "\n");
+                Print(stdout, text.ToString().TrimEnd('\n'));
+            }
+        }
+        else if (argv.Contains("--json"))
+            Print(stdout, p.ToJson());
+        else
+            Print(stdout, p.ToText(argv.Contains("--german") ? OpenPEData.Blocks.Mc7.Mc7Mnemonics.German : OpenPEData.Blocks.Mc7.Mc7Mnemonics.International).TrimEnd('\n'));
+        foreach (var e in p.GetIssues())
+            Print(stderr, $"not readable: {e.Key}: {e.Message}");
+        return 0;
+    }
+
+    /// <summary>--diagrams (STEP 7): every network of a block written in LAD or FBD as an SVG file in that language
+    /// (&lt;S7 program&gt;/&lt;block&gt; network &lt;n&gt;.svg), every S7-GRAPH sequencer as one file (&lt;block&gt;.svg);
+    /// the caller adds the network view (networks.svg).</summary>
+    static List<string> Step7Diagrams(OpenPEData.Projects.Step7.Step7ProjectContent content, string folder)
+    {
+        static string Safe(string name) => string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).Trim();
+        var written = new List<string>();
+        foreach (var program in content.Programs)
+        {
+            var dir = Path.Combine(folder, Safe(program.Name));
+            foreach (var block in program.Blocks)
+            {
+                void Write(string name, OpenPEData.Graphics.SceneDrawing drawing)
+                {
+                    Directory.CreateDirectory(dir);
+                    var file = Path.Combine(dir, Safe(name) + ".svg");
+                    File.WriteAllText(file, drawing.ToSvg());
+                    written.Add(file);
+                }
+                if (block.Sequence is { } sequence)
+                    Write(block.Name, OpenPEData.Projects.Step7.Step7Diagram.Draw(sequence));
+                var kind = block.Language switch
+                {
+                    "LAD" or "F-LAD" => OpenPEData.Projects.Step7.Step7DiagramKind.Ladder,
+                    "FBD" or "F-FBD" => OpenPEData.Projects.Step7.Step7DiagramKind.FunctionBlock,
+                    _ => (OpenPEData.Projects.Step7.Step7DiagramKind?)null,
+                };
+                if (kind is null)
+                    continue;
+                for (var i = 0; i < block.Networks.Count; i++)
+                    if (OpenPEData.Projects.Step7.Step7Diagram.Draw(block.Networks[i], kind.Value) is { } drawing)
+                        Write($"{block.Name} network {i + 1}", drawing);
+            }
+        }
+        return written;
+    }
+
+    /// <summary>--screens: every screen and faceplate type as an SVG file.</summary>
+    static int Screens(TiaProject p, string dir, string[] argv, Stream stdout, Stream stderr)
+    {
+        static string Safe(string name) => string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+        var options = new OpenPEData.Projects.Tia.Rendering.ImageOptions
+        {
+            Language = argv.FirstOrDefault(a => a.StartsWith("--lang=", StringComparison.Ordinal))?["--lang=".Length..],
+            RuntimeVisibility = argv.Contains("--runtime-visibility"),
+        };
+        var renderer = new OpenPEData.Projects.Tia.Rendering.HmiRenderer(p);
+        int done = 0, failed = 0;
+        void Write(string file, Func<OpenPEData.Projects.Tia.Rendering.RenderedImage> draw)
+        {
+            try
+            {
+                var img = draw();
+                img.Save(file);
+                Print(stdout, file);
+                foreach (var n in img.NotRendered)
+                    Print(stderr, $"note: {Path.GetFileName(file)}: {n} drawn as placeholder");
+                done++;
+            }
+            catch (InvalidOperationException e)
+            {
+                Print(stderr, $"skipped: {file}: {e.Message}");
+                failed++;
+            }
+        }
+        foreach (var s in renderer.Screens())
+            Write(Path.Combine(dir, Safe(s.Hmi), Safe(s.Screen) + ".svg"), () => renderer.RenderScreen(s.Hmi, s.Screen, options));
+        foreach (var f in renderer.Faceplates().Where(f => f.IsDefault))
+            Write(Path.Combine(dir, "faceplates", Safe(f.Type) + ".svg"), () => renderer.RenderFaceplate(f.Type, f.Version, options));
+        Print(stderr, $"{done} images in {Path.GetFullPath(dir)}, {failed} skipped");
+        return 0;
     }
 }

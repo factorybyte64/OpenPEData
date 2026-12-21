@@ -15,9 +15,12 @@ public enum NodeKind
     // OpenPEData views at the top level of the tree
     Overview, BlockList, TagList, AlarmList, Export,
     // a connected CPU, next to the project
-    Online, OnlineStatus, OnlineBlocks, OnlineBlock, OnlineTags, OnlineDiagnostics,
+    Online, OnlineStatus, OnlineStation, OnlineBlocks, OnlineBlock, OnlineTags, OnlineDiagnostics,
     // code blocks read from a folder, next to the project
     BlockFiles, BlockFile,
+    // a STEP 7 project
+    Step7Project, Step7Program, Step7Sources, Step7Source, Step7Blocks, Step7Block, Step7Symbols,
+    Step7Station, Step7Module, Step7Subnet,
 }
 
 public sealed class TreeNode : INotifyPropertyChanged
@@ -84,8 +87,18 @@ public sealed class TreeNode : INotifyPropertyChanged
         NodeKind.OnlineBlocks => "\uE8B7",
         NodeKind.OnlineBlock or NodeKind.BlockFile => "\uE943",
         NodeKind.BlockFiles => "\uE8B7",
+        NodeKind.Step7Project => "\uE8F1",
+        NodeKind.Step7Program => "\uE950",
+        NodeKind.Step7Sources or NodeKind.Step7Blocks => "\uE8B7",
+        NodeKind.Step7Source => "\uE8A5",
+        NodeKind.Step7Block => "\uE943",
+        NodeKind.Step7Symbols => "\uE8EC",
+        NodeKind.Step7Station => "\uE772",
+        NodeKind.Step7Module => "\uE950",
+        NodeKind.Step7Subnet => "\uE71B",
         NodeKind.OnlineTags => "\uE8EC",
         NodeKind.OnlineDiagnostics => "\uE7BA",
+        NodeKind.OnlineStation => "\uE772",
         NodeKind.Export => "",
         NodeKind.CrossRefs or NodeKind.ProgramInfo => "",
         _ => "",

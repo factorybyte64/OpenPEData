@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using OpenPEData.Online.S7Comm;
+using OpenPEData.Online.S7CommPlus;
 using OpenPEData.Online;
 
 namespace OpenPEData.Viewer;
@@ -10,7 +12,7 @@ namespace OpenPEData.Viewer;
 /// buffer, program status. The viewer never writes to the CPU and never changes its operating state.</summary>
 public partial class MainWindow
 {
-    private PlcConnection? _plc;
+    private S7CommPlusConnection? _plc;
     private TreeNode? _onlineNode;
     /// <summary>Canceled when the connection is closed: ends running requests and the program status.</summary>
     private CancellationTokenSource? _onlineCts;
@@ -19,7 +21,7 @@ public partial class MainWindow
     /// <summary>The running monitoring; it removes its measuring points and ends its session when it is cancelled.</summary>
     private Task? _monitorPump;
 
-    internal static bool IsOnline(NodeKind kind) => kind is NodeKind.Online or NodeKind.OnlineStatus or NodeKind.OnlineBlocks
+    internal static bool IsOnline(NodeKind kind) => kind is NodeKind.Online or NodeKind.OnlineStatus or NodeKind.OnlineStation or NodeKind.OnlineBlocks
         or NodeKind.OnlineBlock or NodeKind.OnlineTags or NodeKind.OnlineDiagnostics;
 
     /// <summary>The nodes of a connected CPU, in the order of the "Online" part of the tree.</summary>
@@ -38,14 +40,14 @@ public partial class MainWindow
 
     private async void OnConnectCpu(object sender, RoutedEventArgs e)
     {
-        if (_plc != null)
+        if (_plc != null || _s7 != null)
         {
             Disconnect("Disconnected.");
             return;
         }
-        var dialog = new ConnectDialog(ViewerSettings.Current.LastOnlineHost) { Owner = this };
+        var dialog = new ConnectDialog(ViewerSettings.Current.LastOnlineHost, ViewerSettings.Current.LastOnlineProtocol) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        await ConnectAsync(dialog.Host, dialog.Password.Length == 0 ? null : dialog.Password);
+        await ConnectAsync(dialog.Host, dialog.Password.Length == 0 ? null : dialog.Password, dialog.Protocol, dialog.Rack, dialog.Slot);
     }
 
 
@@ -68,7 +70,7 @@ public partial class MainWindow
     private void OnlineLog(string line) => _onlineLog.Add($"{DateTime.Now:HH:mm:ss}  {line}");
 
     /// <summary>Assesses every code block (no measuring point is set) and marks it in the tree.</summary>
-    private async Task AssessBlocksAsync(PlcConnection plc, TreeNode online, CancellationToken stop)
+    private async Task AssessBlocksAsync(S7CommPlusConnection plc, TreeNode online, CancellationToken stop)
     {
         _onlineRequests++;
         try
@@ -107,39 +109,65 @@ public partial class MainWindow
         node.BadgeTip = (a.CanMonitor ? "Program status: " : "No program status: ") + OnlineViews.VerdictWord(a.Verdict) + "\n" + a.Reason;
     }
 
-    private async Task ConnectAsync(string host, string? password)
+    /// <param name="address">Host name or IP address, with :port if the port is not 102.</param>
+    /// <param name="protocol">auto, s7commplus or s7comm.</param>
+    private async Task ConnectAsync(string address, string? password, string protocol = "s7commplus", int rack = 0, int? slot = null)
     {
-        if (_plc != null) Disconnect("Disconnected.");
+        if (_plc != null || _s7 != null) Disconnect("Disconnected.");
         var settings = ViewerSettings.Current;
-        var options = new OnlineOptions
+        var (host, port) = SplitPort(address);
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(settings.OnlineTimeoutSeconds, 1, 600));
+        if (protocol != "s7commplus")
         {
+            var s7Options = new S7CommOptions
+            {
+                Port = port, Rack = rack, Slot = slot, Password = password, Timeout = timeout,
+                AllowWrite = settings.S7AllowWrite,
+                AllowInputAndPeripheryWrite = settings.S7AllowWrite && settings.S7AllowInputAndPeripheryWrite,
+                AllowStateChange = settings.S7AllowStateChange,
+                AllowDownload = settings.S7AllowDownload,
+                Audit = settings.S7Audit ? S7CommAuditLog.File(ViewerSettings.AuditFile) : null,
+            };
+            if (protocol == "s7comm")
+            {
+                await ConnectS7CommAsync(address, host, s7Options, protocol);
+                return;
+            }
+            ConnectButton.IsEnabled = false;
+            SetBusy(true, $"Identifying the CPU at {address} …");
+            var family = await S7CommConnection.DetectFamilyAsync(host, s7Options);
+            ConnectButton.IsEnabled = true;
+            if (family is not null and not S7CommFamily.S7_1200 and not S7CommFamily.S7_1500)
+            {
+                await ConnectS7CommAsync(address, host, s7Options, protocol);
+                return;
+            }
+        }
+        var options = new S7CommPlusOptions
+        {
+            Port = port,
             Password = password,
-            Timeout = TimeSpan.FromSeconds(Math.Clamp(settings.OnlineTimeoutSeconds, 1, 600)),
+            Timeout = timeout,
         };
         ConnectButton.IsEnabled = false;
-        SetBusy(true, $"Connecting to {host} …");
-        PlcConnection? plc = null;
+        SetBusy(true, $"Connecting to {address} …");
+        S7CommPlusConnection? plc = null;
         try
         {
-            plc = await PlcConnection.ConnectAsync(host, options);
+            plc = await S7CommPlusConnection.ConnectAsync(host, options);
             var blocks = await plc.GetBlocksAsync();
             _plc = plc;
             _onlineCts = new CancellationTokenSource();
-            _onlineNode = BuildOnlineNode(host, blocks);
+            _onlineNode = BuildOnlineNode(address, blocks);
             _top.Add(_onlineNode);
             _assessments.Clear();
             _onlineLog.Clear();
             _onlineSimulation = false;
-            OnlineLog($"Connected to {host}, {(plc.IsEncrypted ? "encrypted" : "not encrypted")}, {blocks.Count} blocks");
+            OnlineLog($"Connected to {address}, {(plc.IsEncrypted ? "encrypted" : "not encrypted")}, {blocks.Count} blocks");
             _ = AssessBlocksAsync(plc, _onlineNode, _onlineCts.Token);
             ConnectText.Text = "Disconnect";
-            if (!App.Batch)
-            {
-                var changed = settings.Clone();
-                changed.LastOnlineHost = host;
-                changed.Save();
-            }
-            SetBusy(false, $"Connected to {host}  ·  {(plc.IsEncrypted ? "encrypted" : "not encrypted")}  ·  read-only");
+            SaveConnection(address, protocol);
+            SetBusy(false, $"Connected to {address}  ·  {(plc.IsEncrypted ? "encrypted" : "not encrypted")}  ·  read-only");
             _onlineNode.Children[0].IsSelected = true;
         }
         catch (Exception ex)
@@ -162,6 +190,9 @@ public partial class MainWindow
         _onlineCts = null;
         var plc = _plc;
         _plc = null;
+        var s7 = _s7;
+        _s7 = null;
+        _s7Options = null;
         if (_onlineNode != null)
         {
             var shown = Tree.SelectedItem as TreeNode;
@@ -179,6 +210,7 @@ public partial class MainWindow
         ConnectText.Text = "Connect to CPU";
         // closing ends the session; it waits for a request in progress, so not on the UI thread
         if (plc != null) Task.Run(plc.Dispose);
+        if (s7 != null) Task.Run(s7.Dispose);
         SetBusy(false, status);
     }
 
@@ -191,6 +223,8 @@ public partial class MainWindow
         _onlineCts?.Cancel();
         _plc?.Dispose();
         _plc = null;
+        _s7?.Dispose();
+        _s7 = null;
         base.OnClosed(e);
     }
 
@@ -264,6 +298,11 @@ public partial class MainWindow
 
     private IEnumerable<(string Header, Func<UIElement> Create)> OnlineTabs(TreeNode node)
     {
+        if (_s7 != null)
+        {
+            foreach (var tab in S7CommTabs(node)) yield return tab;
+            yield break;
+        }
         if (_plc is not { } plc || _onlineCts is not { } cts) yield break;
         var stop = cts.Token;
         switch (node.Kind)
@@ -345,7 +384,7 @@ public partial class MainWindow
 
     /// <summary>Program status of a code block: started by the user after a confirmation, stopped with the button, by
     /// leaving the tab or by disconnecting.</summary>
-    private UIElement ProgramStatus(PlcConnection plc, OnlineBlock block)
+    private UIElement ProgramStatus(S7CommPlusConnection plc, OnlineBlock block)
     {
         var start = new Button { Content = "Start monitoring", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left };
         _monitorStart = start;

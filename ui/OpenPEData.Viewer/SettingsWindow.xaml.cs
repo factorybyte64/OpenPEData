@@ -7,8 +7,8 @@ using OpenPEData.Viewer.Updates;
 
 namespace OpenPEData.Viewer;
 
-/// <summary>Dialog "Settings": the persistent settings of the viewer in categories (General, Display, Export, Updates,
-/// About). Saved on OK: <see cref="ViewerSettings"/> in settings.json, the updater in updates.json.</summary>
+/// <summary>Dialog "Settings": the persistent settings of the viewer in categories (General, Display, Export, Online,
+/// Updates, Changelog, About). Saved on OK: <see cref="ViewerSettings"/> in settings.json, the updater in updates.json.</summary>
 public partial class SettingsWindow : Window
 {
     private readonly UpdateSettings _updates = UpdateSettings.Load();
@@ -18,9 +18,6 @@ public partial class SettingsWindow : Window
     /// <summary>The user clicked "Show versions and install…": the settings are saved and the caller opens the
     /// update dialog.</summary>
     public bool ShowUpdatesRequested { get; private set; }
-
-    /// <summary>Software rendering changed: the caller tells the user that it applies after a restart.</summary>
-    public bool RestartNeeded { get; private set; }
 
     public SettingsWindow(string? page = null)
     {
@@ -32,6 +29,7 @@ public partial class SettingsWindow : Window
             ("", "Export", PageExport),
             ("\uE839", "Online", PageOnline),
             ("", "Updates", PageUpdates),
+            ("\uE81C", "Changelog", PageChangelog),
             ("", "About", PageAbout),
         ];
         foreach (var (glyph, title, _) in _pages)
@@ -49,11 +47,19 @@ public partial class SettingsWindow : Window
         ReopenBox.IsChecked = _settings.ReopenLastProject;
         LastProjectText.Text = string.IsNullOrEmpty(_settings.LastProject) ? "No project opened yet." : "Last project: " + _settings.LastProject;
         RuntimeVisibilityBox.IsChecked = _settings.RuntimeVisibility;
-        SoftwareRenderBox.IsChecked = _settings.SoftwareRendering;
         SeparatorBox.SelectedItem = SeparatorBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _settings.CsvSeparator)
                                     ?? SeparatorBox.Items[0];
         BomBox.IsChecked = _settings.CsvByteOrderMark;
         OnlineTimeoutBox.Text = _settings.OnlineTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        AllowWriteBox.IsChecked = _settings.S7AllowWrite;
+        AllowIoBox.IsChecked = _settings.S7AllowInputAndPeripheryWrite;
+        AllowIoBox.IsEnabled = _settings.S7AllowWrite;
+        AllowWriteBox.Checked += (_, _) => AllowIoBox.IsEnabled = true;
+        AllowWriteBox.Unchecked += (_, _) => { AllowIoBox.IsEnabled = false; AllowIoBox.IsChecked = false; };
+        AllowStateBox.IsChecked = _settings.S7AllowStateChange;
+        AllowDownloadBox.IsChecked = _settings.S7AllowDownload;
+        AuditBox.IsChecked = _settings.S7Audit;
+        AuditPathText.Text = ViewerSettings.AuditFile;
 
         AutoCheckBox.IsChecked = _updates.AutoCheck;
         PrereleaseBox.IsChecked = _updates.IncludePrereleases;
@@ -67,6 +73,8 @@ public partial class SettingsWindow : Window
         ParserText.Text = ParserRunner.BackendDescription();
         FolderText.Text = ViewerSettings.Folder;
         FooterHint.Text = "Saved in " + ViewerSettings.Folder;
+        Changelog.Fill(ChangelogList, this);
+        FillLicenseTabs();
 
         Nav.SelectedIndex = Math.Max(0, Array.FindIndex(_pages, p => string.Equals(p.Title, page, StringComparison.OrdinalIgnoreCase)));
     }
@@ -81,10 +89,13 @@ public partial class SettingsWindow : Window
     {
         _settings.ReopenLastProject = ReopenBox.IsChecked == true;
         _settings.RuntimeVisibility = RuntimeVisibilityBox.IsChecked == true;
-        RestartNeeded = _settings.SoftwareRendering != (SoftwareRenderBox.IsChecked == true);
-        _settings.SoftwareRendering = SoftwareRenderBox.IsChecked == true;
         _settings.CsvSeparator = (SeparatorBox.SelectedItem as ComboBoxItem)?.Tag as string ?? ";";
         _settings.CsvByteOrderMark = BomBox.IsChecked == true;
+        _settings.S7AllowWrite = AllowWriteBox.IsChecked == true;
+        _settings.S7AllowInputAndPeripheryWrite = _settings.S7AllowWrite && AllowIoBox.IsChecked == true;
+        _settings.S7AllowStateChange = AllowStateBox.IsChecked == true;
+        _settings.S7AllowDownload = AllowDownloadBox.IsChecked == true;
+        _settings.S7Audit = AuditBox.IsChecked == true;
         if (int.TryParse(OnlineTimeoutBox.Text.Trim(), out var seconds) && seconds is >= 1 and <= 600) _settings.OnlineTimeoutSeconds = seconds;
         _settings.Save();
 
@@ -114,4 +125,25 @@ public partial class SettingsWindow : Window
 
     private void OnOpenProjectPage(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo(GitHubReleases.RepoUrl) { UseShellExecute = true });
+
+    /// <summary>LICENSE, NOTICE and THIRD-PARTY-NOTICES.md, embedded in the viewer, one tab each.</summary>
+    private void FillLicenseTabs()
+    {
+        foreach (var (header, name) in new[] { ("License", "LICENSE"), ("Notice", "NOTICE"), ("Third-party notices", "THIRD-PARTY-NOTICES.md") })
+        {
+            using var stream = typeof(SettingsWindow).Assembly.GetManifestResourceStream(name);
+            var text = stream is null ? name + " is not part of this build." : new StreamReader(stream).ReadToEnd();
+            LicenseTabs.Items.Add(new TabItem
+            {
+                Header = header,
+                Content = new TextBox
+                {
+                    Text = text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine), IsReadOnly = true, IsReadOnlyCaretVisible = false,
+                    BorderThickness = new Thickness(0), Padding = new Thickness(6, 4, 6, 4), TextWrapping = TextWrapping.Wrap,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                },
+            });
+        }
+    }
 }

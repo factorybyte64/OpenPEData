@@ -1,7 +1,7 @@
 using System.Globalization;
-using OpenPEData.Online;
-using OpenPEData.Online.Diagnostics;
-using OpenPEData.Online.Protocol;
+using OpenPEData.Online.S7CommPlus;
+using OpenPEData.Online.S7CommPlus.Diagnostics;
+using OpenPEData.Online.S7CommPlus.Protocol;
 
 namespace OpenPEData.Cli;
 

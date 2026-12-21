@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using OpenPEData.Projects.Tia;
 
 namespace OpenPEData.Tests;
 
@@ -19,8 +20,8 @@ public static class Assert
 
     public static void Eq(object? expected, object? actual, string what)
     {
-        if (!Equals(expected, actual) && !(expected is not null && actual is not null && Runtime.Py.Eq(expected, actual)))
-            throw new TestFailure($"{what}: expected {Runtime.Py.Repr(expected)}, got {Runtime.Py.Repr(actual)}");
+        if (!Equals(expected, actual) && !(expected is not null && actual is not null && Projects.Tia.Runtime.Py.Eq(expected, actual)))
+            throw new TestFailure($"{what}: expected {Projects.Tia.Runtime.Py.Repr(expected)}, got {Projects.Tia.Runtime.Py.Repr(actual)}");
     }
 
     public static T Throws<T>(Action a, string what) where T : Exception
@@ -52,8 +53,8 @@ public sealed class Check(string name)
         lock (fails)
         {
             n++;
-            if (!Equals(expected, actual) && !(expected is not null && actual is not null && Runtime.Py.Eq(expected, actual)))
-                fails.Add($"{what}: expected {Trim(Runtime.Py.Repr(expected))}, got {Trim(Runtime.Py.Repr(actual))}");
+            if (!Equals(expected, actual) && !(expected is not null && actual is not null && Projects.Tia.Runtime.Py.Eq(expected, actual)))
+                fails.Add($"{what}: expected {Trim(Projects.Tia.Runtime.Py.Repr(expected))}, got {Trim(Projects.Tia.Runtime.Py.Repr(actual))}");
         }
     }
 
@@ -82,7 +83,7 @@ public sealed class Check(string name)
 
 public static class Program
 {
-    /// <summary>Repository root (contains dotnet\ and samples\).</summary>
+    /// <summary>Repository root (contains dotnet\ and samples.lock.json; the test projects are in samples\, see eng\Get-Samples.ps1).</summary>
     public static string Root { get; private set; } = "";
 
     /// <summary>Reference outputs of the Python CLI (dotnet\tools\run_cli.py &lt;dir&gt; python).</summary>
@@ -100,7 +101,7 @@ public static class Program
     static string FindRoot()
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);
-        while (d is not null && !(Directory.Exists(Path.Combine(d.FullName, "dotnet")) && Directory.Exists(Path.Combine(d.FullName, "samples"))))
+        while (d is not null && !(Directory.Exists(Path.Combine(d.FullName, "dotnet")) && File.Exists(Path.Combine(d.FullName, "samples.lock.json"))))
             d = d.Parent;
         return d?.FullName ?? Directory.GetCurrentDirectory();
     }
@@ -124,6 +125,21 @@ public static class Program
         {
             DifferentialTests.WriteBaseline(filter[1], Path.Combine(Root, "dotnet", "tests", "OpenPEData.Tests", "baseline.json"));
             return 0;
+        }
+        if (filter.Count == 2 && filter[0] == "--update-baseline")
+        {
+            DifferentialTests.UpdateBaseline(filter[1], Path.Combine(Root, "dotnet", "tests", "OpenPEData.Tests", "baseline.json"));
+            return 0;
+        }
+        if (filter.Count == 1 && filter[0] == "--write-public-api")
+        {
+            ArchitectureTests.WritePublicApi(Path.Combine(Root, "dotnet", "tests", "OpenPEData.Tests", "public-api.txt"));
+            return 0;
+        }
+        if (!Directory.Exists(Path.Combine(Root, "samples")))
+        {
+            Console.WriteLine($"Test projects missing in {Path.Combine(Root, "samples")}: run pwsh eng/Get-Samples.ps1");
+            return 2;
         }
         var tests = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static))
             .Where(m => m.GetCustomAttribute<TestAttribute>() is not null)
