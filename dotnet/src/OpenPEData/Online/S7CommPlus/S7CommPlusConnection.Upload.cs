@@ -17,7 +17,8 @@ public sealed partial class S7CommPlusConnection
 {
     /// <summary>
     /// Reads the whole program of the CPU into a folder: every OB, FB, FC, UDT and DB as external source
-    /// (<c>source/</c>: .scl, .db, .udt, .awl), as SIMATIC SD document (<c>sd/</c>: .s7dcl, .s7res) and as readable
+    /// (<c>source/</c>: .scl, .db, .udt, .awl), as document for the import into TIA Portal V21 (<c>sd/</c>: SIMATIC SD
+    /// .s7dcl and .s7res; STL blocks as .awl, GRAPH blocks as SimaticML .xml, which SIMATIC SD does not cover) and as readable
     /// text (<c>&lt;type&gt;/</c>), the current values of every data block and the PLC tags as CSV, and an index
     /// (<c>README.md</c>). Nothing is written to the CPU.
     /// </summary>
@@ -74,20 +75,26 @@ public sealed partial class S7CommPlusConnection
                         file = sf;
                     }
                     Directory.CreateDirectory(Path.Combine(folder, "sd"));
-                    var (doc, res) = SdWriter.Write(model);
-                    await File.WriteAllTextAsync(Path.Combine(folder, "sd", safe + ".s7dcl"), doc, bom, ct).ConfigureAwait(false);
-                    if (res is not null)
-                        await File.WriteAllTextAsync(Path.Combine(folder, "sd", safe + ".s7res"), res, bom, ct).ConfigureAwait(false);
-                    file += (file.Length > 0 ? ", " : "") + Path.Combine("sd", safe + ".s7dcl");
+                    try
+                    {
+                        var documents = BlockDocument.Write(model);
+                        foreach (var (extension, content) in documents)
+                            await File.WriteAllTextAsync(Path.Combine(folder, "sd", safe + extension), content, bom, ct).ConfigureAwait(false);
+                        file += (file.Length > 0 ? ", " : "") + Path.Combine("sd", safe + documents[0].extension);
+                    }
+                    catch (NotSupportedException ex)
+                    {
+                        note = "no document for the import: " + ex.Message;
+                    }
                     if (src.Source is not null)
                     {
                         string rf = Path.Combine(b.Type, baseName + ".scl");
                         await File.WriteAllTextAsync(Path.Combine(folder, rf), src.Source, ct).ConfigureAwait(false);
                         file = rf + ", " + file;
                         if (src.Source.Contains("/*?", StringComparison.Ordinal) || src.Source.Contains("<Ref ", StringComparison.Ordinal))
-                            note = "contains unmapped tokens";
+                            note += (note.Length > 0 ? "; " : "") + "contains unmapped tokens";
                     }
-                    else note = "source not rendered: " + src.SourceError;
+                    else note += (note.Length > 0 ? "; " : "") + "source not rendered: " + src.SourceError;
                     if (keepXml)
                     {
                         string xdir = Path.Combine(dir, baseName + "_xml");
@@ -147,6 +154,12 @@ public sealed partial class S7CommPlusConnection
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 problems.Add("PLC tags: " + ex.Message);
+            }
+            if (Directory.EnumerateFiles(Path.Combine(folder, "sd"), "*.awl").Any())
+            {
+                index.AppendLine();
+                index.AppendLine("Import of `sd` into TIA Portal V21: the `.s7dcl` and `.xml` files first, then compile, then the `.awl` files as external sources " +
+                                 "(they need compiled data blocks), then the instance data blocks of the STL blocks.");
             }
             index.AppendLine();
             index.AppendLine($"{program.Count} blocks, {program.Count - failed} read, {failed} failed, {problems.Count} with notes; " +

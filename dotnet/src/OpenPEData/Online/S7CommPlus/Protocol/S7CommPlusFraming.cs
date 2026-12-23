@@ -10,6 +10,23 @@ internal static class S7CommPlusFraming
 {
     public const byte ProtocolId = 0x72;
 
+    /// <summary>Most bytes of one fragment: 1024 of the TPDU less the headers of TPKT, COTP, TLS and S7CommPlus and the
+    /// trailer.</summary>
+    public const int MaxFragment = 987;
+
+    /// <summary>Splits a request that is too long for one frame. Only the last fragment is followed by the trailer.</summary>
+    public static IEnumerable<byte[]> Fragments(byte version, byte[] data)
+    {
+        for (int at = 0; at == 0 || at < data.Length; at += MaxFragment)
+        {
+            bool last = at + MaxFragment >= data.Length;
+            byte[] framed = Frame(version, data.AsSpan(at, last ? data.Length - at : MaxFragment));
+            yield return last ? framed : framed[..^TrailerLength];
+        }
+    }
+
+    private const int TrailerLength = 4;
+
     public static byte[] Frame(byte version, ReadOnlySpan<byte> data)
     {
         var buf = new byte[4 + data.Length + 4];

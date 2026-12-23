@@ -1300,6 +1300,19 @@ namespace OpenPEData.Online.S7CommPlus
     OnlineProfinetInterface: new(System.String StationName, System.String MacAddress, System.String IpAddress, System.String SubnetMask, System.String Router, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlinePort> Ports)
     OnlineProfinetInterface: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineProfinetInterface left, OpenPEData.Online.S7CommPlus.OnlineProfinetInterface right)
     OnlineProfinetInterface: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineProfinetInterface left, OpenPEData.Online.S7CommPlus.OnlineProfinetInterface right)
+  sealed class OnlineSample
+    OnlineSample: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineSample other)
+    OnlineSample: System.Boolean Equals(System.Object obj)
+    OnlineSample: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineValue> Values { get; set; }
+    OnlineSample: System.DateTime TimestampUtc { get; set; }
+    OnlineSample: System.Int32 GetHashCode()
+    OnlineSample: System.Int64 Number { get; set; }
+    OnlineSample: System.String ToString()
+    OnlineSample: System.TimeSpan Duration { get; set; }
+    OnlineSample: System.Void Deconstruct(out System.Int64 Number, out System.DateTime TimestampUtc, out System.TimeSpan Duration, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineValue> Values)
+    OnlineSample: new(System.Int64 Number, System.DateTime TimestampUtc, System.TimeSpan Duration, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineValue> Values)
+    OnlineSample: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineSample left, OpenPEData.Online.S7CommPlus.OnlineSample right)
+    OnlineSample: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineSample left, OpenPEData.Online.S7CommPlus.OnlineSample right)
   sealed class OnlineUploadResult
     OnlineUploadResult: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineUploadResult other)
     OnlineUploadResult: System.Boolean Equals(System.Object obj)
@@ -1313,6 +1326,21 @@ namespace OpenPEData.Online.S7CommPlus
     OnlineUploadResult: new(System.String Folder, System.Int32 Blocks, System.Int32 Failed, System.Collections.Generic.IReadOnlyList<System.String> Problems)
     OnlineUploadResult: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineUploadResult left, OpenPEData.Online.S7CommPlus.OnlineUploadResult right)
     OnlineUploadResult: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineUploadResult left, OpenPEData.Online.S7CommPlus.OnlineUploadResult right)
+  sealed class OnlineValue
+    OnlineValue: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineValue other)
+    OnlineValue: System.Boolean Equals(System.Object obj)
+    OnlineValue: System.Boolean Succeeded { get; }
+    OnlineValue: System.Int32 GetHashCode()
+    OnlineValue: System.Object Value { get; set; }
+    OnlineValue: System.String DataType { get; set; }
+    OnlineValue: System.String Error { get; set; }
+    OnlineValue: System.String Name { get; set; }
+    OnlineValue: System.String Text { get; }
+    OnlineValue: System.String ToString()
+    OnlineValue: System.Void Deconstruct(out System.String Name, out System.String DataType, out System.Object Value, out System.String Error)
+    OnlineValue: new(System.String Name, System.String DataType, System.Object Value, System.String Error)
+    OnlineValue: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.OnlineValue left, OpenPEData.Online.S7CommPlus.OnlineValue right)
+    OnlineValue: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.OnlineValue left, OpenPEData.Online.S7CommPlus.OnlineValue right)
   sealed class OnlineValueChange
     OnlineValueChange: System.Boolean Equals(OpenPEData.Online.S7CommPlus.OnlineValueChange other)
     OnlineValueChange: System.Boolean Equals(System.Object obj)
@@ -1373,9 +1401,35 @@ namespace OpenPEData.Online.S7CommPlus
     PlcStatus: new(System.String OperatingState, System.String OrderNumber, System.String SerialNumber, System.String Firmware, System.Int32? HardwareVersion, System.Int32? ProtectionLevel, System.TimeSpan? LastCycle, System.TimeSpan? ShortestCycle, System.TimeSpan? LongestCycle)
     PlcStatus: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.PlcStatus left, OpenPEData.Online.S7CommPlus.PlcStatus right)
     PlcStatus: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.PlcStatus left, OpenPEData.Online.S7CommPlus.PlcStatus right)
+  sealed class PollConnectionState
+    PollConnectionState: System.Boolean Equals(OpenPEData.Online.S7CommPlus.PollConnectionState other)
+    PollConnectionState: System.Boolean Equals(System.Object obj)
+    PollConnectionState: System.Boolean IsConnected { get; set; }
+    PollConnectionState: System.DateTime TimestampUtc { get; set; }
+    PollConnectionState: System.Int32 GetHashCode()
+    PollConnectionState: System.String Error { get; set; }
+    PollConnectionState: System.String ToString()
+    PollConnectionState: System.TimeSpan? RetryIn { get; set; }
+    PollConnectionState: System.Void Deconstruct(out System.Boolean IsConnected, out System.DateTime TimestampUtc, out System.String Error, out System.TimeSpan? RetryIn)
+    PollConnectionState: new(System.Boolean IsConnected, System.DateTime TimestampUtc, System.String Error, System.TimeSpan? RetryIn)
+    PollConnectionState: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.PollConnectionState left, OpenPEData.Online.S7CommPlus.PollConnectionState right)
+    PollConnectionState: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.PollConnectionState left, OpenPEData.Online.S7CommPlus.PollConnectionState right)
+  sealed class PollOptions
+    PollOptions: System.Boolean Equals(OpenPEData.Online.S7CommPlus.PollOptions other)
+    PollOptions: System.Boolean Equals(System.Object obj)
+    PollOptions: System.Boolean OnlyChanges { get; set; }
+    PollOptions: System.IProgress<OpenPEData.Online.S7CommPlus.PollConnectionState> Connection { get; set; }
+    PollOptions: System.Int32 GetHashCode()
+    PollOptions: System.String ToString()
+    PollOptions: System.TimeSpan Interval { get; set; }
+    PollOptions: System.TimeSpan MaxReconnectDelay { get; set; }
+    PollOptions: new()
+    PollOptions: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.PollOptions left, OpenPEData.Online.S7CommPlus.PollOptions right)
+    PollOptions: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.PollOptions left, OpenPEData.Online.S7CommPlus.PollOptions right)
   sealed class S7CommPlusConnection
     S7CommPlusConnection: System.Boolean IsEncrypted { get; }
     S7CommPlusConnection: System.Collections.Generic.IAsyncEnumerable<OpenPEData.Online.S7CommPlus.BlockMonitorSample> MonitorBlockAsync(System.String type, System.Int32 number, OpenPEData.Online.S7CommPlus.BlockMonitorOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Collections.Generic.IAsyncEnumerable<OpenPEData.Online.S7CommPlus.OnlineSample> PollValuesAsync(System.Collections.Generic.IReadOnlyList<System.String> variables, System.TimeSpan? interval = null, System.Boolean onlyChanges = false, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Collections.Generic.IAsyncEnumerable<OpenPEData.Online.S7CommPlus.OnlineValueChange> WatchAsync(System.Collections.Generic.IReadOnlyList<System.String> variables, System.TimeSpan? cycle = null, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.String Host { get; }
     S7CommPlusConnection: System.Threading.Tasks.Task SetOperatingStateAsync(OpenPEData.Online.S7CommPlus.PlcOperatingState state, System.Threading.CancellationToken cancellationToken = null)
@@ -1392,6 +1446,7 @@ namespace OpenPEData.Online.S7CommPlus
     S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineAlarm>> ReadAlarmsAsync(System.Boolean german = false, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineBlock>> GetBlocksAsync(System.Boolean includeSystemObjects = false, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineCallEnvironment>> ReadCallEnvironmentsAsync(System.String type, System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineValue>> ReadValuesAsync(System.Collections.Generic.IReadOnlyList<System.String> variables, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineVariable>> ReadTagsAsync(System.Boolean withValues = true, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.OnlineWriteResult>> WriteValuesAsync(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> values, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.ValueTask DisposeAsync()
@@ -1412,6 +1467,8 @@ namespace OpenPEData.Online.S7CommPlus
     S7CommPlusOptions: new()
     S7CommPlusOptions: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.S7CommPlusOptions left, OpenPEData.Online.S7CommPlus.S7CommPlusOptions right)
     S7CommPlusOptions: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.S7CommPlusOptions left, OpenPEData.Online.S7CommPlus.S7CommPlusOptions right)
+  static class S7CommPlusPoller
+    S7CommPlusPoller: static System.Collections.Generic.IAsyncEnumerable<OpenPEData.Online.S7CommPlus.OnlineSample> RunAsync(System.String host, System.Collections.Generic.IReadOnlyList<System.String> variables, OpenPEData.Online.S7CommPlus.S7CommPlusOptions connection = null, OpenPEData.Online.S7CommPlus.PollOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 namespace OpenPEData.Projects.Step7
   sealed class NotAStep7ProjectException : OpenPEData.OpenPEDataException
     NotAStep7ProjectException: new(System.String message, System.String path = null, System.Exception inner = null)

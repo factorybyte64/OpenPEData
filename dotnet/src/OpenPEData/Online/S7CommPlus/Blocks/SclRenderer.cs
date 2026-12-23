@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Xml.Linq;
+using OpenPEData.Online.S7CommPlus.Blocks.Export;
 
 namespace OpenPEData.Online.S7CommPlus.Blocks;
 
@@ -21,7 +21,7 @@ internal static class SclRenderer
     /// <param name="type">OB, FB, FC, DB or UDT.</param>
     /// <param name="interfaceXml">Decompressed InterfaceDescription (attribute 2544), or null.</param>
     /// <param name="commentsXml">Decompressed LineComments (attribute 2546), or null.</param>
-    /// <param name="bodyXmls">Decompressed BodyDescription parts (attribute 2533), in order.</param>
+    /// <param name="bodyXmls">Decompressed BodyDescription parts (attribute 2533), in any order.</param>
     /// <param name="typeNameOf">Resolves a RID (e.g. a UDT 0x89FDxxxx) to a type name, or null.</param>
     /// <param name="intRefDataXml">Decompressed IntRefData (attribute 2583): names of referenced objects.</param>
     public static string RenderBlock(string type, int number, string name, string? interfaceXml,
@@ -43,44 +43,28 @@ internal static class SclRenderer
             "UDT" => "TYPE",
             _ => type,
         };
-        string? fcReturn = null;
         XElement? intfRoot = interfaceXml is null ? null : XDocument.Parse(interfaceXml).Root;
-        var comments = ParseComments(commentsXml);
-
-        if (type == "FC" && intfRoot is not null)
-            fcReturn = FindSections(intfRoot).FirstOrDefault(s => s.kind == "Return").members?.FirstOrDefault() is { } rm
-                ? TypeName(rm, ParseHex((string?)rm.Attribute("RID")), typeNameOf) : "Void";
+        var intf = BlockInterface.Parse(intfRoot, type, BlockInterface.ParseComments(commentsXml), typeNameOf, valuesInDeclaration: true);
 
         sb.Append(kw).Append(" \"").Append(name).Append('"');
-        if (fcReturn is not null) sb.Append(" : ").Append(fcReturn);
+        if (intf.FcReturnType is { } fcReturn) sb.Append(" : ").Append(fcReturn);
         sb.AppendLine();
         sb.AppendLine($"// {type}{number}, read from the CPU");
 
-        // Instance DB: the interface is the FB's (Part Kind="Values" wrapping the FB's BlockSource).
-        string? instanceOf = type == "DB" && intfRoot?.Elements("Part").FirstOrDefault() is { } p0 &&
-                             (string?)p0.Attribute("Kind") == "Values"
-            ? p0.Descendants("Part").Select(x => (string?)x.Attribute("Block")).FirstOrDefault(b => b is not null)
-            : null;
-        if (instanceOf is not null)
+        if (intf.InstanceOf is { } instanceOf)
         {
             sb.Append('"').Append(instanceOf).AppendLine("\"   // instance DB");
             sb.AppendLine();
             sb.AppendLine("BEGIN");
         }
         else if (intfRoot is not null)
-        {
-            var values = ParseValues(intfRoot);
-            if (type is "DB" or "UDT")
-                RenderDbInterface(sb, intfRoot, values, comments, typeNameOf, type == "UDT");
-            else
-                RenderCodeInterface(sb, intfRoot, values, comments, typeNameOf);
-        }
+            RenderInterface(sb, intf, type);
 
         if (type is not ("DB" or "UDT"))
         {
             sb.AppendLine();
             sb.AppendLine("BEGIN");
-            var networks = bodyXmls.SelectMany(ParseNetworks).ToList();
+            var networks = BlockNetworks.Parse(bodyXmls);
             if (networks.Any(nw => ((string?)nw.Attribute("Lang") ?? "").StartsWith("GRAPH", StringComparison.Ordinal)))
             {
                 foreach (string line in GraphRenderer.Render(networks, refNames, paramSections))
@@ -92,7 +76,7 @@ internal static class SclRenderer
                 foreach (var net in networks)
                 {
                     n++;
-                    foreach (string line in RenderNetwork(net, n, titles, refNames, paramSections))
+                    foreach (string line in RenderNetwork(net, n, titles, refNames, paramSections, intRefRoot))
                         sb.Append("    ").AppendLine(line);
                 }
             }
@@ -111,7 +95,7 @@ internal static class SclRenderer
 
     /// <summary>One network as text lines: SCL token tree, LAD/FBD as SCL, STL statements.</summary>
     internal static IEnumerable<string> RenderNetwork(XElement net, int n, Dictionary<string, string> titles,
-        Dictionary<string, string> refNames, Dictionary<string, Dictionary<string, string>> paramSections)
+        Dictionary<string, string> refNames, Dictionary<string, Dictionary<string, string>> paramSections, XElement? intRef = null)
     {
         string lang = (string?)net.Attribute("Lang") ?? "?";
         string title = (string?)net.Attribute("RefID") is { } rid && titles.TryGetValue(rid, out var t) ? ": " + t : "";
@@ -134,7 +118,7 @@ internal static class SclRenderer
         if (stl is not null)
         {
             yield return $"// ---- Network {n}{title} ({lang})";
-            foreach (string line in StlRenderer.Render(stl, refNames)) yield return line;
+            foreach (string line in StlRenderer.Render(stl, refNames, intRef)) yield return line;
             yield break;
         }
         yield return $"// ---- Network {n}{title} ({lang}): empty";
@@ -291,35 +275,11 @@ internal static class SclRenderer
 
     // ---------------------------------------------------------------- interface
 
-    /// <summary>
-    /// Interface sections (Input, Output, …, Return, Constant). Members live either in the section's
-    /// sub part (Payload/Member/Member) or, when that part is an empty placeholder, inline below the
-    /// section member of the root (seen for Return and Constant of an FC).
-    /// </summary>
-    private static IEnumerable<(string kind, List<XElement> members, XElement owner)> FindSections(XElement root)
+    private static void RenderInterface(StringBuilder sb, BlockInterface intf, string type)
     {
-        var blockPart = root.Elements("Part").FirstOrDefault();
-        var rootPayload = blockPart?.Element("Payload")?.Element("Root");
-        var subParts = blockPart?.Element("SubParts")?.Elements("Part").ToList() ?? new();
-        if (rootPayload is null || blockPart is null) yield break;
-        foreach (var m in rootPayload.Elements("Member"))
+        foreach (var (kind, members) in intf.Sections)
         {
-            string kind = (string?)m.Attribute("Name") ?? "";
-            int? idx = (int?)m.Attribute("SubPartIndex");
-            XElement? part = idx is int i && i < subParts.Count ? subParts[i] : null;
-            if (part is not null && !part.HasAttributes && !part.HasElements) part = null; // empty placeholder
-            var members = part?.Element("Payload")?.Element("Member")?.Elements("Member").ToList() ?? new();
-            if (members.Count == 0) members = m.Elements("Member").ToList();
-            yield return (kind, members, part ?? blockPart);
-        }
-    }
-
-    private static void RenderCodeInterface(StringBuilder sb, XElement root, Dictionary<string, string> values,
-        Dictionary<string, string> comments, Func<uint, string?>? typeNameOf)
-    {
-        foreach (var (kind, members, owner) in FindSections(root))
-        {
-            if (members.Count == 0 || kind == "Return") continue;
+            if (members.Count == 0 && type is not ("DB" or "UDT")) continue;
             string header = kind switch
             {
                 "Input" => "VAR_INPUT",
@@ -328,77 +288,47 @@ internal static class SclRenderer
                 "Static" => "VAR",
                 "Temp" => "VAR_TEMP",
                 "Constant" => "VAR CONSTANT",
+                "Struct" => "STRUCT",
                 _ => "VAR // " + kind,
             };
             sb.AppendLine("   " + header);
-            foreach (var m in members) RenderMember(sb, m, owner, "", 2, values, comments, typeNameOf);
-            sb.AppendLine("   END_VAR");
+            foreach (var m in members)
+            {
+                RenderMember(sb, m, 2);
+                // values inside a PLC data type or a multi-instance; a data block lists them after the declaration
+                if (type != "DB")
+                    foreach (var v in intf.OtherValues.Where(v => v.Path[0].name == m.Name))
+                        sb.Append("      // start value: ").Append(PathText(v)).Append(" := ").AppendLine(v.Value);
+            }
+            sb.AppendLine(kind == "Struct" ? "   END_STRUCT;" : "   END_VAR");
         }
-    }
-
-    private static void RenderDbInterface(StringBuilder sb, XElement root, Dictionary<string, string> values,
-        Dictionary<string, string> comments, Func<uint, string?>? typeNameOf, bool isType)
-    {
-        var blockPart = root.Elements("Part").FirstOrDefault();
-        var members = blockPart?.Element("Payload")?.Element("Root")?.Elements("Member").ToList() ?? new();
-        sb.AppendLine(isType ? "   STRUCT" : "   VAR");
-        foreach (var m in members) RenderMember(sb, m, blockPart!, "", 2, values, comments, typeNameOf);
-        sb.AppendLine(isType ? "   END_STRUCT;" : "   END_VAR");
-        if (!isType)
-        {
-            sb.AppendLine();
-            sb.AppendLine("BEGIN");
-        }
-    }
-
-    private static void RenderMember(StringBuilder sb, XElement m, XElement ownerPart, string parentPath, int depth,
-        Dictionary<string, string> values, Dictionary<string, string> comments, Func<uint, string?>? typeNameOf)
-    {
-        string name = (string?)m.Attribute("Name") ?? "?";
-        string id = (string?)m.Attribute("ID") ?? "";
-        string path = parentPath.Length == 0 ? id : parentPath + ":" + id;   // comment/value paths use ':' 
-        string ind = new(' ', depth * 3);
-        uint rid = ParseHex((string?)m.Attribute("RID"));
-        string? comment = comments.TryGetValue(path, out var c) ? c : null;
-
-        // Nested anonymous struct (RID 0x91…/0x92…, no Type): SubPartIndex points into the owner part's SubParts.
-        if (m.Attribute("Type") is null && (rid >> 24) is 0x91 or 0x92 && (int?)m.Attribute("SubPartIndex") is int si)
-        {
-            // Sub parts are listed at the nearest enclosing part that has a SubParts list (for UDT/DB
-            // the structure parts are flat under the block part, with indices relative to it).
-            var sub = ownerPart.AncestorsAndSelf("Part")
-                .Select(pp => pp.Element("SubParts")?.Elements("Part").ElementAtOrDefault(si))
-                .FirstOrDefault(x => x is not null);
-            sb.Append(ind).Append(Quote(name)).Append(" : Struct");
-            if (comment is not null) sb.Append("   // ").Append(comment);
-            sb.AppendLine();
-            var inner = sub?.Element("Payload")?.Element("Member")?.Elements("Member") ?? Enumerable.Empty<XElement>();
-            foreach (var im in inner) RenderMember(sb, im, sub!, path, depth + 1, values, comments, typeNameOf);
-            sb.Append(ind).AppendLine("END_STRUCT;");
-            return;
-        }
-
-        string type = TypeName(m, rid, typeNameOf);
-        sb.Append(ind).Append(Quote(name)).Append(" : ").Append(type);
-        if (values.TryGetValue(path, out var v)) sb.Append(" := ").Append(v);
-        sb.Append(';');
-        if (comment is not null) sb.Append("   // ").Append(comment);
+        if (type != "DB") return;
         sb.AppendLine();
+        sb.AppendLine("BEGIN");
+        foreach (var v in intf.OtherValues) sb.Append("   ").Append(PathText(v)).Append(" := ").Append(v.Value).AppendLine(";");
     }
 
-    private static string TypeName(XElement m, uint rid, Func<uint, string?>? typeNameOf)
+    private static string PathText(DbValue v) => string.Join(".", v.Path.Select(c => (c.name.StartsWith("/*", StringComparison.Ordinal) ? c.name : Quote(c.name)) + c.index));
+
+    private static void RenderMember(StringBuilder sb, ExportMember m, int depth)
     {
-        if ((string?)m.Attribute("Type") is { Length: > 0 } t) return t;
-        if ((rid & 0xFF000000) == 0x02000000 && (rid & 0x00FF0000) == 0)
-            return SoftType((int)(rid & 0xFFFF));
-        if (typeNameOf?.Invoke(rid) is { } n) return "\"" + n + "\"";
-        return $"/*RID 0x{rid:X8}*/";
+        string ind = new(' ', depth * 3);
+        string comment = string.Join(" | ", m.Comments.Values).Replace('\n', ' ').Replace("\r", "");
+        sb.Append(ind).Append(Quote(m.Name)).Append(" : ").Append(m.Type);
+        if (m.StartValue is { } v) sb.Append(" := ").Append(v);
+        else if (m.ArrayValues is { } list) sb.Append(" := [").Append(string.Join(", ", list)).Append(']');
+        if (!m.IsStruct) sb.Append(';');
+        if (comment.Length > 0) sb.Append("   // ").Append(comment);
+        sb.AppendLine();
+        if (!m.IsStruct) return;
+        foreach (var c in m.Children) RenderMember(sb, c, depth + 1);
+        sb.Append(ind).AppendLine("END_STRUCT;");
     }
 
     /// <summary>Softdatatype number → SCL type name (0x02000000 + n in type RIDs).</summary>
     public static string SoftType(int n) => n switch
     {
-        1 => "Bool", 2 => "Byte", 3 => "Char", 4 => "Word", 5 => "Int", 6 => "DWord", 7 => "DInt",
+        0 => "Void", 1 => "Bool", 2 => "Byte", 3 => "Char", 4 => "Word", 5 => "Int", 6 => "DWord", 7 => "DInt",
         8 => "Real", 9 => "Date", 10 => "Time_Of_Day", 11 => "Time", 12 => "S5Time",
         14 => "Date_And_Time", 19 => "String", 20 => "Pointer", 22 => "Any",
         23 => "Block_FB", 24 => "Block_FC", 25 => "Block_DB", 28 => "Counter", 29 => "Timer",
@@ -410,32 +340,4 @@ internal static class SclRenderer
 
     private static string Quote(string name) =>
         name.All(ch => char.IsLetterOrDigit(ch) || ch == '_') && !char.IsDigit(name[0]) ? name : "\"" + name + "\"";
-
-    private static uint ParseHex(string? s) =>
-        s is { Length: > 2 } && s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
-        uint.TryParse(s[2..], NumberStyles.HexNumber, null, out uint v) ? v : 0;
-
-    private static Dictionary<string, string> ParseValues(XElement root)
-    {
-        var d = new Dictionary<string, string>();
-        foreach (var v in root.Descendants().Where(e => e.Name.LocalName == "V"))
-            if ((string?)v.Attribute("p") is { } p && (string?)v.Attribute("v") is { } val) d.TryAdd(p, val);
-        return d;
-    }
-
-    private static Dictionary<string, string> ParseComments(string? xml)
-    {
-        var d = new Dictionary<string, string>();
-        if (string.IsNullOrWhiteSpace(xml)) return d;
-        XElement root;
-        try { root = XDocument.Parse(xml).Root!; } catch { return d; }
-        foreach (var c in root.Descendants().Where(e => e.Name.LocalName == "Comment"))
-        {
-            if ((string?)c.Attribute("Path") is not { } path) continue;
-            var entries = c.Elements().Where(e => e.Name.LocalName == "DictEntry").Select(e => e.Value).Where(s => s.Length > 0);
-            string text = string.Join(" | ", entries).Replace('\n', ' ').Replace("\r", "");
-            if (text.Length > 0) d.TryAdd(path, text);
-        }
-        return d;
-    }
 }

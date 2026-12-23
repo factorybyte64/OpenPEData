@@ -380,7 +380,7 @@ internal static class Pidx
         }
         else
         {
-            var bas = ProjectFiles.IsProjectFile(path) ? ProjectFiles.DirOf(path) : path;
+            var bas = ProjectFiles.FolderOf(path);
             var d = Path.Combine(bas, "IM", "SearchIndex");
             var names = Py.Sorted((Directory.Exists(d) ? Directory.EnumerateFileSystemEntries(d).Select(x => Path.GetFileName(x)) : [])
                 .Where(x => SegName.IsMatch(x)));

@@ -1015,12 +1015,19 @@ internal sealed class LadNetwork
             _ when Cmp.ContainsKey(g) => And(flow, Compare(g, uid)),
             "Sr" or "Rs" when pin is "q" or "Q" => FlipFlop(g, uid),
             "LRef" when pin == "Q" => TimerQ(uid),
-            _ when pin is "eno" or "ENO" => PinsOf(uid).Contains("en") ? In(uid, "en") : true,
+            // without DisableENO the instruction or the called block sets ENO, which is not recorded
+            _ when pin is "eno" or "ENO" => Eno(uid, Blocks.EnoSwitch.FollowsEn(p)),
             _ => null,
         };
         if (p.Elements(_ns + "Negated").Any(n => (string?)n.Attribute("PinName") == pin)) r = r is null ? null : !r;
         _memo[(uid, pin)] = r;
         return r;
+    }
+
+    private bool? Eno(string uid, bool followsEn)
+    {
+        bool? en = PinsOf(uid).Contains("en") ? In(uid, "en") : true;
+        return followsEn || en == false ? en : null;
     }
 
     /// <summary>SR / RS output: the operand after the box (recorded), else computed from the inputs.</summary>

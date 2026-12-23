@@ -379,7 +379,7 @@ public static class Program
             string.Join("|", new[] { "dataType", "tagTable", "plc", "comment.en-US", "texts.alarmText.en-US", "knowHowProtected", "opcUaServer" }
                 .Select(DetailViews.Caption)), "analysis: column captions in plain words");
         var filter = MainWindow.TiaFileFilter();
-        Eq(true, new[] { "*.ap21", "*.zap21", "*.al21", "*.zal21" }.All(filter.Split('|')[1].Split(';').Contains),
+        Eq(true, new[] { "*.ap21", "*.amc21", "*.als21", "*.zap21", "*.al21", "*.zal21" }.All(filter.Split('|')[1].Split(';').Contains),
             "open dialog: projects, archives and libraries of the supported versions");
         var html = AnalysisViews.Report.Html(ctx);
         Eq(true, html.Contains("<h2 id=\"plcTags\">PLC tags") && html.Contains("Start; &quot;button&quot;"), "analysis: report has lists, HTML encoded");

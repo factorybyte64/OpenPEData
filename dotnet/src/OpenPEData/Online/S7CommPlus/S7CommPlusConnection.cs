@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using OpenPEData.Online.S7CommPlus.Blocks;
 using OpenPEData.Online.S7CommPlus.Monitoring;
 using OpenPEData.Online.S7CommPlus.Protocol;
+using OpenPEData.Online.S7CommPlus.Values;
 
 namespace OpenPEData.Online.S7CommPlus;
 
@@ -208,7 +209,7 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
             {
                 var resolved = await ResolveAsync(variables, expand: true, ct).ConfigureAwait(false);
                 uint sub = await _client.CreateSubscriptionAsync(resolved.Select(r => r.Address).ToList(), cycleMs, ct).ConfigureAwait(false);
-                return (resolved.Select(r => r.Label).ToList(), resolved.Select(r => r.Softdatatype).ToList(), sub);
+                return (resolved.Select(r => r.Name).ToList(), resolved.Select(r => r.Softdatatype).ToList(), sub);
             }, cancellationToken).ConfigureAwait(false);
             try
             {
@@ -311,43 +312,66 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
     /// <summary>The loaded dictionaries, for the command line tool and the tests.</summary>
     internal BlobDecompressor Dictionaries => _dictionaries;
 
-    private sealed record Resolved(string Label, ItemAddress Address, int Softdatatype);
-
-    /// <summary>Resolves tag and data block variable names to item addresses.</summary>
-    private async Task<List<Resolved>> ResolveAsync(IReadOnlyList<string> names, bool expand, CancellationToken ct)
+    /// <summary>Resolves names to item addresses; a name that is not found is an error.</summary>
+    private async Task<List<ReadItem>> ResolveAsync(IReadOnlyList<string> names, bool expand, CancellationToken ct)
     {
-        var result = new List<Resolved>();
+        var found = await LookUpAsync(names, expand, wholeArrays: false, ct).ConfigureAwait(false);
+        if (found.FirstOrDefault(f => f.Error is not null)?.Error is { } error) throw new PlcConnectionException(error, Host);
+        return [.. found.SelectMany(f => f.Items)];
+    }
+
+    /// <summary>Looks up tag and data block variable names, one result per name. The addresses carry the checksum of the
+    /// symbol, so the CPU refuses them after the variable was changed.</summary>
+    /// <param name="expand">A structure or array stands for its elements.</param>
+    /// <param name="wholeArrays">An array that can be read as one item stays one item.</param>
+    private async Task<List<ReadTarget>> LookUpAsync(IReadOnlyList<string> names, bool expand, bool wholeArrays, CancellationToken ct)
+    {
+        var result = new List<ReadTarget>();
         List<CpuTag>? tags = null;
         var browsed = new Dictionary<string, List<DbVariable>>(StringComparer.Ordinal);
         var blocks = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
         foreach (string name in names)
         {
-            if (string.IsNullOrWhiteSpace(name)) throw new PlcConnectionException("A variable name is empty.", Host);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                result.Add(new ReadTarget([], "A variable name is empty."));
+                continue;
+            }
             if (name.StartsWith('%') || !name.Contains('.'))
             {
                 tags ??= await TagReader.ReadAsync(_client, false, ct).ConfigureAwait(false);
-                var t = TagReader.Find(tags, name) ?? throw new PlcConnectionException($"{name}: PLC tag not found.", Host);
-                result.Add(new Resolved(name, TagReader.ItemAddressOf(t), t.Softdatatype));
+                result.Add(TagReader.Find(tags, name) is { } t
+                    ? new ReadTarget([new ReadItem(name, t.TypeName, t.Softdatatype, TagReader.ItemAddressOf(t), null, null)], null)
+                    : new ReadTarget([], $"{name}: PLC tag not found."));
                 continue;
             }
             int dot = name.IndexOf('.');
             string dbName = name[..dot].Trim('"'), member = name[(dot + 1)..];
-            var db = blocks.FirstOrDefault(b => b.Type == "DB" && b.Name == dbName)
-                     ?? throw new PlcConnectionException($"{name}: data block \"{dbName}\" not found.", Host);
+            if (blocks.FirstOrDefault(b => b.Type == "DB" && b.Name == dbName) is not { } db)
+            {
+                result.Add(new ReadTarget([], $"{name}: data block \"{dbName}\" not found."));
+                continue;
+            }
             if (!browsed.TryGetValue(dbName, out var vars))
                 browsed[dbName] = vars = (await DbReader.BrowseAsync(_client, db, ct).ConfigureAwait(false)).vars;
-            var matches = vars.Where(v => v.Name == member ||
+            var items = new List<ReadItem>();
+            DbArray? taken = null;
+            foreach (var v in vars.Where(v => v.Name == member ||
                 (expand && (v.Name.StartsWith(member + ".", StringComparison.Ordinal) ||
-                            v.Name.StartsWith(member + "[", StringComparison.Ordinal)))).ToList();
-            if (matches.Count == 0)
-                throw new PlcConnectionException(expand ? $"{name}: variable not found."
-                    : $"{name}: variable not found (only elementary variables can be written).", Host);
-            foreach (var v in matches)
+                            v.Name.StartsWith(member + "[", StringComparison.Ordinal)))))
             {
-                var a = new ItemAddress(db.RelationId, DbValueActual);
-                a.Lid.AddRange(v.Lids);
-                result.Add(new Resolved(matches.Count == 1 ? name : $"{dbName}.{v.Name}", a, v.Softdatatype));
+                var array = wholeArrays && v.Name != member && WireValue.ReadsAsArray(v.Softdatatype) ? v.Array : null;
+                if (array is not null && ReferenceEquals(array, taken)) continue;   // a further element of the same array
+                taken = array;
+                var a = new ItemAddress(db.RelationId, DbValueActual) { SymbolCrc = v.SymbolCrc };
+                a.Lid.AddRange(array?.Lids ?? v.Lids);
+                items.Add(new ReadItem($"{dbName}.{array?.Name ?? v.Name}",
+                    array is null ? v.TypeName : $"Array[{array.LowerBound}..{array.LowerBound + array.Count - 1}] of {v.TypeName}",
+                    v.Softdatatype, a, array?.Count, v.StrLen));
             }
+            if (items.Count == 1) items[0] = items[0] with { Name = name };
+            result.Add(items.Count > 0 ? new ReadTarget(items, null) : new ReadTarget([], expand ? $"{name}: variable not found."
+                : $"{name}: variable not found (only elementary variables can be written)."));
         }
         return result;
     }

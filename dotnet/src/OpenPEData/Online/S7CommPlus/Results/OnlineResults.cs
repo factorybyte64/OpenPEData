@@ -70,3 +70,29 @@ public sealed record OnlineWriteResult(string Name, string? Error)
     /// <summary>True if the CPU accepted the value.</summary>
     public bool Succeeded => Error is null;
 }
+
+/// <summary>A value that <see cref="S7CommPlusConnection.ReadValuesAsync"/> reads.</summary>
+/// <param name="Name">The variable as it was requested, with the member path for a structure.</param>
+/// <param name="DataType">Data type, e.g. "Int" or "Array[1..10] of Int"; empty if the variable was not found.</param>
+/// <param name="Value">Numbers, <c>bool</c> and strings as the .NET type, an array as an array of it (e.g. <c>short[]</c>);
+/// dates, times and other types as text in the notation of the block editors. Null together with <paramref name="Error"/>.</param>
+/// <param name="Error">Why the value was not read; null on success.</param>
+public sealed record OnlineValue(string Name, string DataType, object? Value, string? Error)
+{
+    internal int Softdatatype { get; init; }
+
+    /// <summary>True if the value was read.</summary>
+    public bool Succeeded => Error is null;
+
+    /// <summary>The value as text in the notation of the block editors, e.g. "TRUE", "16#00FF" or "[1, 2, 3]".</summary>
+    public string? Text => Value is null ? null : Values.WireValue.Format(Value, Softdatatype);
+}
+
+/// <summary>The values of one reading of <see cref="S7CommPlusConnection.PollValuesAsync"/> or
+/// <see cref="S7CommPlusPoller"/>. They are read over one or more cycles of the CPU, so they need not come from the same
+/// cycle.</summary>
+/// <param name="Number">Running number of the reading, from 1.</param>
+/// <param name="TimestampUtc">Time of this computer when the values had arrived (UTC); the CPU sends none.</param>
+/// <param name="Duration">Time the reading took.</param>
+/// <param name="Values">The values in the order of the requested variables.</param>
+public sealed record OnlineSample(long Number, DateTime TimestampUtc, TimeSpan Duration, IReadOnlyList<OnlineValue> Values);

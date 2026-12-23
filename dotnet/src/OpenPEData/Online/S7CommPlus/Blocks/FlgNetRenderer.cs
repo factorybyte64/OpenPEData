@@ -212,6 +212,8 @@ internal sealed class FlgNetRenderer
             "Contact" => And(flow, Lit(p, "operand")),
             "PContact" => And(flow, Atom($"P_TRIG({Operand(uid, "operand")}, {Operand(uid, "bit")})")),
             "NContact" => And(flow, Atom($"N_TRIG({Operand(uid, "operand")}, {Operand(uid, "bit")})")),
+            "PBox" => Atom($"P_TRIG({Operand(uid, "in")}, {Operand(uid, "bit")})"),
+            "NBox" => Atom($"N_TRIG({Operand(uid, "in")}, {Operand(uid, "bit")})"),
             "Coil" or "SCoil" or "RCoil" or "SetCoil" or "ResetCoil" => flow,
             "NotContact" or "Not" => Not(flow),
             "O" => Join("OR", 1, NumberedInputs(uid).Select(i => In(uid, i))),
@@ -220,7 +222,7 @@ internal sealed class FlgNetRenderer
             _ when Compare.TryGetValue(g, out var op) =>
                 And(PinsOf(uid).Contains("pre") ? flow : Expr.True,
                     new Expr($"{Wrap(In(uid, "in1"), 3)} {op} {Wrap(In(uid, "in2"), 3)}", 3)),
-            _ when pin is "eno" or "ENO" => In(uid, "en"),
+            _ when pin is "eno" or "ENO" => EnoSwitch.FollowsEn(p) ? In(uid, "en") : And(In(uid, "en"), Atom(EnoName(uid))),
             _ => Atom(OutRef(p) + "." + pin),
         };
         if (IsNegated(p, pin)) r = Not(r);
@@ -228,6 +230,13 @@ internal sealed class FlgNetRenderer
         _memo[(uid, pin)] = r;
         return r;
     }
+
+    /// <summary>Name for the ENO of a box that sets it itself; the call shows it as <c>ENO => eno_30</c>.</summary>
+    private static string EnoName(string uid) => "eno_" + uid;
+
+    /// <summary>The ENO of the box drives other logic.</summary>
+    private bool EnoRead(string uid, string pin) =>
+        WiresAt(uid, pin).Any(x => x.wire.Any(c => c != x.con && ConKind(c) == "PCon"));
 
     private string Operand(string uid, string pin)
     {
@@ -286,15 +295,34 @@ internal sealed class FlgNetRenderer
 
     // ------------------------------------------------------------------ statements
 
+    /// <summary>The parts in stored order, except that a box comes before the parts that read one of its outputs.</summary>
+    private List<XElement> InFlowOrder()
+    {
+        var order = new List<XElement>();
+        var seen = new HashSet<string>();
+        void Visit(XElement part)
+        {
+            string uid = (string?)part.Attribute("UId") ?? "";
+            if (!seen.Add(uid)) return;
+            foreach (var pin in PinsOf(uid).Where(pin => !IsOutputPin(part, pin)).ToList())
+                foreach (var (wire, _) in WiresAt(uid, pin))
+                    if (SourceOf(wire) is { } src && ConKind(src) == "PCon" && _parts.TryGetValue((string?)src.Attribute("UId") ?? "", out var from))
+                        Visit(from);
+            order.Add(part);
+        }
+        foreach (var p in _partOrder) Visit(p);
+        return order;
+    }
+
     private IEnumerable<string> Statements()
     {
         bool any = false;
-        foreach (var p in _partOrder)
+        foreach (var p in InFlowOrder())
         {
             string g = Gate(p);
             string uid = (string?)p.Attribute("UId") ?? "";
             if (g is "ORef" or "IRef" or "Access" or "NameCon") continue;
-            if (g is "Contact" or "PContact" or "NContact" or "O" or "A" or "X" or "NotContact" or "Not" || Compare.ContainsKey(g))
+            if (g is "Contact" or "PContact" or "NContact" or "PBox" or "NBox" or "O" or "A" or "X" or "NotContact" or "Not" || Compare.ContainsKey(g))
             {
                 // pure expression parts: only emitted where they are consumed, except a dangling result
                 continue;
@@ -322,11 +350,18 @@ internal sealed class FlgNetRenderer
             Expr en = PinsOf(uid).Contains("en") ? In(uid, "en") : Expr.True;
             var args = new List<string>();
             var open = new List<string>();
+            var enoArgs = new List<string>();
             string? fnTarget = null;     // instruction boxes: 'out' becomes the function value
             bool isInstruction = g is not ("CRef" or "LRef");
             foreach (var pin in PinsOf(uid))
             {
-                if (pin is "en" or "eno" or "ENO") continue;
+                if (pin is "en") continue;
+                if (pin is "eno" or "ENO")
+                {
+                    if (TargetOf(uid, pin) is { } enoTarget) enoArgs.Add($"ENO => {enoTarget}");
+                    if (!EnoSwitch.FollowsEn(p) && EnoRead(uid, pin)) enoArgs.Add($"ENO => {EnoName(uid)}");
+                    continue;
+                }
                 if (IsOutputPin(p, pin))
                 {
                     if (TargetOf(uid, pin) is not { } t) continue;
@@ -343,15 +378,15 @@ internal sealed class FlgNetRenderer
             }
             string name = BoxRef(p);
             string stmt;
-            if (g is "Move" && fnTarget is not null && args.Count == 1 && args[0].StartsWith("in :=", StringComparison.Ordinal))
+            if (g is "Move" && enoArgs.Count == 0 && fnTarget is not null && args.Count == 1 && args[0].StartsWith("in :=", StringComparison.Ordinal))
                 stmt = $"{fnTarget} := {args[0][5..].Trim()};";                       // MOVE: plain assignment
-            else if (fnTarget is not null && Arith.TryGetValue(g, out var aop) && open.Count == 0 &&
+            else if (enoArgs.Count == 0 && fnTarget is not null && Arith.TryGetValue(g, out var aop) && open.Count == 0 &&
                      args.All(a => a.StartsWith("in", StringComparison.Ordinal) && a.Contains(":=")))
                 stmt = $"{fnTarget} := {string.Join($" {aop} ", args.Select(a => a[(a.IndexOf(":=", StringComparison.Ordinal) + 2)..].Trim()))};";
             else if (fnTarget is not null)
-                stmt = $"{fnTarget} := {name}({string.Join(", ", args)});";          // e.g. #y := NORM_X(...)
+                stmt = $"{fnTarget} := {name}({string.Join(", ", args.Concat(enoArgs))});";          // e.g. #y := NORM_X(...)
             else
-                stmt = $"{name}({string.Join(", ", args)});";
+                stmt = $"{name}({string.Join(", ", args.Concat(enoArgs))});";
             string types = isInstruction && g is not "Move" ? Templates(p) : "";
             string note = (types.Length > 0 ? $"   // types: {types.TrimStart('_').Replace('_', ',')}" : "") +
                           (open.Count > 0 ? $"{(types.Length > 0 ? ";" : "   //")} not connected: {string.Join(", ", open)}" : "");

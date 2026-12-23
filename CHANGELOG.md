@@ -2,6 +2,23 @@
 
 Changes of each version of the viewer and of the library it contains.
 
+## 0.0.7 – 2026-12-22
+
+### Viewer
+- Opens session files of multiuser projects (`.amcNN`, `.alsNN`).
+
+### Library
+- Version 0.0.6 of the library.
+- S7-1200 and S7-1500 blocks: networks in the order of the program, also after a network was inserted.
+- Readable source: ENO of a box or call that sets it itself is shown as a name of its own (`ENO => eno_30`); `P_TRIG` and `N_TRIG` boxes; structures of FBs and FCs; start values of arrays as a list; start values of a PLC data type are no longer shown at members of the block; `Void` for an FC without return value.
+- SIMATIC SD: `S7_GenerateENO` for instructions with ENO switched on, `P_Trig` and `N_Trig`, `Rol` and `Ror`, `Calculate` with its expression.
+- Upload of S7-1200 and S7-1500 blocks: the folder `sd` holds STL blocks as external source (`.awl`) and GRAPH blocks as SimaticML (`.xml`), because SIMATIC SD has no notation for them. Blocks that mix STL with other languages are named in the index instead.
+- External sources: parameters of an FC have no start values; arrays with start values for single elements only are written with the default for the others.
+- Program status: signal after the ENO of a box or call that sets it itself is unknown instead of the signal of EN.
+- `TiaProject.Open` and `TiaProject.Probe` accept `.amcNN` and `.alsNN`; for `.alsNN` the local session is read.
+- `S7CommPlusConnection.ReadValuesAsync` reads single variables, structures and whole arrays as typed values; `PollValuesAsync` reads them at a fixed interval, and `S7CommPlusPoller` also reconnects after an interruption. Command line: `read` and `poll` (`--interval`, `--changes`, `--count`, `--json`, `--csv`).
+- S7-1200 and S7-1500: reading, watching and writing variables send the checksum of the symbol, so the CPU refuses a variable whose data type was changed since it was resolved. An answer that arrives after a timeout is no longer taken for the answer to the next request.
+
 ## 0.0.6 – 2026-12-21
 
 ### Viewer

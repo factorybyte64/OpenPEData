@@ -287,14 +287,14 @@ public partial class MainWindow : Window
     // ---------- opening ----------
 
     /// <summary>"Open TIA file": every file the parser reads, for every supported TIA Portal version (projects .apNN,
-    /// project archives .zapNN, global libraries .alNN, library archives .zalNN).</summary>
+    /// sessions of multiuser projects .amcNN and .alsNN, project archives .zapNN, global libraries .alNN, library archives .zalNN).</summary>
     public static string TiaFileFilter()
     {
         var nums = TiaVersion.Supported.Select(v => v.Major.ToString(CultureInfo.InvariantCulture)).Distinct().ToList();
         var label = string.Join(", ", TiaVersion.Supported.Select(v => v.ToString()));
         string Pat(params string[] kinds) => string.Join(";", kinds.SelectMany(k => nums.Select(n => $"*.{k}{n}")));
-        return $"All TIA files – {label} ({Pat("ap", "zap", "al", "zal")})|{Pat("ap", "zap", "al", "zal")}|" +
-               $"Projects ({Pat("ap")})|{Pat("ap")}|Project archives ({Pat("zap")})|{Pat("zap")}|" +
+        return $"All TIA files – {label} ({Pat("ap", "zap", "al", "zal")})|{Pat("ap", "amc", "als", "zap", "al", "zal")}|" +
+               $"Projects ({Pat("ap")})|{Pat("ap")}|Multiuser sessions ({Pat("amc", "als")})|{Pat("amc", "als")}|Project archives ({Pat("zap")})|{Pat("zap")}|" +
                $"Global libraries ({Pat("al")})|{Pat("al")}|Library archives ({Pat("zal")})|{Pat("zal")}|" +
                Step7Views.FileFilter + "|All files (*.*)|*.*";
     }

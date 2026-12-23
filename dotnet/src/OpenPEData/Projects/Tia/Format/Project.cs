@@ -86,10 +86,25 @@ internal static class ProjectFiles
     /// <summary>os.path.dirname(os.path.abspath(path)).</summary>
     public static string DirOf(string path) => Path.GetDirectoryName(Path.GetFullPath(path)) ?? path;
 
-    static readonly Regex ProjectFileRe = new(@"\.ap[0-9]{2}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    /// <summary>Folder that holds System\PEData.plf for a project folder or a project file. The session file .alsNN of a
+    /// multiuser project lies above two copies of the project: LS (the local session, which is read) and SV (the state of
+    /// the server).</summary>
+    public static string FolderOf(string path)
+    {
+        var folder = IsProjectFile(path) ? DirOf(path) : path;
+        if (File.Exists(Path.Combine(folder, "System", "PEData.plf")) || !Directory.Exists(folder))
+            return folder;
+        var session = Path.Combine(folder, "LS");
+        return File.Exists(Path.Combine(session, "System", "PEData.plf")) && Directory.EnumerateFiles(folder).Any(f => SessionFileRe.IsMatch(f))
+            ? session : folder;
+    }
+
+    static readonly Regex SessionFileRe = new(@"\.als[0-9]{2}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex ProjectFileRe = new(@"\.(ap|amc|als)[0-9]{2}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex ProjectArchiveRe = new(@"\.zap[0-9]{2}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-    /// <summary>Project file of a project folder (.ap21; .apNN of any TIA version, see TiaVersion).</summary>
+    /// <summary>Project file of a project folder (.ap21; .apNN of any TIA version, see TiaVersion) or session file of a
+    /// multiuser project (.amcNN, .alsNN).</summary>
     public static bool IsProjectFile(string path) => ProjectFileRe.IsMatch(path);
 
     /// <summary>Project archive (.zap21; .zapNN of any TIA version).</summary>
@@ -110,8 +125,7 @@ internal static class ProjectFiles
     /// <summary>[(name, bytes)] of the plf file(s) of a project folder, .ap21 or .zap21.</summary>
     public static List<(string Name, byte[] Data)> ReadPlf(string path)
     {
-        if (IsProjectFile(path))
-            path = DirOf(path);
+        path = FolderOf(path);
         if (Directory.Exists(path))
         {
             var sysdir = Path.Combine(path, "System");
@@ -135,8 +149,7 @@ internal static class ProjectFiles
             var e = z.Entries.LastOrDefault(x => x.FullName == name);
             return e is null ? null : ReadEntry(e);
         }
-        if (IsProjectFile(path))
-            path = DirOf(path);
+        path = FolderOf(path);
         var p = Path.Combine([path, .. name.Split('/')]);
         return File.Exists(p) ? ReadAllShared(p) : null;
     }

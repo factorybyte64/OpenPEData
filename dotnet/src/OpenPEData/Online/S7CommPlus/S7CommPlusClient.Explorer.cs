@@ -40,7 +40,7 @@ internal sealed partial class S7CommPlusClient
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.Explore, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.Explore, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(exploreId);
         w.WriteVlqU32(exploreRequestId);
         w.WriteByte(recursive ? (byte)1 : (byte)0);
@@ -82,7 +82,7 @@ internal sealed partial class S7CommPlusClient
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.GetMultiVariables, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.GetMultiVariables, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(objectId);
         w.WriteVlqU32((uint)attributes.Count);
         w.WriteVlqU32((uint)attributes.Count);

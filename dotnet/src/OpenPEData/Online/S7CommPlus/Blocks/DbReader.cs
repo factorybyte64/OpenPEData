@@ -16,7 +16,16 @@ internal sealed record DbVariable(string Name, int Softdatatype, char Area, int 
 {
     public string TypeName => DbReader.SoftdatatypeName(Softdatatype);
     public string? Value { get; set; }
+
+    /// <summary>Checksum of the symbolic path, for the item address.</summary>
+    public uint SymbolCrc { get; init; }
+
+    /// <summary>The one-dimensional array of an elementary type this variable is an element of.</summary>
+    public DbArray? Array { get; init; }
 }
+
+/// <summary>A one-dimensional array of an elementary type; its address is that of an element without the index.</summary>
+internal sealed record DbArray(string Name, IReadOnlyList<uint> Lids, int LowerBound, int Count);
 
 /// <summary>Result of reading one DB as a blob.</summary>
 internal sealed record DbValues(string DbName, uint DbRelId, uint TypeInfoRelId, ulong LayoutId,
@@ -38,7 +47,7 @@ internal static class DbReader
 
     // String/Char hold Windows-1252 bytes; field initializers run before a static
     // constructor body, so register the code-page provider inside the initializer.
-    private static readonly Encoding Cp1252 = GetCp1252();
+    internal static readonly Encoding Cp1252 = GetCp1252();
     private static Encoding GetCp1252()
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -98,7 +107,7 @@ internal static class DbReader
         AddSubNodes(root, tiObj, types, problems);
         var vars = new List<DbVariable>();
         var origin = new Dictionary<char, int> { ['C'] = 0, ['R'] = 0, ['V'] = 0 };
-        foreach (var sub in root.Children) BlobWalk(sub, "", new List<uint>(), origin, null, vars, problems);
+        foreach (var sub in root.Children) BlobWalk(sub, "", new List<uint>(), new List<uint>(), origin, null, vars, problems);
         ulong expectedLayout = tiObj.Attributes.TryGetValue(VariableTypeStructModificationTime, out var lm) && lm.Scalar is ulong l ? l : 0;
         return (expectedLayout, vars, problems);
     }
@@ -231,7 +240,7 @@ internal static class DbReader
         return SizeOf(vte.Softdatatype);
     }
 
-    private static void BlobWalk(Node node, string names, List<uint> lids, Dictionary<char, int> b, char? structArea,
+    private static void BlobWalk(Node node, string names, List<uint> lids, List<uint> crcs, Dictionary<char, int> b, char? structArea,
         List<DbVariable> vars, List<string> problems)
     {
         lids = node.Kind == NodeKind.StructArray ? new List<uint>(lids) { (uint)node.AccessId, 1 }
@@ -239,9 +248,10 @@ internal static class DbReader
         names = node.Kind is NodeKind.Array or NodeKind.StructArray ? names + node.Name
               : names.Length == 0 ? node.Name : names + "." + node.Name;
         var vte = node.Vte!;
+        if (node.Kind == NodeKind.Member) crcs = new List<uint>(crcs) { vte.SymbolCrc };   // an index is no level
         if (node.Kind == NodeKind.StructArray)
         {
-            foreach (var sub in node.Children) BlobWalk(sub, names, lids, b, structArea, vars, problems);
+            foreach (var sub in node.Children) BlobWalk(sub, names, lids, crcs, b, structArea, vars, problems);
             return;
         }
         var oi = vte.Offset;
@@ -253,7 +263,7 @@ internal static class DbReader
         if (node.Children.Count == 0)
         {
             if (IsStructLike(vte) && vte.Softdatatype != Dtl) return; // empty struct
-            vars.Add(new DbVariable(names, vte.Softdatatype, area, start, BoolBit(vte, area, inStruct), oi.StrLen, lids));
+            vars.Add(new DbVariable(names, vte.Softdatatype, area, start, BoolBit(vte, area, inStruct), oi.StrLen, lids) { SymbolCrc = SymbolChecksum.OfPath(crcs) });
             return;
         }
         if (oi.FbInstance)
@@ -262,7 +272,7 @@ internal static class DbReader
             {
                 ['C'] = b['C'] + (int)oi.OptAddress, ['R'] = b['R'] + (int)oi.FbRetainOffset, ['V'] = b['V'] + (int)oi.FbVolatileOffset,
             };
-            foreach (var sub in node.Children) BlobWalk(sub, names, lids, nb, null, vars, problems);
+            foreach (var sub in node.Children) BlobWalk(sub, names, lids, crcs, nb, null, vars, problems);
             return;
         }
         if (oi.FbArray)
@@ -276,7 +286,7 @@ internal static class DbReader
                     ['R'] = b['R'] + (int)oi.FbRetainOffset + k * (int)oi.FbRetainSize,
                     ['V'] = b['V'] + (int)oi.FbVolatileOffset + k * (int)oi.FbVolatileSize,
                 };
-                BlobWalk(sub, names, lids, nb, null, vars, problems);
+                BlobWalk(sub, names, lids, crcs, nb, null, vars, problems);
             }
             return;
         }
@@ -289,24 +299,28 @@ internal static class DbReader
                 foreach (var sub in node.Children)
                 {
                     int el = start + sub.AccessId * (int)size;
-                    BlobWalk(sub, names, lids, new Dictionary<char, int> { ['C'] = el, ['R'] = el, ['V'] = el }, area, vars, problems);
+                    BlobWalk(sub, names, lids, crcs, new Dictionary<char, int> { ['C'] = el, ['R'] = el, ['V'] = el }, area, vars, problems);
                 }
                 return;
             }
+            var array = oi.Is1Dim ? new DbArray(names, lids, oi.ArrayLowerBound, node.Children.Count) : null;
+            uint crc = SymbolChecksum.OfPath(crcs);
             if (area == 'C' && vte.Softdatatype is 1 or BBool)
             {
                 foreach (var sub in node.Children)
-                    vars.Add(new DbVariable(names + sub.Name, vte.Softdatatype, area, start + sub.AccessId / 8, sub.AccessId % 8, oi.StrLen, new List<uint>(lids) { (uint)sub.AccessId }));
+                    vars.Add(new DbVariable(names + sub.Name, vte.Softdatatype, area, start + sub.AccessId / 8, sub.AccessId % 8, oi.StrLen, new List<uint>(lids) { (uint)sub.AccessId })
+                    { SymbolCrc = crc, Array = array });
                 return;
             }
             int es = ElementSize(vte, area);
             int bit = BoolBit(vte, area, true);
             foreach (var sub in node.Children)
-                vars.Add(new DbVariable(names + sub.Name, vte.Softdatatype, area, start + sub.AccessId * es, bit, oi.StrLen, new List<uint>(lids) { (uint)sub.AccessId }));
+                vars.Add(new DbVariable(names + sub.Name, vte.Softdatatype, area, start + sub.AccessId * es, bit, oi.StrLen, new List<uint>(lids) { (uint)sub.AccessId })
+                    { SymbolCrc = crc, Array = array });
             return;
         }
         foreach (var sub in node.Children)
-            BlobWalk(sub, names, lids, new Dictionary<char, int> { ['C'] = start, ['R'] = start, ['V'] = start }, area, vars, problems);
+            BlobWalk(sub, names, lids, crcs, new Dictionary<char, int> { ['C'] = start, ['R'] = start, ['V'] = start }, area, vars, problems);
     }
 
     // ------------------------------------------------------------------ values

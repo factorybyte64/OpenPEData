@@ -115,7 +115,7 @@ internal sealed class BlockSource
         var nets = new List<XElement>();
         foreach (var (k, x) in xml.Where(kv => kv.Key.StartsWith("2533_") && kv.Value.Contains("<Network")))
             try { nets.Add(XElement.Parse(x)); } catch { /* skip */ }
-        nets = nets.OrderBy(n => (int?)n.Attribute("NetPos") ?? 0).ToList();
+        nets = Blocks.BlockNetworks.InProgramOrder(nets);
 
         XElement? intRef = null;
         if (xml.FirstOrDefault(kv => kv.Key.StartsWith("2583")).Value is { } ir)

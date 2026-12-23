@@ -324,4 +324,43 @@ public static class UnitTests
         BitConverter.GetBytes(0x80000072u).CopyTo(bad, 16);
         Assert.Eq(Py.T("code 0x72", null), Faceplates.DecodeMap(bad)!["B"], "unknown code kept as (text, None)");
     }
+
+    [Test]
+    public static void SessionFiles()
+    {
+        var c = new Check("session files");
+        var tmp = Directory.CreateTempSubdirectory("openpedata-");
+        try
+        {
+            foreach (var ext in new[] { "ap21", "amc21", "als21", "amc20", "als19" })
+            {
+                var dir = tmp.CreateSubdirectory(ext);
+                // a .alsNN file lies above the copies LS (local session) and SV (server)
+                foreach (var part in ext.StartsWith("als", StringComparison.Ordinal) ? new[] { "LS/System", "SV/System" } : ["System"])
+                    File.WriteAllBytes(Path.Combine(dir.CreateSubdirectory(part).FullName, "PEData.plf"), []);
+                var file = Path.Combine(dir.FullName, "Plant." + ext);
+                File.WriteAllBytes(file, []);
+                foreach (var path in new[] { file, dir.FullName })
+                {
+                    var info = OpenPEData.Projects.Tia.TiaProject.Probe(path);
+                    c.Eq(new OpenPEData.Projects.Tia.TiaVersion(int.Parse(ext[^2..])), info?.Version, path + " version");
+                    c.Eq(OpenPEData.Projects.Tia.TiaProjectKind.Project, info?.Kind, path + " kind");
+                }
+            }
+            // content of the session comes from LS, not from SV
+            var session = tmp.CreateSubdirectory("session");
+            var samples = Path.Combine(Program.Root, "samples");
+            System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(samples, "005_tag_int.zap21"), Path.Combine(session.FullName, "LS"));
+            System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(samples, "002_cpu.zap21"), Path.Combine(session.FullName, "SV"));
+            var als = Path.Combine(session.FullName, "Plant.als21");
+            File.WriteAllBytes(als, []);
+            string Structure(string path) => OpenPEData.Projects.Tia.TiaProject.Open(path).GetStructure().ToJsonString();
+            var local = Structure(Path.Combine(session.FullName, "LS"));
+            c.Eq(true, local == Structure(als), "session file reads LS");
+            c.Eq(true, local == Structure(session.FullName), "session folder reads LS");
+            c.Eq(false, local == Structure(Path.Combine(session.FullName, "SV")), "SV differs");
+        }
+        finally { tmp.Delete(true); }
+        c.Done();
+    }
 }

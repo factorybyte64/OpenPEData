@@ -117,6 +117,10 @@ internal sealed partial class S7CommPlusClient : IDisposable
     }
 
     private ushort _seq = 2;      // CreateObject used seq 2
+
+    /// <summary>Sequence number of the next request; the CPU repeats it in the answer. 0 is left out after 65535.</summary>
+    private ushort NextSequence() => _seq = S7Messages.NextSequence(_seq);
+
     private uint _integrityId;     // integrity counter for GET-type functions (GetMultiVariables, GetVarSubStreamed)
     private uint _integrityIdSet;  // separate integrity counter for SET-type functions (SetVariable, SetMultiVariables)
 
@@ -128,7 +132,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.GetVarSubStreamed, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.GetVarSubStreamed, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(inObjectId);
         w.WriteByte(0x20);                      // address array
         w.WriteByte((byte)S7Datatype.UDInt);
@@ -316,7 +320,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.SetVariable, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.SetVariable, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(inObjectId);
         w.WriteVlqU32(1);
         w.WriteVlqU32(address);
@@ -338,7 +342,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.SetVariable, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.SetVariable, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(inObjectId);
         w.WriteVlqU32(1);
         w.WriteVlqU32(address);
@@ -365,7 +369,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.Explore, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.Explore, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(exploreId);
         w.WriteVlqU32(0);                       // explore request id (none)
         w.WriteByte(recursive ? (byte)1 : (byte)0);
@@ -438,7 +442,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.SetVariable, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.SetVariable, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(S7Ids.CpuExecUnitRid);
         w.WriteVlqU32(1);
         w.WriteVlqU32(S7Ids.CpuExecUnitOperatingState);
@@ -522,7 +526,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.CreateObject, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.CreateObject, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(SessionId2);                       // request id: the session's subscription container
         w.WriteByte(0x00); w.WriteByte((byte)S7Datatype.UDInt); w.WriteVlqU32(0);   // request value
         w.WriteUInt32(0);                                // unknown
@@ -556,7 +560,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.DeleteObject, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.DeleteObject, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(objectId);
         w.WriteByte(0x00);
         S7Messages.WriteObjectQualifier(w);
@@ -591,7 +595,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
             throw new System.IO.IOException("ServerSessionVersion not present in session object.");
 
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.SetMultiVariables, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.SetMultiVariables, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(SessionId);                 // inObjectId
         w.WriteVlqU32(1);                         // valueList length
         w.WriteVlqU32(1);                         // addressList length (inObjectId > 0 branch)
@@ -617,7 +621,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.SetMultiVariables, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.SetMultiVariables, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(0);                         // InObjectId 0: item addresses follow
         w.WriteVlqU32((uint)items.Count);
         int fields = 0;
@@ -649,11 +653,16 @@ internal sealed partial class S7CommPlusClient : IDisposable
     }
 
     /// <summary>Read several item addresses in one GetMultiVariables request.</summary>
-    public async Task<Dictionary<uint, PValue>> GetMultiVariablesAsync(IReadOnlyList<ItemAddress> items, CancellationToken ct = default)
+    public async Task<Dictionary<uint, PValue>> GetMultiVariablesAsync(IReadOnlyList<ItemAddress> items, CancellationToken ct = default) =>
+        (await ReadMultiVariablesAsync(items, ct).ConfigureAwait(false)).Values;
+
+    /// <summary>Read several item addresses in one GetMultiVariables request, with the error code of every item the CPU
+    /// did not read.</summary>
+    public async Task<MultiVariablesResponse> ReadMultiVariablesAsync(IReadOnlyList<ItemAddress> items, CancellationToken ct = default)
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.GetMultiVariables, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.GetMultiVariables, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(0);                         // linkId
         w.WriteVlqU32((uint)items.Count);
         int fieldCount = 0;
@@ -665,7 +674,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
         w.WriteUInt32(0);
 
         byte[] resp = await _session.RequestAsync(0x02, w.ToArray(), ct).ConfigureAwait(false);
-        return ParseGetMultiVariablesResponse(resp);
+        return MultiVariablesResponse.Parse(resp);
     }
 
     private static ulong ReadResponseReturnValue(byte[] resp, ushort expectedFunc)
@@ -681,29 +690,6 @@ internal sealed partial class S7CommPlusClient : IDisposable
         if (opcode != S7Messages.OpcodeResponse || func != expectedFunc)
             throw new System.IO.IOException($"Unexpected response opcode=0x{opcode:X2} func=0x{func:X4} (want 0x{expectedFunc:X4})");
         return returnValue;
-    }
-
-    private static Dictionary<uint, PValue> ParseGetMultiVariablesResponse(byte[] resp)
-    {
-        var r = new S7Reader(resp);
-        r.ReadByte();                   // opcode
-        r.ReadUInt16();                 // reserved1
-        ushort func = r.ReadUInt16();
-        r.ReadUInt16();                 // reserved2
-        r.ReadUInt16();                 // seqnum
-        r.ReadByte();                   // transport flags
-        r.ReadVlqU64();                 // overall return value
-        if (func != S7Func.GetMultiVariables)
-            throw new System.IO.IOException($"Unexpected GetMultiVariables response func=0x{func:X4}");
-        var values = new Dictionary<uint, PValue>();
-        uint itemnr = r.ReadVlqU32();
-        while (itemnr > 0)
-        {
-            values[itemnr] = PValue.Deserialize(r);
-            itemnr = r.ReadVlqU32();
-        }
-        // error list and integrity id follow; not needed by the caller here.
-        return values;
     }
 
     private void ParseCreateObjectResponse(ReadOnlySpan<byte> resp)
@@ -771,7 +757,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
         if (_session is null || SessionId == 0 || _sessionClosed) return;
         _sessionClosed = true;
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, S7Func.DeleteObject, ++_seq, SessionId, 0x34);
+        S7Messages.WriteRequestHeader(w, S7Func.DeleteObject, NextSequence(), SessionId, 0x34);
         w.WriteUInt32(SessionId);
         w.WriteByte(0x00);
         S7Messages.WriteObjectQualifier(w);

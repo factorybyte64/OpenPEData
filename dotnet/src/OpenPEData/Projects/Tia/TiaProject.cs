@@ -79,7 +79,7 @@ public sealed class TiaProject : IDisposable
         if (info.Version is not { } v)
         {
             if (!options.AllowUnknownVersion)
-                throw new UnsupportedFormatException($"The TIA Portal version cannot be told (no .apNN or .alNN file): {path}", path);
+                throw new UnsupportedFormatException($"The TIA Portal version cannot be told (no .apNN, .amcNN, .alsNN or .alNN file): {path}", path);
             warnings.Add($"TIA Portal version unknown, read as {profile.Version}.");
         }
         else if (!v.IsSupported)

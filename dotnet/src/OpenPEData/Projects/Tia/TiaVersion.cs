@@ -26,7 +26,7 @@ public readonly record struct TiaVersion(int Major, int Minor = 0) : IComparable
 /// <summary>What a path contains.</summary>
 public enum TiaProjectKind
 {
-    /// <summary>A project (folder with .apNN file, or .zapNN archive).</summary>
+    /// <summary>A project (folder with .apNN file, session of a multiuser project with .amcNN or .alsNN file, or .zapNN archive).</summary>
     Project,
 
     /// <summary>A global library (folder with .alNN file, or .zalNN archive).</summary>
@@ -35,12 +35,12 @@ public enum TiaProjectKind
 
 /// <summary>Result of <see cref="TiaProject.Probe"/>: what the path is, without loading it.</summary>
 /// <param name="Path">The path as given.</param>
-/// <param name="Version">TIA version from the extension; null if the folder has System\PEData.plf but no .apNN/.alNN file.</param>
+/// <param name="Version">TIA version from the extension; null if the folder has System\PEData.plf but no .apNN, .amcNN, .alsNN or .alNN file.</param>
 /// <param name="Kind">Project or global library.</param>
-/// <param name="IsArchive">True for a .zapNN/.zalNN archive, false for a folder or a .apNN/.alNN file in one.</param>
+/// <param name="IsArchive">True for a .zapNN/.zalNN archive, false for a folder or a file in one.</param>
 public sealed record TiaProjectInfo(string Path, TiaVersion? Version, TiaProjectKind Kind, bool IsArchive)
 {
-    static readonly Regex Extension = new(@"\.(z?)a([pl])([0-9]{2})\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex Extension = new(@"\.(?:(?<zip>z?)(?<kind>ap|al)|(?<kind>amc|als))(?<version>[0-9]{2})\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     const string Plf = "System/PEData.plf";
 
@@ -52,8 +52,8 @@ public sealed record TiaProjectInfo(string Path, TiaVersion? Version, TiaProject
         if (!File.Exists(path))
             return null;
         var m = Extension.Match(path);
-        if (m.Success && m.Groups[1].Length == 0)
-            return File.Exists(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!, "System", "PEData.plf"))
+        if (m.Success && m.Groups["zip"].Length == 0)
+            return File.Exists(System.IO.Path.Combine(Format.ProjectFiles.FolderOf(m.Groups["kind"].Value.Equals("al", StringComparison.OrdinalIgnoreCase) ? Format.ProjectFiles.DirOf(path) : path), "System", "PEData.plf"))
                 ? new TiaProjectInfo(path, VersionOf(m), KindOf(m), false) : null;
         try
         {
@@ -64,7 +64,7 @@ public sealed record TiaProjectInfo(string Path, TiaVersion? Version, TiaProject
                 return new TiaProjectInfo(path, VersionOf(m), KindOf(m), true);
             // archive with another name: the project or library file at its root tells the version
             var inner = z.Entries.Where(e => e.FullName.IndexOfAny(['/', '\\']) < 0).Select(e => Extension.Match(e.FullName))
-                .FirstOrDefault(x => x.Success && x.Groups[1].Length == 0);
+                .FirstOrDefault(x => x.Success && x.Groups["zip"].Length == 0);
             return new TiaProjectInfo(path, inner is null ? null : VersionOf(inner), inner is null ? TiaProjectKind.Project : KindOf(inner), true);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
@@ -75,14 +75,14 @@ public sealed record TiaProjectInfo(string Path, TiaVersion? Version, TiaProject
 
     static TiaProjectInfo? OfFolder(string path, string folder)
     {
-        if (!File.Exists(System.IO.Path.Combine(folder, "System", "PEData.plf")))
+        if (!File.Exists(System.IO.Path.Combine(Format.ProjectFiles.FolderOf(folder), "System", "PEData.plf")))
             return null;
         var m = Directory.EnumerateFiles(folder).Select(f => Extension.Match(System.IO.Path.GetFileName(f)))
-            .Where(x => x.Success && x.Groups[1].Length == 0).OrderBy(x => x.Value, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+            .Where(x => x.Success && x.Groups["zip"].Length == 0).OrderBy(x => x.Value, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
         return m is null ? new TiaProjectInfo(path, null, TiaProjectKind.Project, false) : new TiaProjectInfo(path, VersionOf(m), KindOf(m), false);
     }
 
-    static TiaVersion VersionOf(Match m) => new(int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture));
+    static TiaVersion VersionOf(Match m) => new(int.Parse(m.Groups["version"].Value, CultureInfo.InvariantCulture));
 
-    static TiaProjectKind KindOf(Match m) => char.ToLowerInvariant(m.Groups[2].Value[0]) == 'l' ? TiaProjectKind.GlobalLibrary : TiaProjectKind.Project;
+    static TiaProjectKind KindOf(Match m) => m.Groups["kind"].Value.Equals("al", StringComparison.OrdinalIgnoreCase) ? TiaProjectKind.GlobalLibrary : TiaProjectKind.Project;
 }

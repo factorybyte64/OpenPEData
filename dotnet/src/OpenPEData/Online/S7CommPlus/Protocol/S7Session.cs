@@ -30,8 +30,12 @@ internal sealed class S7Session
     private const int DigestLength = 32;
     private const byte DigestMarker = 0x20;
 
+    /// <summary>Longest request of a session without TLS.</summary>
+    public const int MaxLegacyRequest = S7CommPlusFraming.MaxFragment - 1 - DigestLength;
+
     /// <summary>Send a pre-serialized S7CommPlus data block (without 72-framing) and return the reply's data.
-    /// Notifications (opcode 0x33) that arrive in between are queued for <see cref="ReadNotificationAsync"/>.</summary>
+    /// Notifications (opcode 0x33) that arrive in between are queued for <see cref="ReadNotificationAsync"/>. The answer
+    /// to an earlier request, whose caller stopped waiting (timeout, cancellation), is dropped.</summary>
     public async Task<byte[]> RequestAsync(byte version, byte[] data, CancellationToken ct = default)
     {
         await SendAsync(version, data, ct).ConfigureAwait(false);
@@ -39,6 +43,7 @@ internal sealed class S7Session
         {
             byte[] reply = await ReadPduDataAsync(ct).ConfigureAwait(false);
             if (reply.Length > 0 && reply[0] == OpcodeNotification) { _notifications.Enqueue(reply); continue; }
+            if (!S7Messages.IsAnswerTo(reply, data)) continue;
             return reply;
         }
     }
@@ -46,27 +51,30 @@ internal sealed class S7Session
     /// <summary>Send without waiting for a reply (e.g. SetVariable with transport flag "no response").</summary>
     public async Task SendAsync(byte version, byte[] data, CancellationToken ct = default)
     {
-        byte[] pdu;
-        if (IntegrityKey is not null)
+        List<byte[]> fragments;
+        if (IntegrityKey is { } key)
         {
-            // Legacy integrity: prepend 0x20 + HMAC-SHA256(key[0..24], data) and send as protocol version 0x03.
-            var payload = new byte[1 + DigestLength + data.Length];
-            payload[0] = DigestMarker;
-            using var hmac = new System.Security.Cryptography.HMACSHA256(IntegrityKey.AsSpan(0, IntegrityKeyLength).ToArray());
-            hmac.TryComputeHash(data, payload.AsSpan(1, DigestLength), out _);
-            data.CopyTo(payload.AsSpan(1 + DigestLength));
-            pdu = S7CommPlusFraming.Frame(0x03, payload);
+            // Legacy integrity: prepend 0x20 + HMAC-SHA256(key[0..24], data) and send as protocol version 0x03. How the
+            // digest of a further fragment is formed is not known, so a request has to fit into one.
+            if (data.Length > MaxLegacyRequest)
+                throw new NotSupportedException($"The request is too long for a CPU without TLS ({data.Length} bytes, at most {MaxLegacyRequest}); use fewer variables.");
+            byte[] digest = System.Security.Cryptography.HMACSHA256.HashData(key.AsSpan(0, IntegrityKeyLength), data);
+            fragments = [S7CommPlusFraming.Frame(0x03, [DigestMarker, .. digest, .. data])];
         }
         else
         {
-            pdu = S7CommPlusFraming.Frame(version, data);
+            fragments = [.. S7CommPlusFraming.Fragments(version, data)];
         }
         ct.ThrowIfCancellationRequested();
         // Synchronous write on a pool thread: the base Stream's async read and write share one semaphore, so with
         // a read pending (a watch job waiting for its next sample) WriteAsync would wait for that read forever. The
         // TLS stream itself reads and writes independently; this lets a timed-out wait delete its watch job and
         // close the session in the regular way (else the CPU logs 16#4427).
-        await Task.Run(() => { _stream.Write(pdu); _stream.Flush(); }, CancellationToken.None).ConfigureAwait(false);
+        await Task.Run(() =>
+        {
+            foreach (byte[] fragment in fragments) _stream.Write(fragment);
+            _stream.Flush();
+        }, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Next notification PDU (data part, starting with opcode 0x33); other PDUs are skipped.</summary>

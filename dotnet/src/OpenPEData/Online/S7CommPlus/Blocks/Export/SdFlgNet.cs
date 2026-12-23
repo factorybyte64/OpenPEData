@@ -290,6 +290,11 @@ internal sealed class SdFlgNet
             {
                 "PContact" => "P_Contact",
                 "NContact" => "N_Contact",
+                "PBox" => "P_Trig",
+                "NBox" => "N_Trig",
+                "Calc" => "Calculate",
+                "Rl" => "Rol",
+                "Rr" => "Ror",
                 "Sr" => "S_SR",
                 "Rs" => "S_RS",
                 _ when CompareNames.TryGetValue(k, out var cn) => cn + "_Contact",   // LAD and FBD alike (TIA V21)
@@ -305,9 +310,9 @@ internal sealed class SdFlgNet
             }
         }
         if (skipFirstInput && fin is not null) args.RemoveAll(a => a.pin == fin);
-        if (templates.Count == 1) _out.Add(I + $"{{ S7_Templates := \"{templates[0]}\" }}");
-        else if (templates.Count > 1) _out.Add(I + $"{{ S7_Templates := \"[{string.Join(", ", templates)}]\" }}");
+        Attributes(p, templates);
         if (args.Count == 0) _out.Add(I + name + "()");
+        else if (k is "PBox" or "NBox" && args.Count == 1) _out.Add(I + $"{name}( {args[0].val} )");   // edge memory without pin name
         else if (args.Count == 1) _out.Add(I + $"{name}( {args[0].pin.Split('|')[0]} {args[0].op} {args[0].val} )");
         else
         {
@@ -316,6 +321,28 @@ internal sealed class SdFlgNet
                 _out.Add(I + I + $"{args[i].pin} {args[i].op} {args[i].val}" + (i < args.Count - 1 ? "," : ""));
             _out.Add(I + ")");
         }
+    }
+
+    /// <summary>Attributes in front of an instruction, in TIA's layout: LAD and FBD differ in order and line breaks.</summary>
+    private void Attributes(XElement p, List<string> templates)
+    {
+        const string I = "    ";
+        string? types = templates.Count == 0 ? null
+            : $"S7_Templates := \"{(templates.Count == 1 ? templates[0] : "[" + string.Join(", ", templates) + "]")}\"";
+        string? eno = EnoSwitch.IsOn(p, RefName((string?)p.Attribute("RefId")).Trim('"')) ? "S7_GenerateENO := \"TRUE\"" : null;
+        string? expression = p.Element(_ns + "Equation") is { } eq ? $"S7_Expression := \"{eq.Value.Trim()}\"" : null;
+        var l = (_fbd ? new[] { types, eno, expression } : new[] { expression, eno, types }).OfType<string>().ToList();
+        if (l.Count == 0) return;
+        if (l.Count == 1) { _out.Add(I + $"{{ {l[0]} }}"); return; }
+        _out.Add(I + "{");
+        if (_fbd || types is null)
+        {
+            for (int i = 0; i < l.Count; i++) _out.Add(I + I + l[i] + (i < l.Count - 1 ? "; " : ""));
+            _out.Add(I + "}");
+            return;
+        }
+        for (int i = 0; i < l.Count - 2; i++) _out.Add(I + I + l[i] + "; ");
+        _out.Add(I + I + l[^2] + ";  " + l[^1] + " }");
     }
 
     private void AddArg(XElement p, string pin, bool isOut, List<(string, string, string)> args, string shown)

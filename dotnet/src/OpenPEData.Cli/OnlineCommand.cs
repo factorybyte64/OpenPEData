@@ -17,7 +17,7 @@ static class OnlineCommand
           block <type> <number>     source text of one block, e.g. block FB 1 (--out=<folder> writes
                                     every attribute of the block as a file, the XML parts and the source text)
           dbvalues <number>         current values of a data block (--csv=<file> also writes them as CSV)
-          upload [<folder>]         the whole program as files: external sources, SIMATIC SD documents, readable
+          upload [<folder>]         the whole program as files: external sources, documents for TIA V21, readable
                                     text, data block values and PLC tags as CSV, an index (--xml: also the XML
                                     parts of every block); default folder upload_<host>
           tags                      PLC tags with current values (--novalues: names and addresses only)
@@ -33,6 +33,11 @@ static class OnlineCommand
           diag texts [<lcid> [<list> [<filter>]]]   text lists of the CPU (hex numbers, e.g. texts 409)
           diag probe ...            objects and attributes the diagnostics read, raw
                                     (diag commands: --de for German texts)
+          read <variable>...        current values of variables ("DbName.Member", PLC tag or "%M10.0"); an array is one value
+          poll <variable>...        reads the variables again and again until Ctrl+C and connects again after an
+                                    interruption (--interval=<ms>, default 1000, 0 = without a pause; --changes prints only
+                                    readings with a change; --count=<n> ends after n lines; --json: one object per line;
+                                    --csv=<file> also appends to a CSV file)
           watch <variable>...       value changes until Ctrl+C (--cycle=<ms>, --count=<n> ends after n changes)
           write <variable>=<value>... writes values; refused without --allow-write (exit code 2)
           setstate run|stop         changes the operating state; refused without --allow-state-change (exit code 2)
@@ -82,10 +87,10 @@ static class OnlineCommand
     static string? Switch(string[] argv, string name) =>
         argv.FirstOrDefault(a => a.StartsWith("--" + name + "=", StringComparison.Ordinal))?[(name.Length + 3)..];
 
-    static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "count", "instance", "path", "nw", "out", "csv"];
+    static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "interval", "count", "instance", "path", "nw", "out", "csv"];
     static readonly string[] ConnectionSwitches = ["password", "password-file", "user", "port", "timeout", "dict"];
     static readonly string[] OwnConnection = ["objmap", "secprobe", "dimonitor", "dicover"];
-    static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--xml"];
+    static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--xml", "--changes"];
 
     /// <param name="argv">Arguments after "online".</param>
     public static int Run(string[] argv, Stream stdout, Stream stderr, Action<Stream, string> print)
@@ -138,10 +143,12 @@ static class OnlineCommand
         var port = 102;
         var timeout = 10;
         var cycle = 0;
+        var interval = 1000;
         var count = 0;
         if ((Switch(argv, "port") is { } ps && !(Int(ps, out port) && port is > 0 and < 65536)) ||
             (Switch(argv, "timeout") is { } ts && !(Int(ts, out timeout) && timeout > 0)) ||
             (Switch(argv, "cycle") is { } cs && !(Int(cs, out cycle) && cycle > 0)) ||
+            (Switch(argv, "interval") is { } ivs && !(Int(ivs, out interval) && interval <= 86_400_000)) ||
             (Switch(argv, "count") is { } ns && !(Int(ns, out count) && count > 0)))
         {
             print(stderr, Usage);
@@ -166,7 +173,7 @@ static class OnlineCommand
             "assess" => rest.Count == 0 || rest.Count == 2 && Int(rest[1], out _),
             "dbvalues" => rest.Count == 1 && Int(rest[0], out _),
             "upload" => rest.Count <= 1,
-            "watch" => rest.Count > 0,
+            "watch" or "read" or "poll" => rest.Count > 0 && rest.All(a => !string.IsNullOrWhiteSpace(a)),
             "write" => rest.Count > 0 && rest.All(a => a.IndexOf('=') > 0),
             "setstate" => rest.Count == 1 && rest[0].ToLowerInvariant() is "run" or "stop",
             _ => false,
@@ -252,6 +259,13 @@ static class OnlineCommand
                     print(stderr, "REFUSED: " + e.Message);
                     return 5;
                 }
+            }
+            if (command == "poll")
+            {
+                // opens its connection itself, again after an interruption
+                return await OnlineValues.PollAsync(host, rest, options,
+                    new PollOptions { Interval = TimeSpan.FromMilliseconds(interval), OnlyChanges = argv.Contains("--changes") },
+                    count, json, Switch(argv, "csv"), line => print(stdout, line), line => print(stderr, line), cancel.Token);
             }
             await using var plc = await S7CommPlusConnection.ConnectAsync(host, options, cancel.Token);
             if (tool)
@@ -345,6 +359,8 @@ static class OnlineCommand
                         $"{e.Index}\t{e.TimestampUtc:yyyy-MM-dd HH:mm:ss.fff}Z\t16#{e.EventId:X4}\t{(e.IsIncoming ? "incoming" : "outgoing")}\t{e.Category}\t{OneLine(e.Text)}"));
                     return 0;
                 }
+                case "read":
+                    return await OnlineValues.ReadAsync(plc, rest, json, line => print(stdout, line), cancel.Token);
                 case "watch":
                 {
                     var seen = 0;

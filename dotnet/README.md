@@ -11,7 +11,7 @@ dotnet build dotnet\OpenPEData.sln -c Release
 ## Command line
 
 ```
-OpenPEData.Cli.exe <project folder | .ap21 | .zap21 | library folder | .zal21> [switches]
+OpenPEData.Cli.exe <project folder | .ap21 | .amc21 | .als21 | .zap21 | library folder | .zal21> [switches]
 ```
 
 | Switch | Output |
@@ -42,10 +42,12 @@ OpenPEData.Cli.exe online <host> <command> [arguments] [switches]
 | `blocks` | blocks in the CPU |
 | `block <type> <number>` | source text of a block; `--out=<folder>` writes all its parts as files |
 | `dbvalues <number>` | current values of a data block; `--csv=<file>` |
-| `upload [<folder>]` | the whole program as files: external sources, SIMATIC SD documents, values, PLC tags, index |
+| `upload [<folder>]` | the whole program as files: external sources, documents for TIA Portal V21 (SIMATIC SD; STL as `.awl`, GRAPH as SimaticML), values, PLC tags, index |
 | `tags` | PLC tags with current values |
 | `diag` | diagnostic buffer |
 | `diag overview\|buffer\|hw\|alarms\|pn\|json\|follow\|texts` | state and memory, hardware tree, pending alarms, PROFINET interface, text lists |
+| `read <variable>...` | current values of variables (`DbName.Member`, PLC tag or `%M10.0`) |
+| `poll <variable>...` | reads the variables repeatedly until Ctrl+C and reconnects after an interruption; `--interval=<ms>`, `--changes`, `--count=<n>`, `--json`, `--csv=<file>` |
 | `watch <variable>...` | value changes until Ctrl+C |
 | `monitor <type> <number>` | program status of a code block; `--instance=`, `--path=`, `--nw=` |
 | `callers <type> <number>` | call environments of a function or function block |
@@ -105,10 +107,17 @@ await using var plc = await S7CommPlusConnection.ConnectAsync("192.168.0.1", new
 PlcStatus status = await plc.GetStatusAsync();
 IReadOnlyList<OnlineBlock> blocks = await plc.GetBlocksAsync();
 OnlineDbValues values = await plc.ReadDbValuesAsync(1);
+IReadOnlyList<OnlineValue> read = await plc.ReadValuesAsync(["Tag_1", "Data.Speed", "Data.Samples"]);
+await foreach (OnlineSample sample in plc.PollValuesAsync(["Tag_1"], TimeSpan.FromSeconds(1), cancellationToken: stop)) { }
 await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellationToken: stop)) { }
 ```
 
 - S7-1200 and S7-1500, with TLS and, for older firmware (S7-1500 before V2.9, S7-1200 before V4.5), without.
+- `ReadValuesAsync` returns typed values; a one-dimensional array of numbers, bools or strings is one value. A variable that
+  cannot be read carries an error. The values of one reading need not come from the same CPU cycle.
+- `PollValuesAsync` reads at a fixed interval (default 1 s; `TimeSpan.Zero`: without a pause, which adds to the
+  communication load of the CPU). `S7CommPlusPoller.RunAsync` opens its own connection and reconnects after an interruption.
+  With `WatchAsync` the CPU reports the changes itself.
 - A connection only reads. `WriteValuesAsync` needs `S7CommPlusOptions.AllowWrite`, `SetOperatingStateAsync`
   needs `S7CommPlusOptions.AllowStateChange`; otherwise they throw `PlcOperationNotAllowedException`. Writing to a fail-safe CPU
   is refused unless it is a simulation.

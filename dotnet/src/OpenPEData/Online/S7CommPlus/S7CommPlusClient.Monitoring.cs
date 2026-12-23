@@ -115,7 +115,7 @@ internal sealed partial class S7CommPlusClient
     {
         if (_session is null) throw new InvalidOperationException("Not connected.");
         var w = new S7Writer();
-        S7Messages.WriteRequestHeader(w, func, ++_seq, SessionId, transportFlags);
+        S7Messages.WriteRequestHeader(w, func, NextSequence(), SessionId, transportFlags);
         body(w);
         return await _session.RequestAsync(0x02, w.ToArray(), ct).ConfigureAwait(false);
     }

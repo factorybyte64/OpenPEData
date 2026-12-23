@@ -9,8 +9,8 @@ namespace OpenPEData.Online.S7CommPlus.Blocks.Export;
 /// <summary>
 /// Writes a block as a TIA external source file, the format of TIA's "Generate source from blocks"
 /// (.scl for SCL/OB/FB/FC, .db for data blocks, .udt for PLC data types, .awl for STL): UTF-8 with BOM, CRLF.
-/// TIA itself only generates sources for SCL and STL blocks; LAD/FBD/GRAPH blocks have no external source
-/// format and are written as SIMATIC SD documents instead (<see cref="SdWriter"/>).
+/// TIA itself only generates sources for SCL and STL blocks; LAD/FBD blocks have no external source format and are
+/// written as SIMATIC SD documents instead (<see cref="SdWriter"/>), GRAPH blocks as SimaticML (<see cref="SimaticMlWriter"/>).
 /// The layout follows TIA V21's generator byte for byte where it was compared.
 /// </summary>
 internal static class ExternalSourceWriter
@@ -109,7 +109,7 @@ internal static class ExternalSourceWriter
                 firstSection = false;
                 blank = false;   // VAR RETAIN follows its VAR section directly
                 w.Append("   ").Append(hdr).Append("\r\n");
-                foreach (var m in ms) Member(w, m, 2, s.Kind is "Input" or "Output" or "Static");
+                foreach (var m in ms) Member(w, m, 2, typeDefaults: b.Type == "FB" && s.Kind is "Input" or "Output" or "Static");
                 w.Append("   END_VAR\r\n");
             }
         }
@@ -130,7 +130,11 @@ internal static class ExternalSourceWriter
                 if (rid is not null && b.NetworkComments.TryGetValue(rid, out var nc) && First(nc) is { } ncs)
                     foreach (var cl in ncs.Replace("\r", "").Split('\n')) w.Append("//").Append(cl).Append("\r\n");
                 if (net.Elements().FirstOrDefault(e => e.Name.LocalName == "Statements") is { } stl)
-                    foreach (var line in StlRenderer.Render(stl, b.RefNames)) w.Append(AwlLine(line)).Append("\r\n");
+                    foreach (var (text, call) in StlRenderer.Statements(stl, b.RefNames, b.IntRefRoot))
+                    {
+                        w.Append(AwlLine(text)).Append("\r\n");
+                        foreach (string line in call) w.Append(line).Append("\r\n");
+                    }
                 continue;
             }
             if (lang == "SCL")
@@ -139,7 +143,7 @@ internal static class ExternalSourceWriter
                 lines = root is null ? Array.Empty<string>() : SclRenderer.RenderStatements(root).Replace("\r", "").Split('\n');
             }
             else if (net.Elements().FirstOrDefault(e => e.Name.LocalName == "Statements") is { } stl)
-                lines = StlRenderer.Render(stl, b.RefNames);
+                lines = StlRenderer.Render(stl, b.RefNames, b.IntRefRoot);
             else lines = new[] { $"// network language {lang} has no external source form" };
             foreach (var line in lines) w.Append('\t').Append(line).Append("\r\n");
         }

@@ -10,7 +10,7 @@ public static class Program
     const string Usage = """
         OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal and a STEP 7 V5 project without STEP 7.
 
-        Usage: OpenPEData <project folder | .ap21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--screens=<folder>] [--comm] [--state]
+        Usage: OpenPEData <project folder | .ap21 | .amc21 | .als21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--screens=<folder>] [--comm] [--state]
                OpenPEData online <host> <command> ...   connects to a CPU; "OpenPEData online" lists the commands
           --json     JSON output (default: indented text tree)
           --keys     include record keys (typeLo:typeHi:oid) in the JSON output

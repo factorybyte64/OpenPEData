@@ -11,6 +11,9 @@ namespace OpenPEData.Online.S7CommPlus.Blocks;
 /// <summary>A PLC tag (I/Q/M area) read from the CPU, with its absolute address and current value.</summary>
 internal sealed record CpuTag(string Area, string Name, int Softdatatype, string Address, uint Lid, string? Value, long SortKey)
 {
+    /// <summary>Checksum of the symbol, for the item address.</summary>
+    public uint SymbolCrc { get; init; }
+
     public string TypeName => DbReader.SoftdatatypeName(Softdatatype);
 }
 
@@ -59,7 +62,10 @@ internal static class TagReader
             {
                 string addr = Address(prefix, e);
                 string? val = values.TryGetValue(e.Lid, out var v) ? Format(v, e.Softdatatype) : null;
-                tags.Add(new CpuTag(area, name, e.Softdatatype, addr, e.Lid, val, (long)e.Offset.OptAddress * 8 + (e.Softdatatype == 1 ? (e.BitOffsetInfo & 0x70) >> 4 : 0)));
+                tags.Add(new CpuTag(area, name, e.Softdatatype, addr, e.Lid, val, (long)e.Offset.OptAddress * 8 + (e.Softdatatype == 1 ? (e.BitOffsetInfo & 0x70) >> 4 : 0))
+                {
+                    SymbolCrc = SymbolChecksum.OfPath([e.SymbolCrc]),
+                });
             }
         }
         return tags;
@@ -68,7 +74,7 @@ internal static class TagReader
     /// <summary>Item address of a PLC tag for reading, writing and subscriptions.</summary>
     public static ItemAddress ItemAddressOf(CpuTag t)
     {
-        var a = new ItemAddress(Areas.First(x => x.area == t.Area).rid, ControllerAreaValueActual);
+        var a = new ItemAddress(Areas.First(x => x.area == t.Area).rid, ControllerAreaValueActual) { SymbolCrc = t.SymbolCrc };
         a.Lid.Add(t.Lid);
         return a;
     }

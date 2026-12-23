@@ -78,6 +78,18 @@ internal static class S7Messages
     public const byte OpcodeRequest = 0x31;
     public const byte OpcodeResponse = 0x32;
 
+    /// <summary>The sequence number after <paramref name="sequence"/>: 65535 is followed by 1.</summary>
+    public static ushort NextSequence(ushort sequence) => sequence == ushort.MaxValue ? (ushort)1 : (ushort)(sequence + 1);
+
+    /// <summary>Whether <paramref name="pdu"/> answers <paramref name="request"/>: a response (opcode 0x32) repeats the
+    /// sequence number of its request.</summary>
+    public static bool IsAnswerTo(ReadOnlySpan<byte> pdu, ReadOnlySpan<byte> request) =>
+        pdu.Length < SequenceEnd || request.Length < SequenceEnd || pdu[0] != OpcodeResponse ||
+        pdu[SequenceStart..SequenceEnd].SequenceEqual(request[SequenceStart..SequenceEnd]);
+
+    // opcode, reserved (2), function (2), reserved (2), sequence number (2)
+    private const int SequenceStart = 7, SequenceEnd = 9;
+
     public static void WriteRequestHeader(S7Writer w, ushort func, ushort seq, uint sessionId, byte transportFlags)
     {
         w.WriteByte(OpcodeRequest);
