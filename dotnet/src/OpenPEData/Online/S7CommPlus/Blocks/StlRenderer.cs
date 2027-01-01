@@ -15,6 +15,21 @@ namespace OpenPEData.Online.S7CommPlus.Blocks;
 /// </summary>
 internal static class StlRenderer
 {
+    /// <summary>The statements in the columns of the block editor (label, instruction, operand), one entry per statement in
+    /// the order of the network; the parameters of a call follow in lines of their own.</summary>
+    public static List<string> EditorLines(XElement network, Dictionary<string, string> refNames, XElement? intRef)
+    {
+        if (network.Elements().FirstOrDefault(e => e.Name.LocalName == "Statements") is not { } statements) return [];
+        return [.. Statements(statements, refNames, intRef).Select(s =>
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(s.text, @"^\s*(?:([A-Za-z_][A-Za-z0-9_]*):(?!=))?\s*(.*?);?$");
+            string body = m.Groups[2].Value;
+            var parts = body.StartsWith("//", StringComparison.Ordinal) ? null : body.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
+            string line = (m.Groups[1].Success ? m.Groups[1].Value + ":" : "").PadRight(6) + (parts is { Length: 2 } ? parts[0].PadRight(6) + parts[1] : body);
+            return string.Join("\n", s.call.Prepend(line.TrimEnd()));
+        })];
+    }
+
     /// <param name="intRef">Root of IntRefData: parameter names and templates of calls.</param>
     public static IEnumerable<string> Render(XElement statements, Dictionary<string, string> refNames, XElement? intRef = null)
     {
@@ -80,9 +95,9 @@ internal static class StlRenderer
     private static void Emit(StringBuilder sb, XElement e, Dictionary<string, string> refNames, XElement statement, bool layout = true)
     {
         // NumBLs is the editor layout. A V2.x CPU does not serve it (seen on 1511-1 PN V2.5, real and PLCSIM): then
-        // tokens are separated by one blank, except the label colon, which never has blanks (not on V4.x either).
+        // tokens are separated by one blank, except the label colon (never blanks, not on V4.x either) and , [ ].
         int blanks = !layout ? 0 : (int?)e.Attribute("NumBLs")
-                     ?? (sb.Length > 0 && (string?)e.Attribute("Kw") != ":" && e.Name.LocalName != "Label" ? 1 : 0);
+                     ?? (sb.Length > 0 && (string?)e.Attribute("Kw") is not (":" or "," or "[" or "]") && e.Name.LocalName != "Label" ? 1 : 0);
         switch (e.Name.LocalName)
         {
             case "Label":

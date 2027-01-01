@@ -301,5 +301,8 @@ internal sealed partial class S7CommPlusClient
 internal sealed class S7ReturnCodeException(string what, ulong rv)
     : System.IO.IOException($"{what} failed: return value 0x{rv:X16}")
 {
+    /// <summary>Answer to a second watch job on a block that another connection monitors (seen on a S7-1500, FW V4.1).</summary>
+    public const ulong BlockAlreadyMonitored = 0xC000AF0700008017;
+
     public ulong ReturnValue { get; } = rv;
 }

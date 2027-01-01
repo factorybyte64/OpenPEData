@@ -87,20 +87,20 @@ internal sealed record CallEnvironment(IReadOnlyList<CallStep> Steps)
 /// </summary>
 internal sealed class CallEnvironments
 {
-    /// <summary>S7-1500 nesting depth limit (24) plus OB: a deeper path cannot exist.</summary>
-    public const int MaxDepth = 25;
+    /// <summary>Largest nesting depth of an S7-1500 (CPU 1518 with firmware V4.2: 200, other CPUs: 24) plus the OB. A deeper path is cut.</summary>
+    public const int MaxDepth = 201;
     /// <summary>More paths than this are cut (a library block called from everywhere); the list says so.</summary>
     public const int MaxPaths = 500;
 
     private readonly IReadOnlyList<BlockInfo> _blocks;
     private readonly Func<BlockInfo, CancellationToken, Task<CallerInfo>> _load;
     private readonly Dictionary<string, CallerInfo> _cache = new();
-    private List<(BlockInfo Caller, CallerInfo Info, DebugInfoCalls.SiteInUnit Site)>? _allSites;
+    private Dictionary<string, List<(BlockInfo Caller, CallerInfo Info, DebugInfoCalls.SiteInUnit Site)>>? _sitesOfCallee;
 
     /// <summary>What the walk needs of one calling block.</summary>
     public sealed record CallerInfo(WatchBlockRef Ref, IReadOnlyList<DebugInfoCalls.SiteInUnit> Sites, IReadOnlyDictionary<int, int> NetworkOfUnit);
 
-    /// <summary>True when the last <see cref="ListAsync"/> stopped at <see cref="MaxPaths"/>.</summary>
+    /// <summary>True when the last <see cref="ListAsync"/> stopped at <see cref="MaxPaths"/> or left out a path deeper than <see cref="MaxDepth"/>.</summary>
     public bool Truncated { get; private set; }
 
     public CallEnvironments(IReadOnlyList<BlockInfo> blocks, Func<BlockInfo, CancellationToken, Task<CallerInfo>> load)
@@ -137,17 +137,18 @@ internal sealed class CallEnvironments
     public async Task<List<CallEnvironment>> ListAsync(BlockInfo target, CancellationToken ct = default)
     {
         Truncated = false;
-        var sites = await AllSitesAsync(ct).ConfigureAwait(false);
+        var sites = await SitesOfCalleeAsync(ct).ConfigureAwait(false);
         var res = new List<CallEnvironment>();
         // depth-first upwards; 'below' = the steps found so far, nearest to the target first
         void Walk(BlockInfo callee, List<CallStep> below, HashSet<string> onPath)
         {
-            if (Truncated) return;
-            foreach (var (caller, info, s) in sites.Where(x => Calls(x.Site.Site, callee)))
+            if (CalleeKey(callee) is not { } called || !sites.TryGetValue(called, out var calls)) return;
+            foreach (var (caller, info, s) in calls)
             {
                 if (res.Count >= MaxPaths) { Truncated = true; return; }
                 string key = $"{caller.Type}{caller.Number}";
-                if (onPath.Contains(key) || below.Count >= MaxDepth) continue;   // recursion is not allowed; be safe anyway
+                if (onPath.Contains(key)) continue;   // recursion is not allowed; be safe anyway
+                if (below.Count >= MaxDepth) { Truncated = true; return; }
                 var step = new CallStep(caller, info.Ref, info.NetworkOfUnit.TryGetValue(s.Unit, out int nw) ? nw : 0,
                                         s.Site.ReturnCodePoint, s.Site.CalleeName, s.Site.Instance, s.Site.GlobalInstance);
                 var path = new List<CallStep>(below) { step };
@@ -170,19 +171,25 @@ internal sealed class CallEnvironments
         return sorted;
     }
 
-    /// <summary>Does this call site call <paramref name="callee"/>? FC by number, FB by type name.</summary>
-    public static bool Calls(CallSite s, BlockInfo callee) => callee.Type switch
+    /// <summary>What a call site names: an FC by its number, an FB by the name of its type. Null for a site that names neither.</summary>
+    private static string? CalleeKey(CallSite s) =>
+        s.Instance is null ? (s.FcNumber != 0 ? "FC" + s.FcNumber.ToString(CultureInfo.InvariantCulture) : null) : s.FcNumber == 0 ? "FB " + s.CalleeName : null;
+
+    private static string? CalleeKey(BlockInfo b) => b.Type switch
     {
-        "FC" => s.FcNumber == callee.Number && s.Instance is null,
-        "FB" => s.FcNumber == 0 && s.Instance is not null && s.CalleeName == callee.Name,
-        _ => false,
+        "FC" => "FC" + b.Number.ToString(CultureInfo.InvariantCulture),
+        "FB" => "FB " + b.Name,
+        _ => null,
     };
 
-    private async Task<List<(BlockInfo Caller, CallerInfo Info, DebugInfoCalls.SiteInUnit Site)>> AllSitesAsync(CancellationToken ct)
+    /// <summary>The call sites of the program by the block they call. Calls in blocks no OB reaches are left out: they
+    /// give no environment, and following them upwards could take very long in a deep program.</summary>
+    private async Task<Dictionary<string, List<(BlockInfo Caller, CallerInfo Info, DebugInfoCalls.SiteInUnit Site)>>> SitesOfCalleeAsync(CancellationToken ct)
     {
-        if (_allSites is not null) return _allSites;
-        var all = new List<(BlockInfo Caller, CallerInfo Info, DebugInfoCalls.SiteInUnit Site)>();
-        foreach (var b in _blocks.Where(b => b.Type is "OB" or "FB" or "FC"))
+        if (_sitesOfCallee is not null) return _sitesOfCallee;
+        var code = _blocks.Where(b => b.Type is "OB" or "FB" or "FC").ToList();
+        var infos = new Dictionary<BlockInfo, CallerInfo>();
+        foreach (var b in code)
         {
             string k = $"{b.Type}{b.Number}";
             if (!_cache.TryGetValue(k, out var info))
@@ -195,9 +202,27 @@ internal sealed class CallEnvironments
                 }
                 _cache[k] = info;
             }
-            all.AddRange(info.Sites.Select(s => (b, info, s)));
+            infos[b] = info;
         }
-        return _allSites = all;
+
+        var callees = code.Where(b => CalleeKey(b) is not null).ToLookup(b => CalleeKey(b)!);
+        var reached = code.Where(b => b.Type == "OB").ToHashSet();
+        var open = new Queue<BlockInfo>(reached);
+        while (open.TryDequeue(out var b))
+            foreach (var s in infos[b].Sites)
+                if (CalleeKey(s.Site) is { } key)
+                    foreach (var callee in callees[key])
+                        if (reached.Add(callee)) open.Enqueue(callee);
+
+        var all = new Dictionary<string, List<(BlockInfo Caller, CallerInfo Info, DebugInfoCalls.SiteInUnit Site)>>();
+        foreach (var b in code.Where(reached.Contains))
+            foreach (var s in infos[b].Sites)
+                if (CalleeKey(s.Site) is { } key)
+                {
+                    if (!all.TryGetValue(key, out var list)) all[key] = list = new();
+                    list.Add((b, infos[b], s));
+                }
+        return _sitesOfCallee = all;
     }
 
     /// <summary>
@@ -227,6 +252,22 @@ internal sealed class CallEnvironments
             frames.Add(new CallFrame(new WatchBlockRef(WatchBlockRef.TypeCode(b.Type), b.Number,
                 await BlockSource.ReadTimestampAsync(client, b, ct).ConfigureAwait(false)), cp));
         return frames;
+    }
+
+    /// <summary>The condition of a watch job for one call path of <paramref name="target"/>. The other call paths are read
+    /// from the CPU only when the path is too long to be sent whole.</summary>
+    public static async Task<byte[]> ConditionAsync(S7CommPlusClient client, BlobDecompressor decomp, IReadOnlyList<BlockInfo> blocks,
+                                                    BlockInfo target, IReadOnlyList<CallFrame> frames, CancellationToken ct = default)
+    {
+        var whole = CallCondition.CallPath(frames);
+        if (whole.Length <= CallCondition.MaxLength && frames.Count <= CallCondition.MaxCallers) return whole;
+        var env = FromCpu(client, decomp, blocks);
+        var all = await env.ListAsync(target, ct).ConfigureAwait(false);
+        static string Key(IEnumerable<CallFrame> path) => string.Join(",", path.Select(f => $"{f.Caller.BlockType}.{f.Caller.Number}@{f.ReturnCodePoint}"));
+        if (!env.Truncated && !all.Any(e => Key(e.Frames) == Key(frames)))
+            throw new ArgumentException($"{target.Type}{target.Number} is not called along this path");
+        return (env.Truncated ? null : CallCondition.ShortCallPath(frames, all.Select(e => e.Frames)))
+            ?? throw new NotSupportedException($"The call path has {frames.Count} callers. The CPU tests the nearest {CallCondition.MaxCallers} only, which does not tell it from the other call paths of the block.");
     }
 
     private static readonly Regex PathFrame = new(@"^(OB|FC|FB)(\d+)@(0x[0-9A-Fa-f]+|\d+)$", RegexOptions.IgnoreCase);

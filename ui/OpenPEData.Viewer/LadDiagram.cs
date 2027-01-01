@@ -14,7 +14,7 @@ namespace OpenPEData.Viewer;
 /// into a series/parallel tree: an OR part ("O") closes parallel branches, a wire feeding several parts opens them
 /// (several rungs from the rail, several coils after a contact).</para>
 /// </summary>
-public sealed class LadDiagram : FrameworkElement
+public sealed class LadDiagram : FrameworkElement, IObjectLinks
 {
     // ---------------------------------------------------------------- look (TIA-like)
     // sizes and colours measured on the TIA Portal V21 editor at 100 % (monitoring on): network area about 560 px
@@ -83,12 +83,20 @@ public sealed class LadDiagram : FrameworkElement
         return new Size(Math.Max(NetworkW, RailW + _root.W + 20), _root.H + 8);
     }
 
+    private readonly DiagramLinks _links = new();
+
+    // the whole area takes the mouse, also between the lines
+    protected override HitTestResult HitTestCore(PointHitTestParameters p) => new PointHitTestResult(this, p.HitPoint);
+
+    ObjectLink? IObjectLinks.LinkAt(Point point) => _links.At(point);
+
     protected override void OnRender(DrawingContext dc)
     {
         double w = Math.Max(NetworkW, RailW + _root.W + 20) - RailW - 20;
         // power rail
         dc.DrawLine(_executed ? RailPen : RailOffPen, new Point(2, 0), new Point(2, _root.H + 4));
-        var ctx = new DrawCtx(dc, _executed, _dpi);
+        _links.Clear();
+        var ctx = new DrawCtx(dc, _executed, _dpi, _links);
         try { _root.Draw(ctx, 2, 2, w + 10, _executed ? true : null); }
         catch (Exception ex)
         {
@@ -306,6 +314,8 @@ public sealed class LadDiagram : FrameworkElement
                     "RCoil" or "ResetCoil" => ElemKind.ResetCoil,
                     _ => negated ? ElemKind.NegCoil : ElemKind.Coil,
                 }, st) { Top = Op("operand"), Bottom = gate is "PContact" or "NContact" ? Op("bit") : null };
+            if (CoilLetter(gate) is { } coil)
+                return new ElemNode(uid, ElemKind.LetterCoil, st) { Top = Op("operand"), Bottom = Op("value") ?? Op("bit") ?? Op("pt"), Symbol = coil };
             if (gate is "Eq" or "Ne" or "Gt" or "Ge" or "Lt" or "Le")
             {
                 string sym = gate switch { "Eq" => "==", "Ne" => "<>", "Gt" => ">", "Ge" => ">=", "Lt" => "<", _ => "<=" };
@@ -338,14 +348,23 @@ public sealed class LadDiagram : FrameworkElement
             string? type2 = p.Elements(_ns + "TemplateValue").FirstOrDefault(t => (string?)t.Attribute("Name") == "SrcType")?.Value;
             string? instance = p.Element(_ns + "Instance") is { } inst && (string?)inst.Attribute("RefId") is { } ir && operands.TryGetValue(ir, out var io)
                 ? Quote(io.Name, io) : null;
-            return new BoxNode(uid, st, title, type2, instance, Op("operand"), leftPins, rightPins) { Monitoring = monitoring, HasPowerOut = powerOutPin is not null, UpperPins = gate != "CRef", EnoDisabled = (string?)p.Attribute("DisableENO") == "true" };
+            return new BoxNode(uid, st, title, type2, instance, Op("operand"), leftPins, rightPins) { Monitoring = monitoring, HasPowerOut = powerOutPin is not null, UpperPins = gate != "CRef", EnoDisabled = (string?)p.Attribute("DisableENO") == "true", IsCall = gate == "CRef" };
         }
+
+        /// <summary>The letters in a coil that is neither an assignment nor set or reset: edges, S5 timers, counters, and
+        /// the coils of GRAPH steps and transitions.</summary>
+        private static string? CoilLetter(string gate) => gate switch
+        {
+            "PCoil" => "P", "NCoil" => "N", "SpCoil" => "SP", "SeCoil" => "SE", "SdCoil" => "SD", "SsCoil" => "SS", "SfCoil" => "SF",
+            "CuCoil" => "CU", "CdCoil" => "CD", "ResetIECTimerCoil" => "RT", "PtCoil" => "PT", "Return" => "RET",
+            "TrCoil" => "T", "SvCoil" => "V", "IlCoil" => "C", _ => null,
+        };
 
         private bool IsSource(string uid, string pin) => _powerSrc.Values.Any(v => v.Uid == uid && v.Pin == pin);
 
         private static string Quote(string name, NetworkOperand? o)
         {
-            if (name.Length == 0 || name[0] is '#' or '"' or '\'' || char.IsDigit(name[0]) || name[0] == '-' || name.Contains('#') ||
+            if (name.Length == 0 || name[0] is '#' or '"' or '\'' or '%' || char.IsDigit(name[0]) || name[0] == '-' || name.Contains('#') ||
                 name is "TRUE" or "FALSE" || o?.Constant is not null) return name;
             int dot = name.IndexOf('.');
             return dot > 0 ? "\"" + name[..dot] + "\"" + name[dot..] : "\"" + name + "\"";
@@ -356,8 +375,28 @@ public sealed class LadDiagram : FrameworkElement
 
     internal sealed record OperandText(string Name, string? Value, string? Address, bool Changed, bool IsBool, bool IsConstant = false);
 
-    internal sealed class DrawCtx(DrawingContext dc, bool executed, double dpi)
+    /// <summary>What is drawn where, for the mouse.</summary>
+    internal sealed class DiagramLinks
     {
+        private readonly List<(Rect Area, string Text, bool IsCall)> _areas = [];
+
+        public void Clear() => _areas.Clear();
+
+        public void Add(Rect area, string text, bool call) => _areas.Add((area, text, call));
+
+        // an operand lies above the box it belongs to
+        public ObjectLink? At(Point point) => _areas.FindLast(a => a.Area.Contains(point)) is { Text: { } text } found ? new ObjectLink(text) { IsCall = found.IsCall } : null;
+    }
+
+    internal sealed class DrawCtx(DrawingContext dc, bool executed, double dpi, DiagramLinks? links = null)
+    {
+        /// <summary>The place of an object; it is marked when the object is selected.</summary>
+        public void Link(string text, Rect area, Rect? mark = null, bool call = false)
+        {
+            links?.Add(area, text, call);
+            if (text == ObjectLinks.Selected) Dc.DrawRectangle(ObjectLinks.Mark, null, mark ?? area);
+        }
+
         public DrawingContext Dc { get; } = dc;
         public bool Executed { get; } = executed;
         public double Dpi { get; } = dpi;
@@ -389,7 +428,9 @@ public sealed class LadDiagram : FrameworkElement
             double X(double width) => align switch { 0 => x - width / 2, < 0 => x - width, _ => x };
             var name = Text(op.Name, 11.5, op.IsConstant ? ConstInk : Ink, Ui, maxW);
             double y = bottom - 14;
-            Dc.DrawText(name, new Point(X(Math.Min(name.Width, maxW)), y));
+            double shown = Math.Min(name.Width, maxW), rows = op.Address is null ? 14 : 28;
+            if (!op.IsConstant) Link(op.Name, new Rect(X(shown) - 2, bottom - rows, shown + 4, rows), new Rect(X(shown) - 2, y, shown + 4, 14));
+            Dc.DrawText(name, new Point(X(shown), y));
             if (op.Address is { } a)
             {
                 var at = Text(a, 11, AddressInk, UiBold, maxW);
@@ -404,7 +445,9 @@ public sealed class LadDiagram : FrameworkElement
         {
             if (op is null) return;
             var name = Text(op.Name, 11.5, op.IsConstant ? ConstInk : Ink, Ui, maxW);
-            Dc.DrawText(name, new Point(cx - Math.Min(name.Width, maxW) / 2, top));
+            double shown = Math.Min(name.Width, maxW);
+            if (!op.IsConstant) Link(op.Name, new Rect(cx - shown / 2 - 2, top, shown + 4, 14));
+            Dc.DrawText(name, new Point(cx - shown / 2, top));
             if (op.Value is { } v && !op.IsBool) ValueBox(v, op.Changed, w => cx - w / 2, top + 15, maxW);
         }
 
@@ -549,7 +592,7 @@ public sealed class LadDiagram : FrameworkElement
         }
     }
 
-    private enum ElemKind { NoContact, NcContact, PContact, NContact, Not, Coil, NegCoil, SetCoil, ResetCoil, Compare }
+    private enum ElemKind { NoContact, NcContact, PContact, NContact, Not, Coil, NegCoil, SetCoil, ResetCoil, LetterCoil, Compare }
 
     private sealed class ElemNode(string uid, ElemKind kind, NetworkElementStatus? status) : Node
     {
@@ -558,7 +601,7 @@ public sealed class LadDiagram : FrameworkElement
         public OperandText? Bottom { get; init; }
         public string Symbol { get; init; } = "";
         public string SubText { get; init; } = "";
-        public bool IsOutput => kind is ElemKind.Coil or ElemKind.NegCoil or ElemKind.SetCoil or ElemKind.ResetCoil;
+        public bool IsOutput => kind is ElemKind.Coil or ElemKind.NegCoil or ElemKind.SetCoil or ElemKind.ResetCoil or ElemKind.LetterCoil;
 
         public override void Measure()
         {
@@ -572,7 +615,8 @@ public sealed class LadDiagram : FrameworkElement
             bool? pIn = status?.PowerIn ?? pin, pOut = status?.PowerOut;
             if (IsOutput) pOut ??= pIn;
             double cy = y + Py, cx = x + w / 2;
-            double half = kind == ElemKind.Compare ? 11 : kind == ElemKind.Not ? 12 : 6;
+            double arc = kind == ElemKind.LetterCoil && Symbol.Length > 1 ? 9 : 4;   // room for two letters
+            double half = kind == ElemKind.Compare ? 11 : kind == ElemKind.Not ? 12 : arc + 2;
             c.Line(pIn, x, cy, cx - half, cy);
             c.Line(pOut, cx + half, cy, x + w, cy);
             // the symbol in the colour of its own state, like TIA: a contact by whether it conducts (NO: operand 1,
@@ -609,14 +653,14 @@ public sealed class LadDiagram : FrameworkElement
                     var geo = new StreamGeometry();
                     using (var g = geo.Open())
                     {
-                        g.BeginFigure(new Point(cx - 4, cy - 8), false, false);
-                        g.ArcTo(new Point(cx - 4, cy + 8), new Size(10, 10), 0, false, SweepDirection.Counterclockwise, true, false);
-                        g.BeginFigure(new Point(cx + 4, cy - 8), false, false);
-                        g.ArcTo(new Point(cx + 4, cy + 8), new Size(10, 10), 0, false, SweepDirection.Clockwise, true, false);
+                        g.BeginFigure(new Point(cx - arc, cy - 8), false, false);
+                        g.ArcTo(new Point(cx - arc, cy + 8), new Size(10, 10), 0, false, SweepDirection.Counterclockwise, true, false);
+                        g.BeginFigure(new Point(cx + arc, cy - 8), false, false);
+                        g.ArcTo(new Point(cx + arc, cy + 8), new Size(10, 10), 0, false, SweepDirection.Clockwise, true, false);
                     }
                     geo.Freeze();
                     c.Dc.DrawGeometry(null, solid, geo);
-                    string inner = kind switch { ElemKind.SetCoil => "S", ElemKind.ResetCoil => "R", ElemKind.NegCoil => "/", _ => "" };
+                    string inner = kind switch { ElemKind.SetCoil => "S", ElemKind.ResetCoil => "R", ElemKind.NegCoil => "/", ElemKind.LetterCoil => Symbol, _ => "" };
                     if (inner.Length > 0)
                     {
                         var it = c.Text(inner, 10, b, UiBold);
@@ -647,6 +691,8 @@ public sealed class LadDiagram : FrameworkElement
         public bool EnoDisabled { get; init; }
         /// <summary>The program status is shown: the rows keep the room for values also while the box has none.</summary>
         public bool Monitoring { get; init; }
+        /// <summary>The box calls a block, not an instruction.</summary>
+        public bool IsCall { get; init; }
 
         public override void Measure()
         {
@@ -676,11 +722,13 @@ public sealed class LadDiagram : FrameworkElement
             double cy = y + Py;
             c.Line(pIn, x, cy, bx, cy);
             // the rung goes on after the box: ENO, or (ENO not used) the EN state, like TIA
-            c.Line(HasPowerOut ? pOut : pOut ?? pIn, bx + _boxW, cy, x + w, cy);
+            bool enoUnused = !HasPowerOut && right[0] is ("ENO", null);
+            c.Line(HasPowerOut ? pOut : enoUnused ? pIn ?? pOut : pOut ?? pIn, bx + _boxW, cy, x + w, cy);
             Pen frame = !c.Executed || pIn is null ? new Pen(Fill("#B4B8C2"), 1)
                 : pIn == true ? new Pen(OnBrush, 2) : OffPen;
             c.Dc.DrawRectangle(BoxFill, null, box);
             c.Dc.DrawRectangle(BoxHead, null, new Rect(bx, by, _boxW, _head));
+            if (IsCall) c.Link(title, box, new Rect(bx, by, _boxW, _head), call: true);
             c.Dc.DrawRectangle(null, frame, box);
             var tt = c.Text(title, 11.5, Ink, UiBold, _boxW - 6);
             c.Dc.DrawText(tt, new Point(bx + (_boxW - Math.Min(tt.Width, _boxW - 6)) / 2, by + 2));
@@ -692,7 +740,9 @@ public sealed class LadDiagram : FrameworkElement
             if (instance is not null || operandOnTop is not null)
             {
                 var it = c.Text(instance ?? operandOnTop!.Name, 11.5, Ink, Ui, _boxW + 80);
-                c.Dc.DrawText(it, new Point(bx + _boxW / 2 - Math.Min(it.Width, _boxW + 80) / 2, by - 16));
+                double shown = Math.Min(it.Width, _boxW + 80), left = bx + _boxW / 2 - shown / 2;
+                c.Link(instance ?? operandOnTop!.Name, new Rect(left - 2, by - 16, shown + 4, 14));
+                c.Dc.DrawText(it, new Point(left, by - 16));
             }
             string Pin(string p) => UpperPins || p is "en" or "eno" ? p.ToUpperInvariant() : p;
             // like TIA: a box that is not executed (EN = 0) shows no values at its pins

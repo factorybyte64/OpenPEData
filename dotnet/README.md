@@ -23,9 +23,10 @@ OpenPEData.Cli.exe <project folder | .ap21 | .amc21 | .als21 | .zap21 | library 
 | `--xref` | cross references (JSON) |
 | `--proginfo` | program information per PLC (JSON) |
 | `--simaticml` | LAD/FBD networks as SimaticML (JSON) |
-| `--sources=<folder>` | blocks, PLC data types and PLC tag tables as source files (`.scl`, `.awl`, `.db`, `.udt`; LAD/FBD/GRAPH and tag tables as SimaticML `.xml`) |
+| `--sources=<folder>` | blocks, PLC data types and PLC tag tables as source files (`.scl`, `.awl`, `.db`, `.udt`, `.nvt`; LAD/FBD/GRAPH and tag tables as SimaticML `.xml`); `--target=Vnn` writes them for another TIA Portal version |
 | `--screens=<folder>` | screens and faceplate types as SVG files; `--lang=<culture>` text language, `--runtime-visibility` leaves out items with Visible false |
 | `--comm` | communication data per PLC: network interfaces, access settings, OPC UA, symbols (JSON) |
+| `--hw` | compiled hardware configuration of the S7-1200 and S7-1500 CPUs; `--plc=<name>`, `--noparameters`, `--gsd=<folder>`, `--json`; exit code 1 when no CPU is compiled |
 | `--state` | additionally on stderr: time of the save that was read, whether `XRef.db` belongs to it, what of a save in progress was left out (JSON line) |
 
 Exit codes: 0 ok, 1 not readable or integrity check failed, 2 wrong arguments.
@@ -43,6 +44,7 @@ OpenPEData.Cli.exe online <host> <command> [arguments] [switches]
 | `block <type> <number>` | source text of a block; `--out=<folder>` writes all its parts as files |
 | `dbvalues <number>` | current values of a data block; `--csv=<file>` |
 | `upload [<folder>]` | the whole program as files: external sources, documents for TIA Portal V21 (SIMATIC SD; STL as `.awl`, GRAPH as SimaticML), values, PLC tags, index |
+| `hardware` | hardware configuration of an S7-1200 or S7-1500 CPU: modules, IO systems, addresses, parameters, subnets, topology, connections, routes, technology objects; `--noparameters`, `--gsd=<folder>`, `--json` |
 | `tags` | PLC tags with current values |
 | `diag` | diagnostic buffer |
 | `diag overview\|buffer\|hw\|alarms\|pn\|json\|follow\|texts` | state and memory, hardware tree, pending alarms, PROFINET interface, text lists |
@@ -88,12 +90,18 @@ JsonObject? xref = p.GetCrossReferences();           // same as --xref (null wit
 JsonObject info = p.GetProgramInfo();                // same as --proginfo
 SourceExportResult src = p.ExportSources(@"C:\Export"); // same as --sources
 TiaCommunicationInfo comm = p.GetCommunication();    // same as --comm
+foreach (HardwareLoadData cpu in p.GetHardwareLoadData().Where(c => c.IsCompiled))
+    Console.WriteLine(HardwareConfiguration.FromLoadData(cpu).ToText()); // same as --hw (namespace OpenPEData.Online.S7CommPlus)
 IReadOnlyList<ParseIssue> issues = p.GetIssues();    // objects that could not be read
 TiaProjectInfo? what = TiaProject.Probe(path);       // version and kind without loading
 ```
 
-- Supported versions: `TiaVersion.Supported` (V19, V20, V21). Other versions throw `UnsupportedVersionException` unless
+- Supported versions: `TiaVersion.Supported` (V16 to V21.1; WinCC Unified devices from V19, earlier ones give a warning). Other versions throw `UnsupportedVersionException` unless
   `OpenOptions.AllowUnknownVersion` is set.
+- Sources are written for the project's version or for one of `TiaProject.SourceTargetVersions` (V16 to V21.1).
+- `GetHardwareLoadData` returns the hardware configuration as it was compiled for loading into the CPU (`CompiledUtc`). Later
+  changes are not in it (`ChangedModules` lists modules of the station that were changed later), and a CPU that was not compiled has none.
+  The users and roles of the access control are not in it either; where the access level depends on them, `NotInPlainText` names both.
 - All exceptions derive from `OpenPEDataException` (namespace `OpenPEData`).
 - One instance handles calls one after another; separate instances can run in parallel. Every method takes a
   `CancellationToken`.
@@ -124,9 +132,21 @@ await foreach (OnlineValueChange change in plc.WatchAsync(["Tag_1"], cancellatio
 - Also: `UploadProgramAsync` (whole program as files), `ReadAlarmsAsync`, `ReadHardwareAsync`,
   `ReadProfinetInterfaceAsync`, `ReadCallEnvironmentsAsync`, `AssessBlockMonitoringAsync`, `ReadMonitorSafetyAsync`;
   `BlockFiles.Read` reads code blocks from a folder with their XML parts.
+- `ReadHardwareConfigurationAsync` reads the hardware configuration an S7-1200 or S7-1500 CPU holds: modules with order number, firmware and
+  addresses, PROFINET IO and DP master systems with their devices, network settings, subnets, topology, connections, routes,
+  parameters and the settings of the technology objects. Checked with configurations of TIA Portal V16 to V21, the S7-1200 with firmware V4.7. It needs read access; with HMI access the CPU delivers names and order numbers only, and `NotDelivered` says so.
+  Parameter records without a known layout are returned as bytes. `NotInPlainText` lists these and what else is not in plain text:
+  encrypted settings of communication processors, the power supply 6ES7 505-0RB00, redundant CPUs and head modules, racks with
+  active backplane bus, technology objects such as kinematics and, at the S7-1200, the CM 1241, the 6ES7 223-1QH32 and pulse outputs for axes. `S7CommPlusOptions.DeviceDescriptionPath` names a folder
+  with GSDML and GSD files for the parameters of third-party devices.
+  It also reads the certificates of the web server (TCP port 443) and of the OPC UA server, when these are activated.
 - Block sources, networks, upload of code blocks and program status use the dictionary files in the folder `dictionaries`
   next to the application (third-party files under LGPL-3.0, see `THIRD-PARTY-NOTICES.md`).
-  `MonitorBlockAsync` supports S7-1500 standard CPUs with firmware V2.5 or later and uses the measuring points of the
+  `MonitorBlockAsync` supports S7-1500 standard CPUs with firmware V2.5 or later and fail-safe CPUs: S7-1500F, TF,
+  ET 200SP F and ET 200pro F with firmware V2.5 to V4.2, HF with firmware V2.9 to V4.2, ET 200SP TF with firmware
+  V3.0 to V4.2 and drive controllers with firmware V2.8 to V4.2. Software controllers are supported with firmware V30.0 to
+  V40.2. The fail-safe CPUs and the software controllers were tested in S7-PLCSIM Advanced only, HF without redundant
+  operation. R and H CPUs and the virtual CPUs 1511V and 1517V are not supported. It uses the measuring points of the
   debug information the CPU holds for the block.
 - The exceptions `PlcConnectionException`, `PlcAccessDeniedException` and `PlcOperationNotAllowedException` are in the
   namespace `OpenPEData.Online`.

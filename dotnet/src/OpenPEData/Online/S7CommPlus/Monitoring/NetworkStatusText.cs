@@ -48,7 +48,7 @@ internal static class NetworkStatusText
             {
                 // STL like TIA: RLO and value per line
                 sb.Append($"   {e.Text,-22} RLO={B(e.PowerOut)}");
-                foreach (var (_, name, val) in e.Operands) sb.Append($"   {name} = {val}");
+                foreach (var (_, name, val) in e.Operands) sb.Append(name.Length > 0 ? $"   {name} = {val}" : "   " + val);
                 sb.AppendLine();
             }
             foreach (var e in n.Elements.Where(_ => n.Language != "STL"))

@@ -99,9 +99,13 @@ internal static class ProjectFiles
             ? session : folder;
     }
 
-    static readonly Regex SessionFileRe = new(@"\.als[0-9]{2}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    static readonly Regex ProjectFileRe = new(@"\.(ap|amc|als)[0-9]{2}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    static readonly Regex ProjectArchiveRe = new(@"\.zap[0-9]{2}\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    /// <summary>The version at the end of a file name extension: two digits, with a minor number after an underscore
+    /// (.ap21, .ap21_1).</summary>
+    public const string VersionNumber = "(?<major>[0-9]{2})(?:_(?<minor>[1-9][0-9]?))?";
+
+    static readonly Regex SessionFileRe = new(@"\.als" + VersionNumber + @"\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex ProjectFileRe = new(@"\.(ap|amc|als)" + VersionNumber + @"\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex ProjectArchiveRe = new(@"\.zap" + VersionNumber + @"\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>Project file of a project folder (.ap21; .apNN of any TIA version, see TiaVersion) or session file of a
     /// multiuser project (.amcNN, .alsNN).</summary>
@@ -152,6 +156,19 @@ internal static class ProjectFiles
         path = FolderOf(path);
         var p = Path.Combine([path, .. name.Split('/')]);
         return File.Exists(p) ? ReadAllShared(p) : null;
+    }
+
+    /// <summary>Names of the files below a folder of the project, with "/" ("src/PLC_1/UNITS/Unit_1/TYPES/Color.nvt").</summary>
+    public static List<string> MembersBelow(string path, string folder)
+    {
+        if (IsProjectArchive(path))
+        {
+            using var z = OpenZip(path);
+            return z.Entries.Select(e => e.FullName).Where(n => n.StartsWith(folder + "/", StringComparison.Ordinal) && !n.EndsWith('/')).ToList();
+        }
+        path = FolderOf(path);
+        var p = Path.Combine(path, folder);
+        return Directory.Exists(p) ? Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(path, f).Replace('\\', '/')).ToList() : [];
     }
 }
 

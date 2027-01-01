@@ -104,7 +104,7 @@ public static class ScriptTests
             c.Eq("T2s", (dyn?.Get("trigger") as PyDict)?.Get("type"), "BackColor trigger");
             c.Eq(v?.Get("scripts"), v?.Get("scriptsListed"), "all scripts listed");
         }
-        foreach (var sample in Directory.EnumerateFileSystemEntries(Path.Combine(Program.Root, "samples"), "F*").Where(f => !f.EndsWith("_truth")).Order())
+        foreach (var sample in Directory.EnumerateFileSystemEntries(Path.Combine(Program.Root, "samples"), "F*").Where(f => char.IsAsciiDigit(Path.GetFileName(f)[1]) && !f.EndsWith("_truth")).Order())
         {
             using var p = TiaProject.Open(sample);
             var versions = new List<PyDict>();

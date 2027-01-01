@@ -45,6 +45,8 @@ public sealed class AnalysisContext
     public IReadOnlyList<ProjectList> Lists { get; }
     /// <summary>Warnings and objects the parser could not read (shown in the overview).</summary>
     public string? ParserMessages { get; init; }
+    /// <summary>TIA Portal version of the project (V16, V21 …), shown in the overview.</summary>
+    public string? TiaVersion { get; init; }
     public ProjectList List(string key) => Lists.First(l => l.Key == key);
     /// <summary>Selects the tree node of a view (tiles of the overview).</summary>
     public Action<NodeKind>? Navigate { get; set; }
@@ -52,6 +54,8 @@ public sealed class AnalysisContext
     public Action<string>? Status { get; set; }
     /// <summary>The project node of the tree (HMI screens for the screen export).</summary>
     public TreeNode? Root { get; init; }
+    /// <summary>Writes the block sources of the project: the folder (null when cancelled) and a note.</summary>
+    public Func<Task<(string? Folder, string? Note)>>? ExportSources { get; init; }
 }
 
 /// <summary>The OpenPEData views at the top level of the tree next to the project: overview, project-wide lists of
@@ -60,14 +64,7 @@ public static class AnalysisViews
 {
     // ---------- tree ----------
 
-    /// <summary>The view nodes shown after the project node (cross-references and the integrity check are added by the
-    /// main window, they run the parser in the background).</summary>
-    public static List<TreeNode> ViewNodes(AnalysisContext ctx)
-    {
-        // the project-wide lists (blocks, tags, alarms) are not tree nodes; they go into the export and the report
-        return [new TreeNode("Overview", NodeKind.Overview)];
-    }
-
+    /// <summary>The view "Export", opened with the toolbar.</summary>
     public static TreeNode ExportNode() => new("Export", NodeKind.Export);
 
     /// <summary>Lists shown by each list view, as tabs.</summary>
@@ -92,7 +89,7 @@ public static class AnalysisViews
         switch (node.Kind)
         {
             case NodeKind.Overview:
-                tabs.Add(("Summary", () => Summary(ctx)));
+                tabs.Add(("Overview", () => Summary(ctx)));
                 tabs.Add(($"Devices ({ctx.List("devices").Rows.Count})", () => ListView(ctx, ctx.List("devices"))));
                 break;
             case NodeKind.Export:
@@ -174,7 +171,7 @@ public static class AnalysisViews
                     ("plc", Str(x.Plc["name"])), ("name", Str(b["name"])), ("type", Str(b["type"])), ("number", Str(b["number"])),
                     ("language", Str(b["language"])), ("folder", TreeBuilder.FolderDisplay(Str(b["group"])))), (JsonObject)b))).ToList()),
             new("plcTypes", "PLC data types", "plc-data-types", () =>
-                Plcs(json).SelectMany(x => Arr(x.Plc["types"]).Concat(Arr(x.Plc["blocks"]).Where(IsSystemType)).Select(t => AddScalars(Row(
+                Plcs(json).SelectMany(x => Arr(x.Plc["types"]).Concat(Arr(x.Plc["namedValueTypes"])).Concat(Arr(x.Plc["blocks"]).Where(IsSystemType)).Select(t => AddScalars(Row(
                     ("plc", Str(x.Plc["name"])), ("name", Str(t["name"])), ("folder", TreeBuilder.FolderDisplay(Str(t["group"])))), (JsonObject)t))).ToList()),
             new("plcTags", "PLC tags", "plc-tags", () =>
                 Plcs(json).SelectMany(x => Arr(x.Plc["tagTables"]).SelectMany(t => Arr(t["tags"]).Select(tag => AddScalars(Row(
@@ -306,7 +303,7 @@ public static class AnalysisViews
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             var facts = new List<(string, string?)>
             {
-                ("Objects", Str(st["objects"])), ("Records", Str(st["records"])), ("Deleted objects", Str(st["deletedObjects"])),
+                ("TIA Portal version", ctx.TiaVersion), ("Objects", Str(st["objects"])), ("Records", Str(st["records"])), ("Deleted objects", Str(st["deletedObjects"])),
                 ("Hash errors", Str(st["hashErrors"])), ("Data files", string.Join(", ", Arr(st["plfFiles"]).Select(Str))),
             };
             foreach (var (k, v) in facts.Where(f => !string.IsNullOrEmpty(f.Item2)))
@@ -341,9 +338,12 @@ public static class AnalysisViews
         var table = DetailViews.ToTable(list.Rows);
         var grid = DetailViews.Grid(table, true);
         if (grid is DataGrid dg) dg.Background = Brushes.White;
+        // a row of the devices opens the PLC or HMI device
+        DetailViews.OpenOnDoubleClick(grid, row => ctx.Root is { } root && list.Rows[table.Rows.IndexOf(row)] is var device
+            ? Descendants(root).FirstOrDefault(n => n.Kind is NodeKind.Plc or NodeKind.Hmi or NodeKind.Device && Str(n.Data?["name"]) == device.GetValueOrDefault("name")) : null);
         var view = table.DefaultView;
 
-        var filter = new TextBox { Width = 280, Padding = new Thickness(6, 4, 6, 4), VerticalContentAlignment = VerticalAlignment.Center,
+        var filter = new TextBox { Width = 280, Padding = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center,
             ToolTip = "Shows the rows that contain the text in any column" };
         var placeholder = new TextBlock { Text = "Filter rows…", IsHitTestVisible = false, Margin = new Thickness(9, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center, Foreground = Res("Muted") };
@@ -361,7 +361,7 @@ public static class AnalysisViews
         };
         UpdateCount();
 
-        var export = new Button { Content = "Export CSV…", Padding = new Thickness(12, 4, 12, 4), Background = Brushes.Transparent,
+        var export = new Button { Content = "Export CSV…", Padding = new Thickness(12, 0, 12, 0), Background = Brushes.Transparent,
             BorderBrush = Res("Line"), ToolTip = "Saves the rows shown (with the filter) as a CSV file" };
         export.Click += (_, _) =>
         {
@@ -435,6 +435,18 @@ public static class AnalysisViews
                 }
                 return first;
             }));
+        if (ctx.ExportSources is { } sources && (ctx.List("blocks").Rows.Count > 0 || ctx.List("plcTypes").Rows.Count > 0))
+        {
+            string? sourcesNote = null;
+            root.Children.Add(AsyncAction(ctx, "\uE943", "Block sources",
+                "Blocks and PLC data types of all PLCs as source files, like TIA Portal \"Generate source from blocks\" (.scl, .awl, .db, .udt; " +
+                "LAD, FBD and GRAPH as SimaticML .xml). For a single PLC, group or block: right-click it in the project tree.",
+                "Export sources…", async () =>
+                {
+                    (var folder, sourcesNote) = await sources();
+                    return folder;
+                }, () => sourcesNote));
+        }
         root.Children.Add(Action(ctx, "", "Parser result (JSON)",
             "The complete structure the parser read, the same as the command line output with --json. For own scripts and tools.",
             "Save JSON…", () =>
@@ -659,7 +671,7 @@ public static class AnalysisViews
         if (options != null) body.Children.Add(options);
         var result = new TextBlock { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         body.Children.Add(result);
-        var b = new Button { Content = button, Padding = new Thickness(14, 5, 14, 5), MinWidth = 130, Margin = new Thickness(16, 0, 0, 0),
+        var b = new Button { Content = button, Padding = new Thickness(14, 0, 14, 0), MinWidth = 130, Margin = new Thickness(16, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center };
         b.Click += async (_, _) =>
         {

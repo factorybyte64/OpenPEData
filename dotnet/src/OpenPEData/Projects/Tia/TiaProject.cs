@@ -24,6 +24,7 @@ public sealed class TiaProject : IDisposable
     ProjectModel? model;
     TiaProjectContent? content;
     TiaCommunicationInfo? communication;
+    IReadOnlyList<HardwareLoadData>? hardwareLoadData;
     IntegrityReport? integrity;
     ReadState? readState;
     bool disposed;
@@ -46,6 +47,10 @@ public sealed class TiaProject : IDisposable
 
     /// <summary>TIA version the project is read as; differs from Info.Version only with OpenOptions.AllowUnknownVersion.</summary>
     public TiaVersion Version { get; }
+
+    /// <summary>True if projects of this TIA Portal version can have the function; false means a result of that kind is
+    /// empty because the version does not have it, not because the project leaves it out.</summary>
+    public bool Supports(TiaFeature feature) => (Format.VersionProfile.ForReading(Version) ?? Format.VersionProfile.Newest).Supports(feature);
 
     /// <summary>Project or global library.</summary>
     public TiaProjectKind Kind => Info.Kind;
@@ -86,7 +91,14 @@ public sealed class TiaProject : IDisposable
         {
             if (!options.AllowUnknownVersion)
                 throw new UnsupportedVersionException(v, path);
-            warnings.Add($"TIA Portal {v} is not supported, read as {profile.Version}; results may be incomplete or wrong.");
+            // a version in preparation is read with its own profile
+            if (VersionProfile.ForReading(v) is { } own)
+            {
+                profile = own;
+                warnings.Add($"TIA Portal {v} is not supported yet; results may be incomplete or wrong.");
+            }
+            else
+                warnings.Add($"TIA Portal {v} is not supported, read as {profile.Version}; results may be incomplete or wrong.");
         }
         else
             profile = VersionProfile.For(v)!;
@@ -111,6 +123,8 @@ public sealed class TiaProject : IDisposable
         {
             throw Locked(e, path);
         }
+        if (!profile.UnifiedVerified && new Model.Hmi(model).HasUnified())
+            warnings.Add($"WinCC Unified devices of TIA Portal {profile.Version} are read like those of V21 and are not verified.");
         if (model.P.UncommittedRecords > 0)
             warnings.Add($"{model.P.UncommittedRecords} records behind the last commit left out (a save was in progress).");
         if (model.P.TrailingBytes > 0)
@@ -137,6 +151,40 @@ public sealed class TiaProject : IDisposable
             if (content is null)
                 content = new TiaProjectContent(GetStructure(false, cancellationToken));
             return content;
+        }
+    }
+
+    /// <summary>The compiled hardware configuration of each S7-1200 and S7-1500 CPU, as it is loaded into the CPU; it can be decoded
+    /// with <c>HardwareConfiguration.FromLoadData</c>. A CPU whose hardware was not compiled has no load data
+    /// (<see cref="HardwareLoadData.IsCompiled"/>).</summary>
+    /// <param name="cancellationToken">Checked before each object.</param>
+    public IReadOnlyList<HardwareLoadData> GetHardwareLoadData(CancellationToken cancellationToken = default)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (hardwareLoadData is not null)
+                return hardwareLoadData;
+            cancellationToken.ThrowIfCancellationRequested();
+            var m = model!;
+            try
+            {
+                m.Cancellation = cancellationToken;
+                using var scope = limits.Use();
+                return hardwareLoadData = new HardwareLoad(m, corePath).Read();
+            }
+            catch (IOException e) when (IsLocked(e))
+            {
+                throw Locked(e, Path);
+            }
+            catch (Exception e) when (IsReaderError(e))
+            {
+                throw new CorruptProjectException($"The compiled hardware configuration cannot be read: {Message(e)}", Path, e);
+            }
+            finally
+            {
+                m.Cancellation = default;
+            }
         }
     }
 
@@ -268,12 +316,32 @@ public sealed class TiaProject : IDisposable
         _ => ToJson(content, cancellationToken),
     };
 
-    /// <summary>LAD/FBD networks of every code block in the SimaticML form of the Openness export (&lt;FlgNet&gt; of
-    /// SW/NetworkSource/FlgNet/v5): block name → one XML text per network, null for networks in other languages.
-    /// Blocks of the same name in several PLCs: the first one.</summary>
+    /// <summary>LAD/FBD networks of every code block in the SimaticML form of the Openness export of the project's version
+    /// (&lt;FlgNet&gt;; &lt;Graph&gt; for a GRAPH block): block name → one XML text per network, null for networks in other
+    /// languages. Blocks of the same name in several PLCs: the first one.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string?>> GetLadFbdSimaticMl(CancellationToken cancellationToken = default) =>
         SimaticMlNetworks(cancellationToken).ToDictionary(kv => kv.Key,
             kv => (IReadOnlyList<string?>)kv.Value.Select(x => x?.ToString().ReplaceLineEndings("\n")).ToList());
+
+    /// <summary>TIA Portal versions <see cref="GetSources"/> and <see cref="ExportSources"/> can write sources for.</summary>
+    public static IReadOnlyList<TiaVersion> SourceTargetVersions { get; } =
+        [.. VersionProfile.All.Where(p => p.WritesSources).Select(p => p.Version)];
+
+    /// <summary>Profile of the project's version (the newest one for a version read with AllowUnknownVersion).</summary>
+    VersionProfile OwnProfile => VersionProfile.ForReading(Version) ?? VersionProfile.Newest;
+
+    /// <summary>SimaticML dialect of the project's version.</summary>
+    Internal.SimaticMl.SimaticMlDialect OwnDialect => OwnProfile.SimaticMl;
+
+    (Internal.SimaticMl.SimaticMlDialect, SourceFormat) Target(TiaVersion? target)
+    {
+        if (target is not { } t)
+            return (OwnDialect, OwnProfile.Sources);
+        if (!SourceTargetVersions.Contains(t))
+            throw new ArgumentOutOfRangeException(nameof(target), t, "Sources can be written for " + string.Join(", ", SourceTargetVersions) + ".");
+        var profile = VersionProfile.For(t)!;
+        return (profile.SimaticMl, profile.Sources);
+    }
 
     internal Dictionary<string, List<System.Xml.Linq.XElement?>> SimaticMlNetworks(CancellationToken ct)
     {
@@ -293,7 +361,7 @@ public sealed class TiaProject : IDisposable
                 {
                     var nets = code.SimaticMlNetworks(b);
                     if (nets.Any(x => x is not null))
-                        res[name] = nets;
+                        res[name] = [.. nets.Select(x => x is null ? null : OwnDialect.From(x))];
                 }
                 catch (IOException e) when (IsLocked(e))
                 {
@@ -313,8 +381,12 @@ public sealed class TiaProject : IDisposable
     /// as SimaticML block document .xml (TIA has no text source for them). Know-how protected blocks and system blocks
     /// are listed in <see cref="TiaSourceSet.Skipped"/>. Nothing is written; see <see cref="ExportSources"/>.</summary>
     /// <param name="cancellationToken">Checked before each block and data type.</param>
-    public TiaSourceSet GetSources(CancellationToken cancellationToken = default)
+    /// <param name="targetVersion">TIA Portal version the sources are written for (SimaticML dialect of the .xml documents,
+    /// text format of the .awl sources); null: the project's version. See <see cref="SourceTargetVersions"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">targetVersion is not one of <see cref="SourceTargetVersions"/>.</exception>
+    public TiaSourceSet GetSources(TiaVersion? targetVersion = null, CancellationToken cancellationToken = default)
     {
+        var (dialect, format) = Target(targetVersion);
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -326,7 +398,7 @@ public sealed class TiaProject : IDisposable
                 var errors = m.Errors;
                 try
                 {
-                    var items = SourceExport.Make(m, cancellationToken);
+                    var items = SourceExport.Make(m, dialect, format, cancellationToken);
                     return new TiaSourceSet(
                         items.Where(s => s.Skipped is null)
                             .Select(s => new TiaSourceFile(s.Plc, s.Folder, s.Name, s.Extension, s.Kind, s.Language, s.Text, s.Notes)).ToList(),
@@ -359,10 +431,12 @@ public sealed class TiaProject : IDisposable
     /// mark, CRLF). Existing files of the same name are overwritten; other files in the folder stay.</summary>
     /// <param name="folder">Export folder; created if missing.</param>
     /// <param name="cancellationToken">Checked before each block, data type and file.</param>
-    public SourceExportResult ExportSources(string folder, CancellationToken cancellationToken = default)
+    /// <param name="targetVersion">As for <see cref="GetSources"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">targetVersion is not one of <see cref="SourceTargetVersions"/>.</exception>
+    public SourceExportResult ExportSources(string folder, TiaVersion? targetVersion = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(folder);
-        var set = GetSources(cancellationToken);
+        var set = GetSources(targetVersion, cancellationToken);
         var sources = set.Files;
         var root = System.IO.Path.GetFullPath(folder);
         var paths = new List<string>(sources.Count);

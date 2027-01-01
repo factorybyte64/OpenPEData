@@ -20,6 +20,13 @@ public sealed record OnlineNetwork(int Number, string Language, string Xml)
 
     /// <summary>Network comment; null when the network has none.</summary>
     public string? Comment { get; init; }
+
+    /// <summary>The lines of an STL or SCL network; null for other languages.</summary>
+    internal IReadOnlyList<string>? Lines { get; init; }
+
+    /// <summary>The line of every statement: of <see cref="MonitoredNetwork.Elements"/> for STL, of
+    /// <see cref="MonitoredNetwork.Statements"/> for SCL; -1 when unknown.</summary>
+    internal IReadOnlyList<int> StatementLines { get; init; } = [];
 }
 
 /// <summary>The networks of a code block and the operands they use.</summary>
@@ -27,7 +34,14 @@ public sealed record OnlineNetwork(int Number, string Language, string Xml)
 /// <param name="Networks">Networks in the order of the block.</param>
 /// <param name="Operands">Operands by their reference in the network descriptions.</param>
 public sealed record OnlineBlockNetworks(OnlineBlock Block, IReadOnlyList<OnlineNetwork> Networks,
-    IReadOnlyDictionary<string, NetworkOperand> Operands);
+    IReadOnlyDictionary<string, NetworkOperand> Operands)
+{
+    /// <summary>Steps of a GRAPH block without a status; empty for other blocks.</summary>
+    internal IReadOnlyList<MonitoredStep> Steps { get; init; } = [];
+
+    /// <summary>Transitions of a GRAPH block without a status; empty for other blocks.</summary>
+    internal IReadOnlyList<MonitoredTransition> Transitions { get; init; } = [];
+}
 
 /// <summary>Value at one pin of a network element.</summary>
 /// <param name="Pin">Pin name, e.g. <c>operand</c>, <c>in1</c>, <c>out</c>.</param>
@@ -35,12 +49,12 @@ public sealed record OnlineBlockNetworks(OnlineBlock Block, IReadOnlyList<Online
 /// <param name="Value">Value as text.</param>
 public sealed record NetworkPinValue(string Pin, string Name, string Value);
 
-/// <summary>Program status of one element (contact, coil, box) of a LAD or FBD network.</summary>
+/// <summary>Program status of one element (contact, coil, box) of a LAD or FBD network or of one instruction of an STL network.</summary>
 /// <param name="Id">Id of the part in the network description.</param>
 /// <param name="Kind">Kind of the part, e.g. Contact, Coil, Add.</param>
 /// <param name="Text">The element as one line of text.</param>
 /// <param name="PowerIn">Signal state at the input; null when unknown.</param>
-/// <param name="PowerOut">Signal state at the output; null when unknown.</param>
+/// <param name="PowerOut">Signal state at the output, for STL the result of logic operation; null when unknown.</param>
 /// <param name="Pins">Operands with their values.</param>
 public sealed record NetworkElementStatus(string Id, string Kind, string Text, bool? PowerIn, bool? PowerOut,
     IReadOnlyList<NetworkPinValue> Pins);
@@ -49,7 +63,7 @@ public sealed record NetworkElementStatus(string Id, string Kind, string Text, b
 /// <param name="Number">Network number, from 1.</param>
 /// <param name="Language">Programming language of the network as the CPU names it.</param>
 /// <param name="Executed">The network was executed in this sample; null when unknown.</param>
-/// <param name="Elements">Elements of a LAD or FBD network; empty for other languages.</param>
+/// <param name="Elements">Elements of a LAD or FBD network, instructions of an STL network; empty for other languages.</param>
 public sealed record MonitoredNetwork(int Number, string Language, bool? Executed, IReadOnlyList<NetworkElementStatus> Elements)
 {
     /// <summary>Statements of an SCL network; empty for other languages.</summary>

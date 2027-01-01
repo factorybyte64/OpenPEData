@@ -1,4 +1,10 @@
 namespace OpenPEData
+  sealed class HardwareLoadData
+    HardwareLoadData: System.Boolean IsCompiled { get; }
+    HardwareLoadData: System.Collections.Generic.IReadOnlyList<System.String> ChangedModules { get; }
+    HardwareLoadData: System.DateTime? CompiledUtc { get; }
+    HardwareLoadData: System.String Cpu { get; }
+    HardwareLoadData: System.String Station { get; }
   class OpenPEDataException : System.Exception
     OpenPEDataException: System.String Path { get; }
     OpenPEDataException: new(System.String message, System.String path = null, System.Exception inner = null)
@@ -1010,6 +1016,255 @@ namespace OpenPEData.Online.S7CommPlus
     DiagnosticEntry: new(System.Int32 Index, System.DateTime TimestampUtc, System.Int32 EventId, System.Boolean IsIncoming, System.String Category, System.String Text, System.Collections.Generic.IReadOnlyList<System.String> Details)
     DiagnosticEntry: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.DiagnosticEntry left, OpenPEData.Online.S7CommPlus.DiagnosticEntry right)
     DiagnosticEntry: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.DiagnosticEntry left, OpenPEData.Online.S7CommPlus.DiagnosticEntry right)
+  sealed class HardwareAddressRange
+    HardwareAddressRange: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareAddressRange other)
+    HardwareAddressRange: System.Boolean Equals(System.Object obj)
+    HardwareAddressRange: System.Int32 GetHashCode()
+    HardwareAddressRange: System.Int32 Length { get; set; }
+    HardwareAddressRange: System.Int32 Start { get; set; }
+    HardwareAddressRange: System.String ToString()
+    HardwareAddressRange: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareAddressRange: System.Void Deconstruct(out System.Int32 Start, out System.Int32 Length)
+    HardwareAddressRange: new(System.Int32 Start, System.Int32 Length)
+    HardwareAddressRange: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareAddressRange left, OpenPEData.Online.S7CommPlus.HardwareAddressRange right)
+    HardwareAddressRange: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareAddressRange left, OpenPEData.Online.S7CommPlus.HardwareAddressRange right)
+  sealed class HardwareConfiguration
+    HardwareConfiguration: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareConfiguration other)
+    HardwareConfiguration: System.Boolean Equals(System.Object obj)
+    HardwareConfiguration: System.Collections.Generic.IEnumerable<OpenPEData.Online.S7CommPlus.HardwareModule> AllModules()
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareConnection> Connections { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareIoSystem> IoSystems { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareModule> Modules { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwarePortLink> Topology { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareRack> Racks { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareRoute> Routes { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareSubnet> Subnets { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareTechnologyObject> TechnologyObjects { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<System.String> NotDelivered { get; set; }
+    HardwareConfiguration: System.Collections.Generic.IReadOnlyList<System.String> NotInPlainText { get; }
+    HardwareConfiguration: System.Int32 GetHashCode()
+    HardwareConfiguration: System.String Comment { get; set; }
+    HardwareConfiguration: System.String StationName { get; set; }
+    HardwareConfiguration: System.String StationType { get; set; }
+    HardwareConfiguration: System.String ToString()
+    HardwareConfiguration: System.String ToText(System.Boolean parameters = true)
+    HardwareConfiguration: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareConfiguration: new()
+    HardwareConfiguration: static OpenPEData.Online.S7CommPlus.HardwareConfiguration FromLoadData(OpenPEData.HardwareLoadData data, System.String descriptions = null)
+    HardwareConfiguration: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareConfiguration left, OpenPEData.Online.S7CommPlus.HardwareConfiguration right)
+    HardwareConfiguration: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareConfiguration left, OpenPEData.Online.S7CommPlus.HardwareConfiguration right)
+  sealed class HardwareConnection
+    HardwareConnection: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareConnection other)
+    HardwareConnection: System.Boolean Equals(System.Object obj)
+    HardwareConnection: System.Boolean? Active { get; set; }
+    HardwareConnection: System.Int32 GetHashCode()
+    HardwareConnection: System.Int32? LocalId { get; set; }
+    HardwareConnection: System.String Gateway { get; set; }
+    HardwareConnection: System.String Kind { get; set; }
+    HardwareConnection: System.String LocalAddress { get; set; }
+    HardwareConnection: System.String LocalInterface { get; set; }
+    HardwareConnection: System.String LocalPort { get; set; }
+    HardwareConnection: System.String Name { get; set; }
+    HardwareConnection: System.String PartnerAddress { get; set; }
+    HardwareConnection: System.String PartnerPort { get; set; }
+    HardwareConnection: System.String PartnerSubnetId { get; set; }
+    HardwareConnection: System.String SubnetId { get; set; }
+    HardwareConnection: System.String ToString()
+    HardwareConnection: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareConnection: new()
+    HardwareConnection: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareConnection left, OpenPEData.Online.S7CommPlus.HardwareConnection right)
+    HardwareConnection: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareConnection left, OpenPEData.Online.S7CommPlus.HardwareConnection right)
+  sealed class HardwareDevice
+    HardwareDevice: OpenPEData.Online.S7CommPlus.HardwareNetworkSettings Network { get; set; }
+    HardwareDevice: OpenPEData.Online.S7CommPlus.HardwareRack Rack { get; set; }
+    HardwareDevice: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareDevice other)
+    HardwareDevice: System.Boolean Equals(System.Object obj)
+    HardwareDevice: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareModule> Modules { get; set; }
+    HardwareDevice: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareParameter> Parameters { get; set; }
+    HardwareDevice: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareRecord> Records { get; set; }
+    HardwareDevice: System.Int32 GetHashCode()
+    HardwareDevice: System.Int32 Number { get; set; }
+    HardwareDevice: System.Int32? DeviceId { get; set; }
+    HardwareDevice: System.Int32? HardwareId { get; set; }
+    HardwareDevice: System.Int32? VendorId { get; set; }
+    HardwareDevice: System.String Comment { get; set; }
+    HardwareDevice: System.String GsdFile { get; set; }
+    HardwareDevice: System.String Name { get; set; }
+    HardwareDevice: System.String StationName { get; set; }
+    HardwareDevice: System.String ToString()
+    HardwareDevice: System.String TypeName { get; set; }
+    HardwareDevice: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareDevice: new()
+    HardwareDevice: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareDevice left, OpenPEData.Online.S7CommPlus.HardwareDevice right)
+    HardwareDevice: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareDevice left, OpenPEData.Online.S7CommPlus.HardwareDevice right)
+  sealed class HardwareIoSystem
+    HardwareIoSystem: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareIoSystem other)
+    HardwareIoSystem: System.Boolean Equals(System.Object obj)
+    HardwareIoSystem: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareDevice> Devices { get; set; }
+    HardwareIoSystem: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareParameter> Parameters { get; set; }
+    HardwareIoSystem: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareRecord> Records { get; set; }
+    HardwareIoSystem: System.Int32 GetHashCode()
+    HardwareIoSystem: System.Int32 Number { get; set; }
+    HardwareIoSystem: System.Int32? HardwareId { get; set; }
+    HardwareIoSystem: System.String Comment { get; set; }
+    HardwareIoSystem: System.String Controller { get; set; }
+    HardwareIoSystem: System.String Kind { get; set; }
+    HardwareIoSystem: System.String Name { get; set; }
+    HardwareIoSystem: System.String ToString()
+    HardwareIoSystem: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareIoSystem: new()
+    HardwareIoSystem: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareIoSystem left, OpenPEData.Online.S7CommPlus.HardwareIoSystem right)
+    HardwareIoSystem: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareIoSystem left, OpenPEData.Online.S7CommPlus.HardwareIoSystem right)
+  sealed class HardwareModule
+    HardwareModule: OpenPEData.Online.S7CommPlus.HardwareAddressRange Inputs { get; set; }
+    HardwareModule: OpenPEData.Online.S7CommPlus.HardwareAddressRange Outputs { get; set; }
+    HardwareModule: OpenPEData.Online.S7CommPlus.HardwareNetworkSettings Network { get; set; }
+    HardwareModule: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareModule other)
+    HardwareModule: System.Boolean Equals(System.Object obj)
+    HardwareModule: System.Collections.Generic.IEnumerable<OpenPEData.Online.S7CommPlus.HardwareModule> WithSubmodules()
+    HardwareModule: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareModule> Submodules { get; set; }
+    HardwareModule: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareParameter> Parameters { get; set; }
+    HardwareModule: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareRecord> Records { get; set; }
+    HardwareModule: System.Int32 GetHashCode()
+    HardwareModule: System.Int32 Rack { get; set; }
+    HardwareModule: System.Int32 Slot { get; set; }
+    HardwareModule: System.Int32 SubSlot { get; set; }
+    HardwareModule: System.Int32? HardwareId { get; set; }
+    HardwareModule: System.String Comment { get; set; }
+    HardwareModule: System.String Firmware { get; set; }
+    HardwareModule: System.String Name { get; set; }
+    HardwareModule: System.String OrderNumber { get; set; }
+    HardwareModule: System.String Position { get; set; }
+    HardwareModule: System.String ToString()
+    HardwareModule: System.String TypeName { get; set; }
+    HardwareModule: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareModule: new()
+    HardwareModule: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareModule left, OpenPEData.Online.S7CommPlus.HardwareModule right)
+    HardwareModule: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareModule left, OpenPEData.Online.S7CommPlus.HardwareModule right)
+  sealed class HardwareNetworkSettings
+    HardwareNetworkSettings: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareNetworkSettings other)
+    HardwareNetworkSettings: System.Boolean Equals(System.Object obj)
+    HardwareNetworkSettings: System.Int32 GetHashCode()
+    HardwareNetworkSettings: System.Int32? ProfibusAddress { get; set; }
+    HardwareNetworkSettings: System.String DeviceName { get; set; }
+    HardwareNetworkSettings: System.String IpAddress { get; set; }
+    HardwareNetworkSettings: System.String Kind { get; set; }
+    HardwareNetworkSettings: System.String Router { get; set; }
+    HardwareNetworkSettings: System.String Subnet { get; set; }
+    HardwareNetworkSettings: System.String SubnetMask { get; set; }
+    HardwareNetworkSettings: System.String ToString()
+    HardwareNetworkSettings: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareNetworkSettings: new()
+    HardwareNetworkSettings: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareNetworkSettings left, OpenPEData.Online.S7CommPlus.HardwareNetworkSettings right)
+    HardwareNetworkSettings: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareNetworkSettings left, OpenPEData.Online.S7CommPlus.HardwareNetworkSettings right)
+  sealed class HardwareParameter
+    HardwareParameter: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareParameter other)
+    HardwareParameter: System.Boolean Equals(System.Object obj)
+    HardwareParameter: System.Int32 GetHashCode()
+    HardwareParameter: System.String Group { get; set; }
+    HardwareParameter: System.String Id { get; set; }
+    HardwareParameter: System.String LayoutVersion { get; set; }
+    HardwareParameter: System.String Name { get; set; }
+    HardwareParameter: System.String RawValue { get; set; }
+    HardwareParameter: System.String ToString()
+    HardwareParameter: System.String Unit { get; set; }
+    HardwareParameter: System.String Value { get; set; }
+    HardwareParameter: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareParameter: System.Void Deconstruct(out System.String Group, out System.String Name, out System.String Value, out System.String Unit, out System.String Id, out System.String RawValue)
+    HardwareParameter: new(System.String Group, System.String Name, System.String Value, System.String Unit = "", System.String Id = "", System.String RawValue = "")
+    HardwareParameter: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareParameter left, OpenPEData.Online.S7CommPlus.HardwareParameter right)
+    HardwareParameter: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareParameter left, OpenPEData.Online.S7CommPlus.HardwareParameter right)
+  sealed class HardwarePortLink
+    HardwarePortLink: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwarePortLink other)
+    HardwarePortLink: System.Boolean Equals(System.Object obj)
+    HardwarePortLink: System.Int32 GetHashCode()
+    HardwarePortLink: System.String PartnerPort { get; set; }
+    HardwarePortLink: System.String PartnerStation { get; set; }
+    HardwarePortLink: System.String Port { get; set; }
+    HardwarePortLink: System.String Station { get; set; }
+    HardwarePortLink: System.String ToString()
+    HardwarePortLink: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwarePortLink: System.Void Deconstruct(out System.String Station, out System.String Port, out System.String PartnerStation, out System.String PartnerPort)
+    HardwarePortLink: new(System.String Station, System.String Port, System.String PartnerStation, System.String PartnerPort)
+    HardwarePortLink: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwarePortLink left, OpenPEData.Online.S7CommPlus.HardwarePortLink right)
+    HardwarePortLink: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwarePortLink left, OpenPEData.Online.S7CommPlus.HardwarePortLink right)
+  sealed class HardwareRack
+    HardwareRack: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareRack other)
+    HardwareRack: System.Boolean Equals(System.Object obj)
+    HardwareRack: System.Int32 GetHashCode()
+    HardwareRack: System.Int32? HardwareId { get; set; }
+    HardwareRack: System.String Name { get; set; }
+    HardwareRack: System.String OrderNumber { get; set; }
+    HardwareRack: System.String ToString()
+    HardwareRack: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareRack: new()
+    HardwareRack: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareRack left, OpenPEData.Online.S7CommPlus.HardwareRack right)
+    HardwareRack: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareRack left, OpenPEData.Online.S7CommPlus.HardwareRack right)
+  sealed class HardwareRecord
+    HardwareRecord: OpenPEData.Online.S7CommPlus.HardwareRecordState State { get; set; }
+    HardwareRecord: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareRecord other)
+    HardwareRecord: System.Boolean Equals(System.Object obj)
+    HardwareRecord: System.Int32 GetHashCode()
+    HardwareRecord: System.Int32 Number { get; set; }
+    HardwareRecord: System.ReadOnlyMemory<System.Byte> Data { get; set; }
+    HardwareRecord: System.String LayoutVersion { get; set; }
+    HardwareRecord: System.String ToHex()
+    HardwareRecord: System.String ToString()
+    HardwareRecord: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareRecord: System.Void Deconstruct(out System.Int32 Number, out System.ReadOnlyMemory<System.Byte> Data, out OpenPEData.Online.S7CommPlus.HardwareRecordState State)
+    HardwareRecord: new(System.Int32 Number, System.ReadOnlyMemory<System.Byte> Data, OpenPEData.Online.S7CommPlus.HardwareRecordState State)
+    HardwareRecord: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareRecord left, OpenPEData.Online.S7CommPlus.HardwareRecord right)
+    HardwareRecord: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareRecord left, OpenPEData.Online.S7CommPlus.HardwareRecord right)
+  enum HardwareRecordState
+    HardwareRecordState: Decoded = 2
+    HardwareRecordState: Encrypted = 3
+    HardwareRecordState: Partly = 1
+    HardwareRecordState: Raw = 0
+  sealed class HardwareRoute
+    HardwareRoute: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareRoute other)
+    HardwareRoute: System.Boolean Equals(System.Object obj)
+    HardwareRoute: System.Int32 GetHashCode()
+    HardwareRoute: System.String Gateway { get; set; }
+    HardwareRoute: System.String Interface { get; set; }
+    HardwareRoute: System.String Module { get; set; }
+    HardwareRoute: System.String Subnet { get; set; }
+    HardwareRoute: System.String SubnetId { get; set; }
+    HardwareRoute: System.String ToString()
+    HardwareRoute: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareRoute: System.Void Deconstruct(out System.String Module, out System.String SubnetId, out System.String Subnet, out System.String Interface, out System.String Gateway)
+    HardwareRoute: new(System.String Module, System.String SubnetId, System.String Subnet, System.String Interface, System.String Gateway)
+    HardwareRoute: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareRoute left, OpenPEData.Online.S7CommPlus.HardwareRoute right)
+    HardwareRoute: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareRoute left, OpenPEData.Online.S7CommPlus.HardwareRoute right)
+  sealed class HardwareSubnet
+    HardwareSubnet: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareSubnet other)
+    HardwareSubnet: System.Boolean Equals(System.Object obj)
+    HardwareSubnet: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareParameter> Parameters { get; set; }
+    HardwareSubnet: System.Int32 GetHashCode()
+    HardwareSubnet: System.String Interface { get; set; }
+    HardwareSubnet: System.String Kind { get; set; }
+    HardwareSubnet: System.String Name { get; set; }
+    HardwareSubnet: System.String SubnetId { get; set; }
+    HardwareSubnet: System.String ToString()
+    HardwareSubnet: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareSubnet: System.Void Deconstruct(out System.String Name, out System.String Kind, out System.String SubnetId, out System.String Interface, out System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareParameter> Parameters)
+    HardwareSubnet: new(System.String Name, System.String Kind, System.String SubnetId, System.String Interface, System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareParameter> Parameters)
+    HardwareSubnet: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareSubnet left, OpenPEData.Online.S7CommPlus.HardwareSubnet right)
+    HardwareSubnet: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareSubnet left, OpenPEData.Online.S7CommPlus.HardwareSubnet right)
+  sealed class HardwareTechnologyObject
+    HardwareTechnologyObject: System.Boolean Equals(OpenPEData.Online.S7CommPlus.HardwareTechnologyObject other)
+    HardwareTechnologyObject: System.Boolean Equals(System.Object obj)
+    HardwareTechnologyObject: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareParameter> CompactParameters()
+    HardwareTechnologyObject: System.Collections.Generic.IReadOnlyList<OpenPEData.Online.S7CommPlus.HardwareParameter> Parameters { get; set; }
+    HardwareTechnologyObject: System.Collections.Generic.IReadOnlyList<System.String> AssignedObjects { get; set; }
+    HardwareTechnologyObject: System.Int32 GetHashCode()
+    HardwareTechnologyObject: System.Int32 Number { get; set; }
+    HardwareTechnologyObject: System.String Name { get; set; }
+    HardwareTechnologyObject: System.String ToString()
+    HardwareTechnologyObject: System.String TypeName { get; set; }
+    HardwareTechnologyObject: System.Text.Json.Nodes.JsonObject ToJson()
+    HardwareTechnologyObject: new()
+    HardwareTechnologyObject: static System.Boolean op_Equality(OpenPEData.Online.S7CommPlus.HardwareTechnologyObject left, OpenPEData.Online.S7CommPlus.HardwareTechnologyObject right)
+    HardwareTechnologyObject: static System.Boolean op_Inequality(OpenPEData.Online.S7CommPlus.HardwareTechnologyObject left, OpenPEData.Online.S7CommPlus.HardwareTechnologyObject right)
   sealed class MonitorRule
     MonitorRule: System.Boolean Equals(OpenPEData.Online.S7CommPlus.MonitorRule other)
     MonitorRule: System.Boolean Equals(System.Object obj)
@@ -1434,6 +1689,7 @@ namespace OpenPEData.Online.S7CommPlus
     S7CommPlusConnection: System.String Host { get; }
     S7CommPlusConnection: System.Threading.Tasks.Task SetOperatingStateAsync(OpenPEData.Online.S7CommPlus.PlcOperatingState state, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.BlockMonitorAssessment> AssessBlockMonitoringAsync(System.String type, System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
+    S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.HardwareConfiguration> ReadHardwareConfigurationAsync(System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.MonitorSafetyInfo> ReadMonitorSafetyAsync(System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.OnlineBlockNetworks> ReadBlockNetworksAsync(System.String type, System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
     S7CommPlusConnection: System.Threading.Tasks.Task<OpenPEData.Online.S7CommPlus.OnlineBlockSource> ReadBlockSourceAsync(System.String type, System.Int32 number, System.Threading.CancellationToken cancellationToken = null)
@@ -1459,6 +1715,7 @@ namespace OpenPEData.Online.S7CommPlus
     S7CommPlusOptions: System.Boolean Equals(System.Object obj)
     S7CommPlusOptions: System.Int32 GetHashCode()
     S7CommPlusOptions: System.Int32 Port { get; set; }
+    S7CommPlusOptions: System.String DeviceDescriptionPath { get; set; }
     S7CommPlusOptions: System.String DictionaryPath { get; set; }
     S7CommPlusOptions: System.String Password { get; set; }
     S7CommPlusOptions: System.String ToString()
@@ -1983,6 +2240,7 @@ namespace OpenPEData.Projects.Tia
     PlcDataType: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcMember> Members { get; }
     PlcDataType: System.String Group { get; }
     PlcDataType: System.String Name { get; }
+    PlcDataType: System.String Namespace { get; }
     PlcDataType: System.String ToString()
   sealed class PlcMember : OpenPEData.Projects.Tia.TiaContentObject
     PlcMember: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
@@ -1990,6 +2248,16 @@ namespace OpenPEData.Projects.Tia
     PlcMember: System.String Name { get; }
     PlcMember: System.String StartValue { get; }
     PlcMember: System.String ToString()
+  sealed class PlcNamedValueType : OpenPEData.Projects.Tia.TiaContentObject
+    PlcNamedValueType: System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<System.String, System.String>> Values { get; }
+    PlcNamedValueType: System.String DataType { get; }
+    PlcNamedValueType: System.String DefaultValue { get; }
+    PlcNamedValueType: System.String Group { get; }
+    PlcNamedValueType: System.String Name { get; }
+    PlcNamedValueType: System.String Namespace { get; }
+    PlcNamedValueType: System.String Text { get; }
+    PlcNamedValueType: System.String ToString()
+    PlcNamedValueType: System.String Unit { get; }
   sealed class PlcNetworkInterface
     PlcNetworkInterface: System.Int64? ProfibusAddress { get; }
     PlcNetworkInterface: System.String IpAddress { get; }
@@ -2033,6 +2301,7 @@ namespace OpenPEData.Projects.Tia
     PlcSoftware: System.Collections.Generic.IEnumerable<OpenPEData.Projects.Tia.PlcTag> Tags { get; }
     PlcSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcBlock> Blocks { get; }
     PlcSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcDataType> DataTypes { get; }
+    PlcSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcNamedValueType> NamedValueTypes { get; }
     PlcSoftware: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.PlcTagTable> TagTables { get; }
     PlcSoftware: System.String Firmware { get; }
     PlcSoftware: System.String Name { get; }
@@ -2138,6 +2407,10 @@ namespace OpenPEData.Projects.Tia
     TiaDeviceGroup: System.String Name { get; }
     TiaDeviceGroup: System.String Path { get; }
     TiaDeviceGroup: System.String ToString()
+  enum TiaFeature
+    TiaFeature: CpuUserManagement = 2
+    TiaFeature: LibraryTypeDefaultVersion = 0
+    TiaFeature: LibraryTypeObsoleteState = 1
   sealed class TiaLibrary : OpenPEData.Projects.Tia.TiaContentObject
     TiaLibrary: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
     TiaLibrary: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaLibraryType> Types { get; }
@@ -2161,15 +2434,17 @@ namespace OpenPEData.Projects.Tia
   sealed class TiaProject
     TiaProject: OpenPEData.Projects.Tia.IntegrityReport GetIntegrityReport(System.Threading.CancellationToken cancellationToken = null)
     TiaProject: OpenPEData.Projects.Tia.ReadState GetReadState()
-    TiaProject: OpenPEData.Projects.Tia.SourceExportResult ExportSources(System.String folder, System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: OpenPEData.Projects.Tia.SourceExportResult ExportSources(System.String folder, OpenPEData.Projects.Tia.TiaVersion? targetVersion = null, System.Threading.CancellationToken cancellationToken = null)
     TiaProject: OpenPEData.Projects.Tia.TiaCommunicationInfo GetCommunication(System.Threading.CancellationToken cancellationToken = null)
     TiaProject: OpenPEData.Projects.Tia.TiaProjectContent GetContent(System.Threading.CancellationToken cancellationToken = null)
     TiaProject: OpenPEData.Projects.Tia.TiaProjectInfo Info { get; }
     TiaProject: OpenPEData.Projects.Tia.TiaProjectKind Kind { get; }
-    TiaProject: OpenPEData.Projects.Tia.TiaSourceSet GetSources(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: OpenPEData.Projects.Tia.TiaSourceSet GetSources(OpenPEData.Projects.Tia.TiaVersion? targetVersion = null, System.Threading.CancellationToken cancellationToken = null)
     TiaProject: OpenPEData.Projects.Tia.TiaVersion Version { get; }
     TiaProject: System.Boolean IsIntact(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Boolean Supports(OpenPEData.Projects.Tia.TiaFeature feature)
     TiaProject: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Collections.Generic.IReadOnlyList<System.String>> GetLadFbdSimaticMl(System.Threading.CancellationToken cancellationToken = null)
+    TiaProject: System.Collections.Generic.IReadOnlyList<OpenPEData.HardwareLoadData> GetHardwareLoadData(System.Threading.CancellationToken cancellationToken = null)
     TiaProject: System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.ParseIssue> GetIssues(System.Threading.CancellationToken cancellationToken = null)
     TiaProject: System.Collections.Generic.IReadOnlyList<System.String> Warnings { get; }
     TiaProject: System.String Path { get; }
@@ -2182,6 +2457,7 @@ namespace OpenPEData.Projects.Tia
     TiaProject: System.Void Dispose()
     TiaProject: static OpenPEData.Projects.Tia.TiaProject Open(System.String path, OpenPEData.Projects.Tia.OpenOptions options = null, System.Threading.CancellationToken cancellationToken = null)
     TiaProject: static OpenPEData.Projects.Tia.TiaProjectInfo Probe(System.String path)
+    TiaProject: static System.Collections.Generic.IReadOnlyList<OpenPEData.Projects.Tia.TiaVersion> SourceTargetVersions { get; }
   sealed class TiaProjectContent : OpenPEData.Projects.Tia.TiaContentObject
     TiaProjectContent: OpenPEData.Projects.Tia.MultilingualText Comment { get; }
     TiaProjectContent: OpenPEData.Projects.Tia.TiaProjectLanguages Languages { get; }

@@ -21,6 +21,20 @@ internal sealed class ExportMember
     public bool Internal { get; init; }
     /// <summary>Member GRAPH predefines (parameters, steps, transitions): TIA supplies its comment and start value.</summary>
     public bool Predefined { get; init; }
+    /// <summary>MFlags of the member (15 without the attribute): bit 0 accessible from HMI and OPC UA, bit 1 visible, bit 6 read-only from outside, bit 9 setpoint.</summary>
+    public int Flags { get; init; } = 15;
+    /// <summary>The attributes that differ from the default, with the names of SimaticML. Without access a member is neither visible nor writable.</summary>
+    public IEnumerable<(string name, bool value)> Attributes
+    {
+        get
+        {
+            bool accessible = (Flags & 1) != 0;
+            if (!accessible) yield return ("ExternalAccessible", false);
+            if (!accessible || (Flags & 2) == 0) yield return ("ExternalVisible", false);
+            if (!accessible || (Flags & 64) != 0) yield return ("ExternalWritable", false);
+            if ((Flags & 512) != 0) yield return ("SetPoint", true);
+        }
+    }
     /// <summary>System library type (DTL, TON_TIME, …): instruction name and version major.minor.</summary>
     public string? LibInstruction { get; init; }
     public string? LibVersion { get; init; }
@@ -32,7 +46,8 @@ internal sealed class ExportMember
     /// "()" for every other member. Null when the type has no array defaults (then TIA writes no initialiser).
     /// </summary>
     public string? TypeDefaults { get; set; }
-    public bool IsStruct => Type == "Struct";
+    /// <summary>An anonymous struct or an array of one: the members are in <see cref="Children"/>.</summary>
+    public bool IsStruct => Type == "Struct" || Type.EndsWith(" of Struct", StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -57,6 +72,8 @@ internal sealed class BlockInterface
     /// <summary>Return type of an FC, "Void" without one; null for other blocks.</summary>
     public string? FcReturnType { get; private init; }
     public List<ExportSection> Sections { get; private init; } = new();
+    /// <summary>Type of an array data block, "Array[0..9] of Int".</summary>
+    public string? ArrayOf { get; private init; }
     /// <summary>
     /// Start values that <see cref="Sections"/> does not show, in the CPU's order: values inside a member of a PLC data
     /// type or a multi-instance, and all values when the declaration was read without values.
@@ -101,11 +118,15 @@ internal sealed class BlockInterface
                 else sections.Add(new ExportSection(kind, ms));
             }
         }
+        var other = ResolveValues(own.Where(v => !reader.Shown.Contains(v.p)).ToList(), block);
+        // an array data block: a header the compiler fills, and the array THIS
+        string? arrayOf = type == "DB" && sections[0].Members is [{ Type: "ArrayDBHeader" }, { Name: "THIS" } array] ? array.Type : null;
         return new()
         {
+            ArrayOf = arrayOf,
             FcReturnType = type == "FC" ? fcReturn ?? "Void" : null,
             Sections = sections,
-            OtherValues = ResolveValues(own.Where(v => !reader.Shown.Contains(v.p)).ToList(), block),
+            OtherValues = arrayOf is null ? other : other.Where(v => v.Path[0].name == "THIS").ToList(),
         };
     }
 
@@ -149,11 +170,13 @@ internal sealed class BlockInterface
             string path = parentPath.Length == 0 ? id : parentPath + ":" + id;
             uint rid = ParseHex((string?)m.Attribute("RID"));
             bool retain = (string?)m.Attribute("Remanence") == "Retain";
-            if (m.Attribute("Type") is null && (int?)m.Attribute("SubPartIndex") is int si
+            int flags = (int?)m.Attribute("MFlags") ?? 15;
+            string? declared = (string?)m.Attribute("Type");
+            if ((declared is null || declared.EndsWith(" of Struct", StringComparison.Ordinal)) && (int?)m.Attribute("SubPartIndex") is int si
                 && SubPart(ownerPart, si) is { } sub && (string?)sub.Attribute("Kind") == "Structure")
             {
                 // anonymous struct (RID 0x91/0x92 in DBs and FCs, 0x93 in FB statics): members in a Structure sub part
-                var st = new ExportMember { Name = name, Type = "Struct", Retain = retain };
+                var st = new ExportMember { Name = name, Type = declared ?? "Struct", Retain = retain, Flags = flags };
                 Fill(st, path);
                 foreach (var im in sub.Element("Payload")?.Element("Member")?.Elements("Member") ?? Enumerable.Empty<XElement>())
                     st.Children.Add(Member(im, sub, path));
@@ -169,13 +192,13 @@ internal sealed class BlockInterface
                 var le = ((string?)ext?.Attribute("LibElement"))?.Split(':');
                 if (le is { Length: 3 })
                 {
-                    lib = type;
+                    lib = ArrayType.Match(type) is { Success: true } array ? array.Groups["type"].Value : type;
                     var v = le[2].Split('.');
                     libVer = v.Length >= 2 ? v[0] + "." + v[1] : le[2];
                 }
             }
-            bool intern = ((int?)m.Attribute("MFlags") ?? 0) is var flags && (flags & InternalMember) != 0;
-            var em = new ExportMember { Name = name, Type = type, Retain = retain, Internal = intern, Predefined = (flags & PredefinedMember) != 0, LibInstruction = lib, LibVersion = libVer };
+            bool intern = (flags & InternalMember) != 0;
+            var em = new ExportMember { Name = name, Type = type, Retain = retain, Internal = intern, Predefined = m.Attribute("MFlags") is not null && (flags & PredefinedMember) != 0, Flags = flags, LibInstruction = lib, LibVersion = libVer };
             if (m.Attribute("Type") is not null && (string?)m.Attribute("Type") is { } tq && tq.StartsWith('"')
                 && (int?)m.Attribute("SubPartIndex") is int tsi && SubPart(ownerPart, tsi) is { } tsrc
                 && (string?)tsrc.Attribute("Kind") == "DataTypeSource")
@@ -317,10 +340,11 @@ internal sealed class BlockInterface
         return any ? "(" + string.Join(", ", items) + ")" : null;
     }
 
-    /// <summary>V elements (path, value) below a Payload, in document order.</summary>
+    /// <summary>V elements (path, value) below a Payload, in document order; a value of a named value data type by its name.</summary>
     private static List<(string p, string v)> Vs(XElement? payload) =>
         payload?.Descendants().Where(e => e.Name.LocalName == "V")
-               .Select(v => ((string?)v.Attribute("p"), (string?)v.Attribute("v")))
+               .Select(v => ((string?)v.Attribute("p"),
+                   (string?)v.Attribute("CK") == "NamedValue" && (string?)v.Attribute("Display") is { Length: > 0 } named ? named : (string?)v.Attribute("v")))
                .Where(t => t.Item1 is not null && t.Item2 is not null)
                .Select(t => (t.Item1!, t.Item2!)).ToList() ?? new();
 
@@ -351,16 +375,24 @@ internal sealed class BlockInterface
             var members = MembersOf(typePart);
             var path = new List<(string, string)>();
             bool deep = false, intoType = false, ok = true;
+            string type = "";
             foreach (string comp in p.Split(':'))
             {
                 int br = comp.IndexOf('[');
                 string id = br < 0 ? comp : comp[..br], idx = br < 0 ? "" : comp[br..];
                 var (m, owner) = members.FirstOrDefault(x => (string?)x.member.Attribute("ID") == id);
-                if (m is null) { ok = false; break; }
+                if (m is null)
+                {
+                    // a system data type: the CPU names it without its members
+                    if (path.Count > 0 && idx.Length == 0 && SystemMember(type, id) is { } member) { path.Add((member, "")); deep = true; }
+                    else ok = false;
+                    break;
+                }
                 if (intoType || idx.Length > 0) deep = true;
                 path.Add(((string?)m.Attribute("Name") ?? "?", idx));
                 intoType = false;
                 members = new();
+                type = (string?)m.Attribute("Type") ?? "";
                 if ((int?)m.Attribute("SubPartIndex") is int si && SubPart(owner, si) is { } sub)
                 {
                     intoType = (string?)sub.Attribute("Kind") == "DataTypeSource";
@@ -369,7 +401,40 @@ internal sealed class BlockInterface
             }
             l.Add(new DbValue(ok ? path : new() { ("/*?" + p + "*/", "") }, v, deep));
         }
-        return l;
+        return InOrder(l, 0);
+    }
+
+    /// <summary>Member of an IEC timer or counter that can have a start value of its own, by the id in its type.</summary>
+    private static string? SystemMember(string type, string id) =>
+        (ArrayType.Match(type) is { Success: true } array ? array.Groups["type"].Value : type) switch
+        {
+            var name when id == "52" && Timer.IsMatch(name) => "PT",
+            var name when id == "57" && Counter.IsMatch(name) => "PV",
+            var name when id == "58" && Counter.IsMatch(name) => "CV",
+            _ => null,
+        };
+
+    private static readonly Regex Timer = new("^(IEC_L?TIMER|(TP|TON|TOF|TONR)_L?TIME)$", RegexOptions.CultureInvariant);
+    private static readonly Regex Counter = new("^(IEC_[USDL]*COUNTER|(CTU|CTD|CTUD)_U?[SDL]?INT)$", RegexOptions.CultureInvariant);
+
+    /// <summary>Values of the elements of an array in the order of their index; the CPU keeps the order they were set in.</summary>
+    private static List<DbValue> InOrder(List<DbValue> values, int level)
+    {
+        if (values.Count < 2) return values;
+        var sorted = new List<DbValue>();
+        foreach (var member in values.GroupBy(v => v.Path.Count > level ? v.Path[level].name : ""))
+            foreach (var element in member.GroupBy(v => v.Path.Count > level ? v.Path[level].index : "").OrderBy(g => Position(g.Key), Comparer<long[]>.Create(Compare)))
+                sorted.AddRange(element.Any(v => v.Path.Count > level + 1) ? InOrder(element.ToList(), level + 1) : element);
+        return sorted;
+
+        static long[] Position(string index) =>
+            index.Length == 0 ? [] : index[1..^1].Split(',').Select(n => long.TryParse(n, NumberStyles.AllowLeadingSign | NumberStyles.AllowLeadingWhite, CultureInfo.InvariantCulture, out long v) ? v : 0).ToArray();
+        static int Compare(long[] a, long[] b)
+        {
+            for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
+                if (a[i] != b[i]) return a[i].CompareTo(b[i]);
+            return a.Length.CompareTo(b.Length);
+        }
     }
 
     private static uint ParseHex(string? s) =>

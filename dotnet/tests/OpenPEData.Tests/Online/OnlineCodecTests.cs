@@ -150,6 +150,7 @@ public static class OnlineCodecTests
         c.Eq("%M10.3", TagReader.Address("M", bit), "bit address");
         var word = new VarTypeElement { Softdatatype = 5, Offset = new OffsetInfo { OptAddress = 20 } };
         c.Eq("%MW20", TagReader.Address("M", word), "word address");
+        c.Eq("%T20 %C20", TagReader.Address("T", word) + " " + TagReader.Address("C", word), "timer and counter");
         c.Done();
     }
 }

@@ -65,6 +65,22 @@ public sealed class ZoomScrollViewer : ScrollViewer
         return box;
     }
 
+    /// <summary>A zoom box for the bar above <paramref name="area"/>, in sight while the area shows networks.</summary>
+    internal static ComboBox CreateBox(ContentControl area)
+    {
+        var box = CreateBox();
+        box.Margin = new Thickness(12, 0, 0, 0);
+        box.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Content)) { Source = area, Converter = new Networks() });
+        DockPanel.SetDock(box, Dock.Right);
+        return box;
+    }
+
+    private sealed class Networks : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value is ZoomScrollViewer ? Visibility.Visible : Visibility.Collapsed;
+        public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+    }
+
     protected override void OnContentChanged(object oldContent, object newContent)
     {
         base.OnContentChanged(oldContent, newContent);

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using OpenPEData.Projects.Tia.Rendering;
 using OpenPEData.Projects.Tia.Rendering.Imaging;
@@ -99,6 +101,75 @@ public static class RenderingTests
                 One($"{sample} faceplate {f.Type} {f.Version}", () => r.RenderFaceplate(f.Type, f.Version));
         }
         c.True(images > 100, $"images drawn: {images}");
+        c.Done();
+    }
+
+    /// <summary>Check boxes and option buttons take their colour from the template of the style, not from the BackColor of
+    /// the group; the group shows all its entries.</summary>
+    [Test]
+    public static void SelectorsInTheColourOfTheStyle()
+    {
+        var c = new Check("check boxes and option buttons in the colour of the style");
+        using var project = TiaProject.Open(Sample("F01_hmi_allobjects.zap21"));
+        var r = new HmiRenderer(project);
+        var screen = r.Screens().First(s => s.Screen == "FP_Elements");
+        var doc = XDocument.Parse(r.RenderScreen(screen.Hmi, screen.Screen).Svg);
+        foreach (var (name, back) in new[] { ("E_CheckBox1", "#FFFFCC"), ("E_Radio1", "#CCFFFF") })
+        {
+            var item = doc.Descendants(Svg + "g").Single(g => (string?)g.Attribute("data-name") == name);
+            var fills = item.Descendants(Svg + "path").Select(p => (string?)p.Attribute("fill") ?? "").ToList();
+            c.True(fills.Contains(back), name + " background");
+            var selectors = fills.Where(f => f.StartsWith("url(#", StringComparison.Ordinal)).Select(f => f[5..^1]).ToHashSet();
+            c.Eq("#F2F4FF #919299", string.Join(" ", doc.Descendants(Svg + "linearGradient").Where(g => selectors.Contains((string)g.Attribute("id")!))
+                .SelectMany(g => g.Elements(Svg + "stop")).Select(s => (string?)s.Attribute("stop-color"))), name + " selectors");
+        }
+        c.True(doc.Descendants(Svg + "text").Any(t => t.Value == "F01 Check 4"), "last entry of the check box group");
+        c.Done();
+    }
+
+    /// <summary>The look of the runtime of V21.1 belongs to the style (the version in its name): sample F01 with the name of
+    /// its style changed. Columns and tool bars of the controls, scale of a gauge, and controls of every size.</summary>
+    [Test]
+    public static void StyleOfV211()
+    {
+        var c = new Check("screens in the style of V21.1");
+        foreach (var (name, expected) in new[] { ("ExtendedStyleV2110", true), ("ExtendedStyleV2200", true), ("ExtendedStyleV2100", false), ("ExtendedStyleV20", false), ("Vario", false) })
+            c.Eq(expected, TemplateRenderer.IsV211(new JsonObject { ["name"] = name }), name);
+        c.Eq(false, TemplateRenderer.IsV211(null), "no style");
+
+        using var project = TiaProject.Open(Sample("F01_hmi_allobjects.zap21"));
+        var structure = project.GetStructure();
+        var hmi = structure["project"]!["devices"]!.AsArray().SelectMany(d => d?["hmi"] as JsonArray ?? []).OfType<JsonObject>()
+            .First(h => h["screens"]!.AsArray().Any(s => (string?)s!["name"] == "FP_Controls"));
+        JsonObject[] Items(string screen) => [.. hmi["screens"]!.AsArray().Single(s => (string?)s!["name"] == screen)!["items"]!.AsArray().OfType<JsonObject>()];
+        var web = Items("FP_Controls").Single(i => (string?)i["name"] == "C_Web1");
+        c.Eq("https://example.invalid/f01", (string?)web["properties"]?["Url"], "address of the web control");
+
+        List<string> Texts(string screen, string item) =>
+            [.. XDocument.Parse(new HmiRenderer(structure).RenderScreen((string?)hmi["name"], screen).Svg).Descendants(Svg + "g")
+                .Single(g => (string?)g.Attribute("data-name") == item).Descendants(Svg + "text").Select(t => t.Value)];
+        var alarms = (string?)Items("FP_Controls").First(i => (string?)i["type"] == "HmiAlarmControl")["name"] ?? "";
+        c.True(!Texts("FP_Controls", alarms).Contains("Alarm class"), "V21: no default columns");
+        hmi["style"]!["name"] = "ExtendedStyleV2110";
+        c.True(Texts("FP_Controls", alarms).Contains("Alarm class"), "V21.1: default columns");
+        c.True(Texts("FP_Controls", "C_Web1").Contains("https://example.invalid/f01"), "V21.1: address in the tool bar");
+
+        // every control at every size: nothing fails, nothing is left out
+        foreach (var (w, h) in new[] { (1, 1), (10, 200), (30, 30), (90, 110), (190, 120), (320, 150), (690, 290), (1400, 900) })
+        {
+            foreach (var item in Items("FP_Controls").Where(i => i["properties"]?["Width"] != null))
+                (item["properties"]!["Width"], item["properties"]!["Height"]) = (w, h);
+            try
+            {
+                var image = new HmiRenderer(structure).RenderScreen((string?)hmi["name"], "FP_Controls");
+                c.Eq(0, image.NotRendered.Count, $"{w} x {h}: every control drawn");
+                c.True(!image.Svg.Contains("NaN", StringComparison.Ordinal) && !image.Svg.Contains(double.PositiveInfinity.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal), $"{w} x {h}: numbers");
+            }
+            catch (InvalidOperationException e)
+            {
+                c.Fail($"{w} x {h}: {e.Message}");
+            }
+        }
         c.Done();
     }
 

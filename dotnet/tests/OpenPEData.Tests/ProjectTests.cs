@@ -129,6 +129,82 @@ public static class ProjectTests
         c.Done();
     }
 
+    /// <summary>File name extensions with a minor version (.ap21_1, .zap21_1, ...): project file, folder, archive, session
+    /// and library are recognized with it, and everything read from files beside the records (cross references, program
+    /// information) is found as with .ap21. The project is a V21 one under the other names.</summary>
+    [Test]
+    public static void MinorVersionExtensions()
+    {
+        var c = new Check("extensions with a minor version");
+        var version = new TiaVersion(21, 1);
+        var allow = new OpenOptions { AllowUnknownVersion = true };
+        var tmp = Directory.CreateTempSubdirectory("openpedata");
+        try
+        {
+            var original = Path.Combine(Program.Root, "samples", "074_fb_graph.zap21");
+            var folder = Path.Combine(tmp.FullName, "project");
+            ZipFile.ExtractToDirectory(original, folder);
+            var folder21 = Path.Combine(tmp.FullName, "project21");
+            ZipFile.ExtractToDirectory(original, folder21);
+            var file = Path.Combine(folder, "project.ap21_1");
+            File.Move(Directory.GetFiles(folder, "*.ap21").Single(), file);
+            var archive = Path.Combine(tmp.FullName, "project.zap21_1");
+            ZipFile.CreateFromDirectory(folder, archive);
+            var renamed = Path.Combine(tmp.FullName, "project.zip");
+            File.Copy(archive, renamed);
+            c.Eq(version, TiaProject.Probe(renamed)?.Version, "archive with another name: version of the project file in it");
+            // an empty element is written as <a></a> or <a />
+            static string Source(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"<(\w+)></\1>", "<$1 />");
+            // V21 writes a blank before the comment of an STL statement, V21.1 does not
+            static string Stl(string s) => s.Replace(" ;//", ";//", StringComparison.Ordinal);
+            foreach (var path in new[] { folder, file, archive })
+            {
+                using var p21 = TiaProject.Open(path == archive ? original : folder21);
+                var name = Path.GetFileName(path);
+                c.Eq(version, TiaProject.Probe(path)?.Version, name + " version");
+                c.Eq(path == archive, TiaProject.Probe(path)?.IsArchive, name + " archive");
+                using var p = TiaProject.Open(path, allow);
+                c.Eq(version, p.Version, name + " read with its own profile");
+                if (version.IsSupported)
+                    c.Eq(0, p.Warnings.Count, name + " no warning");
+                else
+                {
+                    c.Eq("TIA Portal V21.1 is not supported yet; results may be incomplete or wrong.", p.Warnings.FirstOrDefault(), name + " warning");
+                    c.Eq(false, TiaProject.SourceTargetVersions.Contains(version), "no target version before it is supported");
+                    Assert.Throws<UnsupportedVersionException>(() => TiaProject.Open(path), name + " refused without AllowUnknownVersion");
+                }
+                c.Eq(Stl(p21.ToJson()), p.ToJson(), name + " structure");
+                c.Eq(p21.ToJson(TiaContent.CrossReferences), p.ToJson(TiaContent.CrossReferences), name + " cross references");
+                c.Eq(p21.ToJson(TiaContent.ProgramInfo), p.ToJson(TiaContent.ProgramInfo), name + " program information");
+                c.Eq(true, p.IsIntact(), name + " verify");
+                // the sources differ from those of V21 only in the engineering version and the blank before STL comments
+                var sources = p.GetSources().Files.ToDictionary(f => f.Name + f.Extension, f => Source(f.Content));
+                foreach (var f in p21.GetSources().Files)
+                    c.Eq(Stl(Source(f.Content)).Replace("<Engineering version=\"V21\"", "<Engineering version=\"V21.1\""), sources.GetValueOrDefault(f.Name + f.Extension), $"{name} source {f.Name}");
+            }
+            // session of a multiuser project: .als21_1 above the folder LS, .amc21_1 inside a project folder
+            var session = Path.Combine(tmp.FullName, "session");
+            ZipFile.ExtractToDirectory(archive, Path.Combine(session, "LS"));
+            File.WriteAllText(Path.Combine(session, "s.als21_1"), "");
+            c.Eq(version, TiaProject.Probe(Path.Combine(session, "s.als21_1"))?.Version, ".als21_1");
+            c.Eq(version, TiaProject.Probe(session)?.Version, "folder with .als21_1");
+            File.Move(file, Path.ChangeExtension(file, ".amc21_1"));
+            c.Eq(version, TiaProject.Probe(folder)?.Version, ".amc21_1");
+            File.Move(Path.ChangeExtension(file, ".amc21_1"), Path.ChangeExtension(file, ".al21_1"));
+            c.Eq(new TiaProjectInfo(folder, version, TiaProjectKind.GlobalLibrary, false), TiaProject.Probe(folder), ".al21_1");
+            File.Copy(archive, Path.Combine(tmp.FullName, "library.zal21_1"));
+            c.Eq(TiaProjectKind.GlobalLibrary, TiaProject.Probe(Path.Combine(tmp.FullName, "library.zal21_1"))?.Kind, ".zal21_1");
+            // no version number of TIA Portal
+            foreach (var ext in new[] { ".ap21_", ".ap21_0", ".ap21_1x", ".ap21_100", ".ap2_1", ".ap211" })
+                c.Eq(false, ProjectFiles.IsProjectFile("project" + ext), ext);
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
+        c.Done();
+    }
+
     /// <summary>Test projects of TIA Portal V19 and V20 (samples\v19_*, v20_*): each opens as a supported version
     /// without warnings, its integrity check passes, and where a truth folder holds Openness block exports, every block
     /// is parsed with the members, data types and start values of its SimaticML interface. Without such test projects
@@ -138,12 +214,12 @@ public static class ProjectTests
     {
         var c = new Check("V19/V20 samples: version, verify, members = SimaticML");
         var dir = Path.Combine(Program.Root, "samples");
-        var archives = !Directory.Exists(dir) ? [] : Directory.GetFiles(dir, "v??_*.zap??").Concat(Directory.GetFiles(dir, "v??_*.zal??"))
+        var archives = !Directory.Exists(dir) ? [] : Directory.GetFiles(dir, "v??_*.zap*").Concat(Directory.GetFiles(dir, "v??_*.zal*"))
             .Order(StringComparer.Ordinal).ToList();
         foreach (var a in archives)
         {
             var sample = Path.GetFileNameWithoutExtension(a);
-            var want = new TiaVersion(int.Parse(sample[1..3], System.Globalization.CultureInfo.InvariantCulture));
+            var want = TiaVersion.Supported.Single(v => Path.GetExtension(a)[4..] == v.ToString()[1..].Replace('.', '_'));
             if (Program.Samples is { } f && !sample.Contains(f, StringComparison.Ordinal))
                 continue;
             using (var p = TiaProject.Open(a))
@@ -485,6 +561,36 @@ public static class ProjectTests
         return objs;
     }
 
+    /// <summary>The interfaces of the blocks of a version sample against the SimaticML exports of its truth, per device.
+    /// closedTypes: the version exports some instructions and system types without their members (V16 to V19).</summary>
+    internal static void Interfaces(Check c, TiaProject p, string sample, string truth, bool closedTypes)
+    {
+        var devices = new Dictionary<string, Dictionary<string, PyDict>>(StringComparer.Ordinal);
+        void Walk(object? o, Dictionary<string, PyDict>? blocks)
+        {
+            if (o is List<object?> l)
+                foreach (var v in l)
+                    Walk(v, blocks);
+            if (o is not PyDict d)
+                return;
+            foreach (var (key, v) in d)
+                if (key is "devices" && v is List<object?> list)
+                    foreach (var device in list.OfType<PyDict>())
+                        Walk(device, devices[(string)device["name"]!] = new(StringComparer.Ordinal));
+                else
+                {
+                    if (key is "blocks" && blocks is not null && v is List<object?> bs)
+                        foreach (var b in bs.OfType<PyDict>())
+                            blocks.TryAdd((string)b["name"]!, b);
+                    Walk(v, blocks);
+                }
+        }
+        Walk(p.Raw(TiaContent.Structure, default), null);
+        foreach (var dir in Directory.GetDirectories(truth))
+            if (Directory.Exists(Path.Combine(dir, "blocks")))
+                Symbols(c, $"{sample} {Path.GetFileName(dir)} ", devices.GetValueOrDefault(Path.GetFileName(dir)) ?? [], Directory.GetFiles(Path.Combine(dir, "blocks"), "*.xml"), closedTypes);
+    }
+
     /// <summary>Truth files of all PLCs of a sample: &lt;sample&gt;_truth/&lt;device&gt;/blocks.</summary>
     static string[] TruthFiles(string sample, string pattern) =>
         Directory.GetDirectories(Path.Combine(Program.Root, "samples", sample + "_truth"))
@@ -496,14 +602,23 @@ public static class ProjectTests
         var objs = ParsedBlocks(sample);
         var files = TruthFiles(sample, "*.xml");
         c.Eq(true, files.Length > 0, sample + " SimaticML exports");
+        Symbols(c, sample + " ", objs, files);
+    }
+
+    static void Symbols(Check c, string label, Dictionary<string, PyDict> objs, string[] files, bool closedTypes = false)
+    {
         foreach (var f in files)
         {
             var name = Path.GetFileNameWithoutExtension(f);
+            var itf = XDocument.Load(f).Descendants().FirstOrDefault(e => e.Name.LocalName == "Interface");
+            if (itf is null)
+                continue;
             if (!objs.TryGetValue(name, out var b))
             {
-                c.Fail(sample + " " + name + " not parsed");
+                c.Fail(label + name + " not parsed");
                 continue;
             }
+            name = label + name;
             var got = new Dictionary<string, PyDict>();
             if (b.Get("interface") is List<object?> { Count: > 0 })
                 foreach (var sec in ((List<object?>)b["interface"]!).Cast<PyDict>())
@@ -511,7 +626,6 @@ public static class ProjectTests
             else if (b.Get("members") is List<object?> members)
                 Flat(members, "", got);
             var exp = new Dictionary<string, (string? Type, string? Start, Dictionary<string, string?> Elems)>();
-            var itf = XDocument.Load(f).Descendants().First(e => e.Name.LocalName == "Interface");
             // a technology object type nests the sections of its base type in Section "Base" (072: TO_SynchronousAxis
             // : TO_PositioningAxis : TO_SpeedAxis : TO_Axis); Openness shows their members flat in the DB
             void Secs(XElement s)
@@ -538,7 +652,14 @@ public static class ProjectTests
                     string.Join(";", ge.Select(x => x.Key + "=" + x.Value).Order(StringComparer.Ordinal)),
                     $"{name}.{path} elementStartValues");
             }
-            foreach (var path in got.Keys.Where(k => !exp.ContainsKey(k)))
+            var open = exp.Keys.Where(k => k.Contains('.')).Select(k => k[..k.LastIndexOf('.')]).ToHashSet(StringComparer.Ordinal);
+            bool Closed(string path)
+            {
+                while (path.LastIndexOf('.') is var dot and > 0 && !exp.ContainsKey(path))
+                    path = path[..dot];
+                return exp.ContainsKey(path) && !open.Contains(path);
+            }
+            foreach (var path in got.Keys.Where(k => !exp.ContainsKey(k) && !(closedTypes && Closed(k))))
                 if (!exp.TryGetValue(path[..Math.Max(0, path.LastIndexOf('.'))], out var parent) || parent.Type != "DTL")
                     c.Fail($"{name}.{path} not in SimaticML");
         }
@@ -555,18 +676,30 @@ public static class ProjectTests
         }
     }
 
+    /// <summary>The start value of a member; a named value or a constant is an attribute (_.Color#Red), without the root here.</summary>
+    static string? Start(XElement member) => member.Elements().FirstOrDefault(e => e.Name.LocalName == "StartValue") is not { } v ? null
+        : v.Attribute("ConstantName")?.Value is { } name ? name.StartsWith("_.", StringComparison.Ordinal) ? name[2..] : name : v.Value;
+
     static void XmlFlat(XElement parent, string prefix, Dictionary<string, (string?, string?, Dictionary<string, string?>)> o)
     {
         foreach (var m in parent.Elements().Where(e => e.Name.LocalName == "Member"))
         {
             var path = prefix + (string?)m.Attribute("Name");
-            var sv = m.Elements().FirstOrDefault(e => e.Name.LocalName == "StartValue")?.Value;
+            var sv = Start(m);
             var elems = m.Elements().Where(e => e.Name.LocalName == "Subelement")
-                .ToDictionary(e => (string)e.Attribute("Path")!, e => e.Elements().FirstOrDefault(x => x.Name.LocalName == "StartValue")?.Value);
+                .ToDictionary(e => (string)e.Attribute("Path")!, Start);
             o[path] = ((string?)m.Attribute("Datatype"), sv, elems);
             XmlFlat(m, path + ".", o);
-            foreach (var sec in m.Elements().Where(e => e.Name.LocalName == "Sections").Elements())
-                XmlFlat(sec, path + ".", o);
+            Sections(m);
+            // Section "Base" of a technology object holds the sections of its base type
+            void Sections(XElement e)
+            {
+                foreach (var sec in e.Elements().Where(x => x.Name.LocalName == "Sections").Elements())
+                {
+                    XmlFlat(sec, path + ".", o);
+                    Sections(sec);
+                }
+            }
         }
     }
 

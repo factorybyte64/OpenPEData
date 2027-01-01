@@ -24,7 +24,7 @@ public static class SourceExportTests
             var sample = Path.GetFileName(truth)[..^"_truth".Length];
             var zap = Path.Combine(samples, sample + ".zap21");
             var files = Directory.GetFiles(truth, "*.*", SearchOption.AllDirectories)
-                .Where(f => Path.GetExtension(f) is ".awl" or ".scl" or ".db" or ".udt").OrderBy(f => f, StringComparer.Ordinal).ToList();
+                .Where(f => Path.GetExtension(f) is ".awl" or ".scl" or ".db" or ".udt" or ".nvt").OrderBy(f => f, StringComparer.Ordinal).ToList();
             if (files.Count == 0 || !File.Exists(zap) || (Program.Samples is { } flt && !sample.Contains(flt, StringComparison.Ordinal)))
                 continue;
             using var p = TiaProject.Open(zap);
@@ -32,7 +32,9 @@ public static class SourceExportTests
             foreach (var f in files)
             {
                 var name = Path.GetFileNameWithoutExtension(f);
-                var src = set.Files.FirstOrDefault(s => s.Name == name && s.Extension == Path.GetExtension(f));
+                // <truth>\<PLC>\blocks|types\<name>: two PLCs can have a block of the same name (sample 063)
+                var plc = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(f)));
+                var src = set.Files.FirstOrDefault(s => s.Name == name && s.Extension == Path.GetExtension(f) && s.Plc == plc);
                 if (src is null)
                 {
                     c.Fail($"{sample}: no source for {Path.GetFileName(f)}");
@@ -78,7 +80,7 @@ public static class SourceExportTests
             var udt = File.ReadAllText(r.Paths.First(x => x.EndsWith("UDT_Motor.udt", StringComparison.Ordinal)));
             c.True(udt.StartsWith("TYPE \"UDT_Motor\"\r\n", StringComparison.Ordinal) && udt.Contains("Speed : Real := 1500.0;   // Speed setpoint"), "UDT text");
             var db = File.ReadAllText(r.Paths.First(x => x.EndsWith("DB_Global.db", StringComparison.Ordinal)));
-            c.True(db.Contains("xBool : Bool := TRUE;   // Bool comment") && db.Contains("aInt[1] := 11;"), "global DB text");
+            c.True(db.Contains("   VAR \r\n      xBool : Bool;   // Bool comment") && db.Contains("   xBool := TRUE;") && db.Contains("aInt[1] := 11;"), "global DB text");
             c.True(r.Skipped.All(s => s.Reason is "know-how protected" or "system block" or "system data type"), "skip reasons");
         }
         finally

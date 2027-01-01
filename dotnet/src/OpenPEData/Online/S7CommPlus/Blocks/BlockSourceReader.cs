@@ -44,7 +44,7 @@ internal sealed record BlockSource(BlockInfo Block, uint ClassId, List<BlockAttr
 internal static class BlockSourceReader
 {
     public static async Task<BlockSource> ReadAsync(S7CommPlusClient client, BlockInfo blk, IReadOnlyList<BlockInfo> allBlocks,
-        BlobDecompressor decomp, CancellationToken ct = default)
+        BlobDecompressor decomp, CancellationToken ct = default, string? language = null)
     {
         var (rv, objs) = await client.ExploreAsync(blk.RelationId, Array.Empty<uint>(), false, ct).ConfigureAwait(false);
         if (objs.Count == 0) throw new System.IO.IOException($"Explore of {blk.Type}{blk.Number} returned nothing (returnValue=0x{rv:X})");
@@ -81,10 +81,10 @@ internal static class BlockSourceReader
         try
         {
             string src = SclRenderer.RenderBlock(blk.Type, blk.Number, blk.Name,
-                attrs.FirstOrDefault(a => a.Id == 2544 && a.Suffix == "")?.Xml, comments, bodies,
+                attrs.FirstOrDefault(a => a.Id == 2544 && a.Suffix == "")?.Xml, CommentLanguage.Only(comments, language), bodies,
                 rid => typeNames.TryGetValue(rid, out var n) ? n : null,
                 attrs.FirstOrDefault(a => a.Id == 2583 && a.Xml is not null)?.Xml,
-                Join("2585"));
+                CommentLanguage.Only(Join("2585"), language));
             return new BlockSource(blk, o.ClassId, attrs, src, null);
         }
         catch (Exception ex)

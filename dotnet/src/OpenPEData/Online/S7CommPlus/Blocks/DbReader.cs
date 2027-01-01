@@ -112,12 +112,12 @@ internal static class DbReader
         return (expectedLayout, vars, problems);
     }
 
-    public static async Task<DbValues> ReadAsync(S7CommPlusClient client, BlockInfo db, CancellationToken ct = default)
+    public static async Task<DbValues> ReadAsync(S7CommPlusClient client, BlockInfo db, CancellationToken ct = default, uint values = DbValueActual)
     {
         var (tiRelId, expectedLayout, vars, problems) = await BrowseAsync(client, db, ct).ConfigureAwait(false);
 
         // 4) the DB as one blob
-        var blobAddr = new ItemAddress(db.RelationId, DbValueActual);
+        var blobAddr = new ItemAddress(db.RelationId, values);
         var blobRes = await client.GetMultiVariablesAsync(new[] { blobAddr }, ct).ConfigureAwait(false);
         if (!blobRes.TryGetValue(1, out var stb) || stb.Members is null || stb.StructId != StructOmsTypeSafeBlob)
             throw new System.IO.IOException($"{db.Name}: unexpected answer to the DB blob read");
@@ -338,16 +338,8 @@ internal static class DbReader
         _ => 0,
     };
 
-    public static string SoftdatatypeName(int sd) => sd switch
-    {
-        1 => "Bool", 2 => "Byte", 3 => "Char", 4 => "Word", 5 => "Int", 6 => "DWord", 7 => "DInt", 8 => "Real",
-        9 => "Date", 10 => "Time_Of_Day", 11 => "Time", 12 => "S5Time", 14 => "Date_And_Time", 19 => "String",
-        20 => "Pointer", 22 => "Any", 23 => "Block_FB", 24 => "Block_FC", 28 => "Counter", 29 => "Timer",
-        40 => "Bool", 48 => "LReal", 49 => "ULInt", 50 => "LInt", 51 => "LWord", 52 => "USInt", 53 => "UInt",
-        54 => "UDInt", 55 => "SInt", 61 => "WChar", 62 => "WString", 64 => "LTime", 65 => "LTime_Of_Day",
-        66 => "LDT", 67 => "DTL",
-        _ => $"Softdatatype_{sd}",
-    };
+    public static string SoftdatatypeName(int sd) =>
+        SclRenderer.SoftType(sd) is var name && name.StartsWith("/*", StringComparison.Ordinal) ? $"Softdatatype_{sd}" : name;
 
     /// <summary>Whether the identification of a session ("1;6ES7 211-1AE40-0XB0 ;V4.7") names an S7-1200.</summary>
     public static bool IsS71200(string? identification) =>
@@ -445,7 +437,7 @@ internal static class DbReader
         }
     }
 
-    private static long S5TimeMs(ushort raw)
+    internal static long S5TimeMs(ushort raw)
     {
         int tb = (raw >> 12) & 0x03;
         int val = ((raw >> 8) & 0x0F) * 100 + ((raw >> 4) & 0x0F) * 10 + (raw & 0x0F);

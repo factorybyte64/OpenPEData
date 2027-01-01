@@ -18,6 +18,9 @@ internal sealed class TemplateScope
     public Dictionary<string, object?> Param = new();
     public double Width, Height;
 
+    /// <summary>The style is one of V21.1 or later, whose runtime places the labels of a scale differently.</summary>
+    public bool V211;
+
     /// <summary>Runtime properties Openness does not list but the templates read (item is operable, no graphic). No
     /// ProcessValue: an I/O field without a tag stays empty in the runtime (164 against 165, 2026-10-31).</summary>
     private static readonly Dictionary<string, object?> RuntimeDefaults = new()

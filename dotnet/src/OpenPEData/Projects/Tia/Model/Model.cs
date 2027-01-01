@@ -34,6 +34,8 @@ internal sealed class ProjectModel
     /// <summary>Source export: members also carry "_mflags" (raw MFlags) and "_lib" (version of a system instruction
     /// type); never set for the structure output.</summary>
     public bool SourceDetails;
+    /// <summary>Text format of STL networks: that of the project's version, or of the target version of a source export.</summary>
+    public Format.SourceFormat? SourceFormat;
     Dictionary<string, Dictionary<long, string?>>? types;
 
     public ProjectModel(string path) : this(new Project(path)) { }
@@ -412,6 +414,12 @@ internal sealed class ProjectModel
             if (!Py.Eq(P.Attr(t, "IGeneralBlockSourceData", "BlockType"), "UDT"))
                 continue;
             var udt = PyDict.Of("name", P.Name(t), "group", FolderPath(t), "members", new List<object?>(), "key", t);
+            // a type of a namespace is stored with its full name
+            if (P.Attr(t, "INamespaceElementAttributes", "HasNamespace") is true && P.Name(t) is { } full && full.LastIndexOf('.') is var dot and > 0)
+            {
+                udt["name"] = full[(dot + 1)..];
+                udt["namespace"] = full[..dot];
+            }
             Guarded(udt, "PLC data type " + Py.Str(udt["name"]), () => udt["members"] = Members(t));
             outl.Add(udt);
         }
@@ -431,6 +439,8 @@ internal sealed class ProjectModel
             d["tagTables"] = TagTables(c);
             d["blocks"] = Blocks(c);
             d["types"] = Types(c);
+            if (NamedValues.Of(this, c) is { Count: > 0 } named)
+                d["namedValueTypes"] = named;
             d["key"] = c;
             outl.Add(d);
         }

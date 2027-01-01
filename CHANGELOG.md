@@ -2,6 +2,115 @@
 
 Changes of each version of the viewer and of the library it contains.
 
+## 0.0.8 – 2026-12-31
+
+### Viewer
+- Opens projects, project archives and libraries of TIA Portal V16, V17, V18 and V21.1. WinCC Unified devices of V16 to V18 are shown with a warning.
+- "Export sources…" writes the sources for the version of the project or for another TIA Portal version (V16 to V21.1).
+- "Export sources…" is in the context menu of a PLC, its folders, blocks and data types, and exports that selection; for the whole project in the view "Export". For a STEP 7 project it is in the context menu of the project.
+- "Go online" (before: "Connect to CPU") asks for address and password only; the protocol is found out from the CPU. For S7-300 and S7-400 CPUs the slots 2 to 5 are tried.
+- Block files are opened with the option `--blocks`; the button is gone.
+- S7-1200 and S7-1500 CPUs: the tabs "Monitoring rules" and "Assessment" are gone; a red dot at a block in the tree tells why its program status cannot be shown.
+- A connected CPU stands in the tree with its address and the name of its station; its status is shown there instead of at a node of its own.
+- The selected node in the tree is readable.
+- "Open project" with a list of the projects opened last; the size of the window and the width of the tree are kept.
+- While an object of a connected CPU is shown, an orange line stands above it; the status bar shows the address of the CPU.
+- The language of the screen texts is chosen on the screen preview.
+- A double click in the list of a folder or in the cross references opens the object.
+- Lists of blocks show address, type and language. The tab "JSON" is gone; the parser result as JSON is in the view "Export".
+- "Device configuration" shows only the lists with content.
+- S7-1200 and S7-1500 CPUs: diagnostic buffer and alarms in local time; UTC in the settings.
+- Settings with the pages General, Online, Updates and About.
+- Blocks of TIA Portal projects: interface above the program; LAD and FBD networks as diagrams, GRAPH as a chart of the sequencer with the conditions in a tab of their own.
+- Interfaces and data types: sections and structures open and close; check marks for the attributes.
+- The interface of a code block lists all its sections with numbered lines, data type, default value and one comment, as the block editor of TIA Portal does; STEP 7 blocks too. Two buttons on the bar below it minimize or enlarge it.
+- Connected CPUs: the zoom of the networks is in the line of "Monitoring on".
+- S7-1200 and S7-1500 CPUs: the language of comments, titles, alarms and events is chosen on the page "CPU"; the list has the languages the CPU has texts in.
+- S7-1500: the PLC tags of a connected CPU in their tag tables, with their comments.
+- Connected CPUs: a block looks the same with and without monitoring; monitoring only adds the values. SCL and STL show their lines with the values beside them, GRAPH its steps and transitions.
+- Program status of STL: the standard columns first (S7-1500: RLO, value, extra; S7-300/400: RLO, STA, STANDARD); a right click switches columns on and off, for S7-300/400 also accumulator 2, address registers and status word. The columns, and the values of SCL lines, are moved with the mouse.
+- S7-1500: the program status of STL showed a wrong RLO at a negated operand (AN); it now shows the status bits of math instructions.
+- Buttons, lists and input fields have one height.
+- S7-1500 CPUs: the program status of a block that runs in every cycle showed "not executed" now and then, without values; fixed.
+- S7-1500 CPUs: a message tells when a block is already monitored over another connection.
+- A file that is not a project, or a missing one, gives a short message without technical details.
+- When the monitoring is switched off, the program is shown without status.
+- Connected CPUs: monitoring goes on while another editor is in front; glasses in the tab show it. S7-1200 and S7-1500: several blocks at once.
+- Connected CPUs: PLC tags and data blocks show values only while monitoring, highlighted; the mark in the status bar moves with every answer of the CPU.
+- S7-1200 and S7-1500 CPUs: one view of a code block with its interface, its program and "Monitoring on"; the tabs "Source" and "Program status" are gone.
+- Program status of LAD networks: the line after a box whose ENO is not used shows the signal of EN.
+- Several objects can be open at once, each with a tab: a double click in the tree keeps an object open, a click shows it in one tab that is used again.
+- Inspector window below the editors with properties and cross references of the object.
+- Cross-references in the inspector window with place and access: blocks, tags, elements of data blocks, data types, HMI tags and screens, also of STEP 7 projects. A double click on a line shows the place.
+- Objects in programs, tables and screens can be clicked: a click shows their cross-references, a double click opens them, for example the block that is called. The context menu has both.
+- Connected CPUs have cross-references too: the program is read from the CPU the first time they are shown, "Refresh" reads it again. Blocks whose program cannot be read are left out.
+- Context menu of the tree with "Open", "Cross-references", "Export sources…" and "Properties".
+- "Search in project" lists the hits, tags included; Enter or a click opens the object.
+- The overview is shown at the project node; "Export" is in the toolbar.
+- OB, FB, FC, DB and data types have icons of their own.
+- "Devices & networks" shows a network view with devices, interfaces and subnets, and tables of devices, subnets, IO systems and connections.
+- "Device configuration" lists modules, interfaces and ports only.
+- Properties are grouped and in plain words; internal values are left out, colours are shown as swatches.
+- Screen items: one list with type, layer, position and size, and the properties of the selected item.
+- Connected CPUs: node "Online & diagnostics" with the diagnostic buffer and the states; "Monitor all" shows the current values of the PLC tags and data blocks.
+- S7-300 and S7-400 CPUs: one view of a code block with its program and "Monitoring on"; interface and GRAPH sequencer come from the open STEP 7 project.
+- The overview shows the TIA Portal version of the project.
+- S7-1200 and S7-1500 CPUs: "Device configuration" shows the hardware configuration read from the CPU.
+- S7-1200 and S7-1500 CPUs in projects: "Device configuration", modules and technology objects show the compiled hardware configuration with its parameters.
+- Named value data types are shown under "PLC data types".
+- WinCC Unified: parameter set types with their elements and parameter sets are shown under the HMI device.
+
+### Library
+- Version 0.0.7 of the library.
+- Reads TIA Portal V16, V17, V18 and V21.1 projects and global libraries. WinCC Unified devices of V16 to V18 give a warning in `TiaProject.Warnings`.
+- `ExportSources` and `GetSources` take a target version, one of `TiaProject.SourceTargetVersions` (V16 to V21.1). Command line: `--sources=<folder> --target=Vnn`.
+- `TiaProject.Supports(TiaFeature)` tells whether projects of a version can have a function.
+- Sources and SimaticML follow the TIA Portal version: SimaticML namespaces, comments of STL statements.
+- Sources of GRAPH blocks, technology OBs, S7-300/S7-400 OBs and blocks with an empty LAD rung can be imported into TIA Portal.
+- `S7CommPlusConnection.ReadHardwareConfigurationAsync` reads the hardware configuration from an S7-1200 or S7-1500 CPU: modules, PROFINET IO and DP master systems, addresses, parameters, subnets, topology, connections, routes, languages, web server and OPC UA users, access level, access control with users and roles, certificates, syslog settings and the settings of the technology objects. `NotDelivered` and `NotInPlainText` list what is missing. Command line: `online <host> hardware`.
+- `TiaProject.GetHardwareLoadData` and `HardwareConfiguration.FromLoadData` read the same configuration from a project whose hardware was compiled. Command line: `--hw`.
+- Hardware identifiers of ET 200SP and ET 200S stations as TIA Portal Openness reports them.
+- Named value data types of software units are read (`PlcSoftware.NamedValueTypes`) and exported as `.nvt`; sources name the values, the namespace of a data type and the publication (`Published`) as TIA Portal does.
+- Sources of data blocks: `NON_RETAIN` is written only for a block that has the setting.
+- Block interfaces: the members of the base type of a technology object or system type (axis at a Motion Control
+  instruction, `Program_Alarm`), the members of a PLC data type behind `REF_TO`, `REF_TO` at elementary types, and no
+  hidden member in the instance data block of a ProDiag function block.
+- Hardware: names of TIA Portal Openness for the DHCPv6 client ID of a CPU and the collection of syslog messages at a
+  PROFINET interface (firmware V4.2), and for the settings of an S7-1200 G2.
+- GRAPH blocks as SimaticML: alarm texts of the supervisions and interlocks of the steps; an empty comment of the
+  sequence in every project language.
+- Compiled hardware configuration: origin of the NTP servers of a CPU with firmware V4.1.
+- Upload from an S7-1200 or S7-1500 CPU: STL sources with the absolute operands of an opened data block (`%DBW0`,
+  `%DB100`) and `S7_Pass_Registers`; `#` in front of a local constant in the documents of LAD and FBD blocks.
+- Upload: system data types (`DB_ANY`, `HW_IO`, `OB_ANY` and others), named value data types with the names of their
+  values, array data blocks.
+- Upload: HMI access, visibility and setpoint of the members, the members of an array of structures, start values of
+  timers and counters in arrays, retentive and non-retentive members in their order.
+- Program status of S7-1500 CPUs: result of logic operation and value of each instruction in STL networks, calls with
+  more than 50 parameters.
+- Program status of fail-safe CPUs: S7-1500F, TF, ET 200SP F and ET 200pro F with firmware V2.5 to V4.2, HF with firmware
+  V2.9 to V4.2, ET 200SP TF with firmware V3.0 to V4.2, drive controllers with firmware V2.8 to V4.2; tested in S7-PLCSIM
+  Advanced only, HF without redundant operation.
+- Program status of ET 200SP technology CPUs (1514SP T), of SIPLUS CPUs and of software controllers with firmware V30.0 to
+  V40.2; tested in S7-PLCSIM Advanced only.
+- Writing to a real fail-safe CPU is also refused for S7-1200 fail-safe CPUs, SIPLUS CPUs, ET 200SP TF, drive controllers,
+  1511VF, 1517VF and fail-safe software controllers; over S7comm for all fail-safe S7-1200 and S7-1500 CPUs.
+- Call environments and program status: call paths of up to 200 levels (CPU 1518 with firmware V4.2); the program
+  status of one call path also works for paths of 20 and more levels.
+- PLC tags of timers and counters are read from the CPU (`ReadTagsAsync`, `online <host> tags`, `read`, `upload`).
+- WinCC Comfort: GRAPH overview and ProDiag overview of a screen are read; the preview shows their frame.
+- WinCC Unified alarm classes: priority, state machine, display name, colours and flashing of every state.
+- WinCC Unified parameter set types with their elements (display name, start value, limits, unit) and parameter sets.
+- WinCC Unified screens: function keys of a panel (LED colour, text, tags of the pressed state) and the automatic
+  resizing of V21.1; tags of the pressed state of a button.
+- WinCC Unified screens: grid, stack and wrap containers of V21.1 with their settings and the layout values of the
+  objects in them; the preview arranges the objects as the screen editor of TIA Portal does.
+- WinCC Unified screens: font of the labels of a clock, address of a web control.
+- Preview of WinCC Unified screens of V21.1: scales of gauges, clocks, sliders and bars, selection fields, touch areas and
+  controls (tool bar, status bar, default columns, ruler) follow the runtime of V21.1. The tool bar symbols are own
+  drawings; columns and tool bar buttons configured in the project are not shown.
+- WinCC Unified: number of the common alarm classes; full names of tags in scripts when the tag does not exist; script modules that are only referenced are no longer listed; default texts of screen items in all project languages; every entry of list boxes, option groups and check box groups; check boxes and option buttons of the preview in the colour of the style.
+
 ## 0.0.7 – 2026-12-22
 
 ### Viewer

@@ -90,14 +90,21 @@ internal sealed class SdWriter
                     Line(0, "END_DATA_BLOCK");
                     return;
                 }
+                if (b.ArrayOf is not null)
+                {
+                    Line(0, $"DATA_BLOCK {SdName.Ident(b.Name)} : {SdName.Type(b.ArrayOf)}");
+                    foreach (var v in b.DbValues) Line(1, $"{ExternalSourceWriter.ArrayElement(v)} := {v.Value};");
+                    _w.Append("\r\n");
+                    Line(0, "END_DATA_BLOCK");
+                    return;
+                }
                 Line(0, "DATA_BLOCK " + SdName.Ident(b.Name));
                 var all = b.Sections.SelectMany(s => s.Members).ToList();
                 var groups = new List<(string hdr, List<ExportMember> ms)>();
                 if (!b.Optimized) groups.Add((b.StandardRetain == true ? "VAR RETAIN" : "VAR", all));
                 else
                 {
-                    groups.Add(("VAR RETAIN", all.Where(m => m.Retain).ToList()));
-                    groups.Add(("VAR", all.Where(m => !m.Retain).ToList()));
+                    groups.AddRange(b.Sections.SelectMany(s => ExternalSourceWriter.SplitRetain(b, s)).Select(g => (g.header.TrimEnd(), g.members)));
                 }
                 bool first = true;
                 foreach (var (hdr, ms) in groups.Where(g => g.ms.Count > 0))
@@ -151,10 +158,17 @@ internal sealed class SdWriter
 
     private void Member(int depth, ExportMember m)
     {
-        if (m.Comments.Count > 0) Line(depth, $"{{ S7_MLC := \"{Mlc(m.Comments)}\" }}");
+        var own = m.Attributes.ToDictionary(a => a.name, a => a.value);
+        var attributes = new List<(string, string)>();
+        if (own.ContainsKey("ExternalWritable")) attributes.Add(("S7_Access", "ReadOnly := External"));
+        if (m.Comments.Count > 0) attributes.Add(("S7_MLC", Mlc(m.Comments)));
+        if (own.ContainsKey("SetPoint")) attributes.Add(("S7_Setpoint", "True"));
+        if (own.ContainsKey("ExternalVisible")) attributes.Add(("S7_Visibility", (own.ContainsKey("ExternalAccessible") ? "Hidden" : "Unlisted") + " := External"));
+        if (attributes.Count == 1) Line(depth, $"{{ {attributes[0].Item1} := \"{attributes[0].Item2}\" }}");
+        else Attributes(depth, attributes);
         if (m.IsStruct)
         {
-            Line(depth, SdName.Ident(m.Name) + " : STRUCT");
+            Line(depth, SdName.Ident(m.Name) + " : " + m.Type[..^"Struct".Length] + "STRUCT");
             foreach (var c in m.Children) Member(depth + 1, c);
             Line(depth, "END_STRUCT;");
             return;
@@ -170,7 +184,7 @@ internal sealed class SdWriter
     }
 
     private static string DbValue(DbValue v) =>
-        string.Join(".", v.Path.Select(c => SdName.Ident(c.name) + c.index)) + " := " + v.Value + ";";
+        string.Join(".", v.Path.Select((c, i) => (i == 0 && c.index.Length > 0 ? SdName.Plain(c.name) : SdName.Ident(c.name)) + c.index)) + " := " + v.Value + ";";
 
     private void Network(XElement net)
     {
@@ -188,8 +202,8 @@ internal sealed class SdWriter
         if (lang == "SCL")
         {
             var root = net.Descendants().FirstOrDefault(e => e.Name.LocalName == "RootStatements");
-            if (root is not null)
-                foreach (var line in SclRenderer.RenderStatements(root).Replace("\r", "").Split('\n')) Line(2, line);
+            string text = root is null ? "" : SclRenderer.RenderStatements(root).Replace("\r", "");
+            foreach (var line in text.Split('\n')) Line(line.Length == 0 ? 0 : 2, line);
         }
         else if (net.Elements().FirstOrDefault(e => e.Name.LocalName == "FlgNet") is { } flg)
         {
@@ -237,8 +251,11 @@ internal static class SdName
     public static readonly HashSet<string> Reserved = SdReserved.Names;
 
     public static string Ident(string name) =>
-        name.Length > 0 && !char.IsDigit(name[0]) && name.All(ch => char.IsLetterOrDigit(ch) || ch == '_') && !Reserved.Contains(name)
-            ? name : "\"" + name + "\"";
+        Reserved.Contains(name) ? "\"" + name + "\"" : Plain(name);
+
+    /// <summary>First name of a path in front of an index: a reserved name stays without quotes there (m[1,2], but s[1]."w"[1]).</summary>
+    public static string Plain(string name) =>
+        name.Length > 0 && !char.IsDigit(name[0]) && name.All(ch => char.IsLetterOrDigit(ch) || ch == '_') ? name : "\"" + name + "\"";
 
     /// <summary>Type: user types "X" become _.X (SD namespace of the PLC's own types).</summary>
     public static string Type(string t) =>

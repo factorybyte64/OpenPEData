@@ -29,6 +29,10 @@ internal static partial class ScreenRenderer
     /// rendering templates), registered while the tree is built.</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonNode, JsonObject> Styles = new();
     [ThreadStatic] private static JsonObject? _style;
+    /// <summary>The style of the screen belongs to V21.1 or later, whose runtime draws some items differently.</summary>
+    private static bool IsV211 => TemplateRenderer.IsV211(_style);
+    /// <summary>Controls look as in the runtime of V21.1 (ScreenRenderer.Controls); the Flat styles were not compared.</summary>
+    private static bool ControlsV211 => IsV211 && !IsFlatStyle;
     /// <summary>The selected style is a Flat style (FlatStyle_Dark/Bright: templates include.style.flat.*).</summary>
     private static bool IsFlatStyle => (_style?["templates"] as JsonObject)?.ContainsKey("include.style.flat.controlbarbutton.default") == true;
 
@@ -359,18 +363,29 @@ internal static partial class ScreenRenderer
         var list = items.ToList();
         var byName = list.Where(i => JsonValues.Str(i["name"]) != null).GroupBy(i => JsonValues.Str(i["name"])!)
             .ToDictionary(g => g.Key, g => g.First());
+        // objects in a responsive container are arranged by it
+        var placed = list.Any(i => i["container"] is JsonObject) ? ContainerLayout.Arrange(byName, Bounds) : [];
         (double, double) Offset(JsonNode it, int depth = 0)
         {
             if (depth > 16 || JsonValues.Str(it["parent"]) is not { } pn || !byName.TryGetValue(pn, out var g)) return (0, 0);
+            if (placed.TryGetValue(pn, out var gl)) return (gl.Left, gl.Top);
             var gp = Props(g);
             var (ox, oy) = Offset(g, depth + 1);
             return (ox + (Num(gp["Left"]) ?? 0), oy + (Num(gp["Top"]) ?? 0));
         }
         var esHidden = RuntimeVisibility ? new HashSet<int>() : EsHiddenLayers(screen);
         // drawing order: layer (0 at the bottom), then the order of the items in the screen (parser layerIndex/zIndex)
-        foreach (var it in list.OrderBy(i => Num(i["layerIndex"]) ?? 0).ThenBy(i => Num(i["zIndex"]) ?? 0))
+        foreach (var stored in list.OrderBy(i => Num(i["layerIndex"]) ?? 0).ThenBy(i => Num(i["zIndex"]) ?? 0))
         {
+            var it = stored;
             if (esHidden.Contains((int)(Num(it["layerIndex"]) ?? 0))) continue;
+            Placement? place = JsonValues.Str(it["name"]) is { } itemName && placed.TryGetValue(itemName, out var found) ? found : null;
+            if (place is { } size && Bounds(it) is var b && (b.Width != size.Width || b.Height != size.Height) && Props(it)["CenterX"] == null)
+            {
+                it = it.DeepClone();
+                if (it["properties"] is not JsonObject) it["properties"] = new JsonObject();
+                (it["properties"]!["Width"], it["properties"]!["Height"]) = (size.Width, size.Height);
+            }
             FrameworkElement? el;
             try { el = Item(it); }
             catch (Exception e)
@@ -382,7 +397,14 @@ internal static partial class ScreenRenderer
                 Canvas.SetLeft(el, Num(p["Left"]) ?? 0);
                 Canvas.SetTop(el, Num(p["Top"]) ?? 0);
             }
-            if (el != null && JsonValues.Str(it["parent"]) != null)
+            if (el != null && place is { } pl)
+            {
+                Canvas.SetLeft(el, pl.Left);
+                Canvas.SetTop(el, pl.Top);
+                if (el.Clip == null && (pl.Left < pl.Clip.Left || pl.Top < pl.Clip.Top || pl.Left + pl.Width > pl.Clip.Right || pl.Top + pl.Height > pl.Clip.Bottom))
+                    el.Clip = new RectangleGeometry(new Rect(pl.Clip.Left - pl.Left, pl.Clip.Top - pl.Top, pl.Clip.Width, pl.Clip.Height));
+            }
+            else if (el != null && JsonValues.Str(it["parent"]) != null)
             {
                 var (ox, oy) = Offset(it);
                 Canvas.SetLeft(el, Canvas.GetLeft(el) + ox);
@@ -391,6 +413,19 @@ internal static partial class ScreenRenderer
             if (el != null) canvas.Children.Add(el);
         }
         return canvas;
+    }
+
+    /// <summary>Stored position and size of an item; circles, ellipses, arcs and segments have a centre and radii.</summary>
+    private static (double Left, double Top, double Width, double Height) Bounds(JsonNode it)
+    {
+        var p = Props(it);
+        if (Num(p["CenterX"]) is { } cx && Num(p["CenterY"]) is { } cy)
+        {
+            var rx = Num(p["RadiusX"]) ?? Num(p["Radius"]) ?? 0;
+            var ry = Num(p["RadiusY"]) ?? Num(p["Radius"]) ?? 0;
+            return (cx - rx, cy - ry, 2 * rx, 2 * ry);
+        }
+        return (Num(p["Left"]) ?? 0, Num(p["Top"]) ?? 0, Math.Max(0, Num(p["Width"]) ?? 0), Math.Max(0, Num(p["Height"]) ?? 0));
     }
 
     /// <summary>Style values of an item type (StyleItemClass) in the selected style of the screen being drawn.</summary>
@@ -478,14 +513,15 @@ internal static partial class ScreenRenderer
         var type = JsonValues.Str(it["type"]) ?? "";
         // Visible=false: the TIA screen editor draws the item as usual (164 Screen_R8 ScrWin_V, 2026-11-01), the runtime
         // not (RuntimeVisibility, used for the runtime comparison). A touch area or an alarm indicator without alarms
-        // shows nothing in the runtime (164 against 165, 2026-10-31)
+        // shows nothing in the runtime (164 against 165, 2026-10-31); V21.1 fills a touch area with its BackColor
+        // (transparent by default, runtime 2026-12-30)
         if (RuntimeVisibility && (ScriptVisible(it) ?? TagVisible(it)) is { } sv)
         {
             if (!sv) return null;
         }
         else if (RuntimeVisibility && p["Visible"] is JsonValue vis && vis.TryGetValue<bool>(out var visible) && !visible) return null;
         else if (StaticallyHidden(it, p)) return null;
-        if (type is "HmiTouchArea" or "HmiAlarmIndicator") return null;
+        if (type is "HmiAlarmIndicator" || type == "HmiTouchArea" && !IsV211) return null;
         // a Text from a text list selected by a tag: the TIA screen editor shows the first entry (a default entry first),
         // as for symbolic I/O fields
         if (!RuntimeVisibility && JsonValues.Arr(it["dynamizations"]).FirstOrDefault(d => JsonValues.Str(d["property"]) == "Text"
@@ -558,6 +594,7 @@ internal static partial class ScreenRenderer
             "HmiPolygon" => Poly(p, w, h, true),
             "HmiIOField" => TextItem(WithText(p, ValueText(p)), w, h, p),
             "HmiButton" => TextItem(FromContent(p), w, h, p),
+            "HmiTouchArea" => new Border { Width = w, Height = h, Background = Brush(JsonValues.Str(p["BackColor"])) },
             "HmiSymbolicIOField" => DropDown(FromContent(p), w, h),
             "HmiToggleSwitch" => ToggleSwitch(p, w, h),
             "HmiGraphicView" => GraphicView(p, w, h, JsonValues.Str(it["name"]) ?? "",
@@ -565,8 +602,8 @@ internal static partial class ScreenRenderer
             "HmiListBox" => SelectionList(p, w, h, null),
             "HmiRadioButtonGroup" => SelectionList(p, w, h, true),
             "HmiCheckBoxGroup" => SelectionList(p, w, h, false),
-            // a group draws nothing itself; its members follow it in the item list
-            "HmiGroup" => new Canvas { Width = w, Height = h },
+            // a group and a container draw nothing themselves; their members follow in the item list
+            "HmiGroup" or "HmiGridContainer" or "HmiStackContainer" or "HmiWrapContainer" => new Canvas { Width = w, Height = h },
             "HmiFaceplateContainer" when Faceplate(it, w, h) is { } fp => fp,
             _ when p["WindowFlags"] != null => ControlWindow(p, w, h, type),
             // alarm line: an empty line in the runtime (white, frame), no name label
@@ -747,16 +784,47 @@ internal static partial class ScreenRenderer
     /// <summary>Symbolic I/O field: text field with the drop-down button at the right edge. The style template draws
     /// it with a runtime combo box element the template interpreter does not know; the button follows the runtime
     /// (164, 2026-10-31): 30 px wide inside the frame, upper half a gradient from BackColor darker by 0.1 to darker by
-    /// 1/3, lower half BackColor darker by 0.4, black arrow in the middle.</summary>
+    /// 1/3, lower half BackColor darker by 0.4, black arrow in the middle. V21.1 (2026-12-30): the field looks like an I/O
+    /// field, the button leaves 1 px free at the right and at the bottom and has round corners, the arrow is larger.</summary>
     private static FrameworkElement DropDown(JsonObject p, double w, double h)
     {
+        var v211 = IsV211 && !IsFlatStyle;
         var box = TextItem(p, w, h, p);
+        if (v211)
+        {
+            var field = (JsonObject)p.DeepClone();
+            field["RenderingTemplate"] = "style.extended.iofield.default";
+            field.Remove("ProcessValue");
+            if (TemplateRenderer.Render(field, _style, w, h) is { } frame)
+            {
+                field = (JsonObject)p.DeepClone();
+                field["BackColor"] = "0x00FFFFFF";
+                field["BorderColor"] = "0x00FFFFFF";
+                box = new Grid { Width = w, Height = h, Children = { frame, TextItem(field, w, h, field) } };
+            }
+        }
         // output field (IOFieldType Output): no drop-down button (templates: TIFID_ComboboxButton only for InputOutput)
         if (JsonValues.Str(p["IOFieldType"]) == "Output") return box;
         var bw = Num(p["BorderWidth"]) ?? 1;
         var back = Brush(JsonValues.Str(p["BackColor"])) is SolidColorBrush sb ? sb.Color : Colors.White;
         Color Darker(double f) => Color.FromRgb((byte)Math.Round(back.R * (1 - f)), (byte)Math.Round(back.G * (1 - f)), (byte)Math.Round(back.B * (1 - f)));
         var bh = Math.Max(0, h - 2 * bw);
+        if (v211)
+        {
+            var face = new Border
+            {
+                Width = Math.Min(29, Math.Max(0, w - 2 * bw)), Height = Math.Max(0, bh - 1), CornerRadius = new CornerRadius(3),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, bw, bw + 1, 0),
+                Background = new LinearGradientBrush(new GradientStopCollection { new(Darker(0.08), 0), new(Darker(0.4), 0.52), new(Darker(0.4), 1) }, 90),
+                Child = new Layout.Shapes.Path
+                {
+                    Data = Geometry.Parse("M 0,0 L 11,0 L 5.5,6 Z"), Fill = Brush(JsonValues.Str(p["ForeColor"])) ?? Brushes.Black,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 0, 0),
+                },
+            };
+            return new Grid { Width = w, Height = h, Children = { box, face } };
+        }
         var button = new Grid
         {
             Width = Math.Min(30, Math.Max(0, w - 2 * bw)),
@@ -813,7 +881,7 @@ internal static partial class ScreenRenderer
     /// selected. Layout from the runtime (164, 2026-10-31, defaults): list rows 2 × font size high, every second row in
     /// AlternateBackColor, text without indent; group rows 3 × font size high inside Padding, the selector (circle 22,
     /// box 28) centred in a square cell of row height, text after the cell; selector with the vertical gradient
-    /// BackColor → BackColor darker by 0.4 and a frame in BorderColor; group frame with rounded corners.</summary>
+    /// its colour → the colour darker by 0.4 and a frame; group frame with rounded corners.</summary>
     private static FrameworkElement SelectionList(JsonObject p, double w, double h, bool? radio)
     {
         var bw = Num(p["BorderWidth"]) ?? 1;
@@ -821,7 +889,10 @@ internal static partial class ScreenRenderer
         double pl = Num(pad?["Left"]) ?? 0, pt = Num(pad?["Top"]) ?? 0;
         var font = Num((p["Font"] as JsonObject)?["Size"]) ?? 14;
         var rowH = Num(p["SelectionItemHeight"]) is { } ih && ih > 0 ? ih : (radio == null ? 2 : 3) * font;
-        var back = Brush(JsonValues.Str(p["BackColor"])) is SolidColorBrush sb ? sb.Color : Colors.White;
+        // the selectors take their colours from the template of the style, not from BackColor / BorderColor of the group:
+        // constants in the Extended style, AlternateBackColor / AlternateBorderColor in the Flat styles
+        var back = Brush(TemplateRenderer.PartColor(p, _style, "BackColor") ?? JsonValues.Str(p["BackColor"])) is SolidColorBrush sb ? sb.Color : Colors.White;
+        var frame = Brush(TemplateRenderer.PartColor(p, _style, "BorderColor") ?? JsonValues.Str(p["BorderColor"]));
         var dark = Color.FromRgb((byte)Math.Round(back.R * 0.6), (byte)Math.Round(back.G * 0.6), (byte)Math.Round(back.B * 0.6));
         var flat = IsFlatStyle;
         var rows = new Canvas { ClipToBounds = true };
@@ -838,15 +909,16 @@ internal static partial class ScreenRenderer
             var textX = pl;
             if (radio != null)
             {
-                // Flat styles (runtime 166/167): plain selector, BackColor without gradient, square corners, frame 2 px
-                var size = radio.Value ? 22.0 : flat ? 24.0 : 28.0;
+                // Flat styles (runtime 166/167): plain selector, without gradient, square corners, frame 2 px
+                // V21.1 (2026-12-30): selectors one or two pixels smaller
+                var size = radio.Value ? (IsV211 && !flat ? 21.0 : 22.0) : flat ? 24.0 : IsV211 ? 26.0 : 28.0;
                 var sel = new Layout.Shapes.Path
                 {
                     Data = radio.Value
                         ? new EllipseGeometry(new Point(pl + rowH / 2, y + rowH / 2), size / 2, size / 2)
                         : new RectangleGeometry(new Rect(pl + (rowH - size) / 2, y + (rowH - size) / 2, size, size), flat ? 0 : 3, flat ? 0 : 3),
                     Fill = flat ? new SolidColorBrush(back) : new LinearGradientBrush(back, dark, 90),
-                    Stroke = Brush(JsonValues.Str(p["BorderColor"])),
+                    Stroke = frame,
                     StrokeThickness = flat ? 2 : 1,
                     SnapsToDevicePixels = false,
                 };
@@ -865,7 +937,7 @@ internal static partial class ScreenRenderer
             tb.VerticalAlignment = VerticalAlignment.Center;
             tb.Height = double.NaN;
             Canvas.SetLeft(cell, textX);
-            Canvas.SetTop(cell, y);
+            Canvas.SetTop(cell, IsV211 ? y - 1 : y);
             rows.Children.Add(cell);
         }
         return new Border
@@ -908,18 +980,26 @@ internal static partial class ScreenRenderer
             Canvas.SetTop(r, y);
             c.Children.Add(r);
         }
+        var v211 = ControlsV211;
+        FrameworkElement Framed() => new Border
+        {
+            Width = w, Height = h, BorderBrush = capColor, BorderThickness = new Thickness(frame), Child = c,
+            CornerRadius = new CornerRadius(v211 && frame > 0 ? 4 : 0),
+        };
+        if (v211 && frame > 0) c.Clip = new RectangleGeometry(new Rect(0, 0, iw, ih), 3, 3);
         if (caption > 0)
         {
             Band(0, caption, capColor);
             var sym = Brush(JsonValues.Str((p["Caption"] as JsonObject)?["ForeColor"])) ?? Brushes.Black;
-            if (flags.Contains("CanMaximize"))
+            if (v211) CaptionV211(c, type, flags, iw, sym);
+            else if (flags.Contains("CanMaximize"))
             {
                 var max = new Layout.Shapes.Rectangle { Width = 11, Height = 8, Stroke = sym, StrokeThickness = 1 };
                 Canvas.SetLeft(max, iw - 54.5);
                 Canvas.SetTop(max, 11.5);
                 c.Children.Add(max);
             }
-            if (flags.Contains("CanClose"))
+            if (!v211 && flags.Contains("CanClose"))
                 c.Children.Add(new Layout.Shapes.Path
                 {
                     Data = Geometry.Parse($"M {Fmt(iw - 30)},10 L {Fmt(iw - 20)},20 M {Fmt(iw - 20)},10 L {Fmt(iw - 30)},20"),
@@ -932,7 +1012,7 @@ internal static partial class ScreenRenderer
         {
             Band(caption, ih - caption, Brush(JsonValues.Str(p["BackColor"])) ?? Brushes.White);
             DiagnosisGrid(c, p, iw, caption);
-            return new Border { Width = w, Height = h, BorderBrush = capColor, BorderThickness = new Thickness(frame), Child = c };
+            return Framed();
         }
         // a bar that does not fit below the caption is left out (small controls in F01); controls the runtime shows
         // without status bar (media, web, criteria analysis) or without tool bar (criteria analysis, graph overview;
@@ -944,6 +1024,7 @@ internal static partial class ScreenRenderer
             var dark = Color.FromRgb((byte)Math.Round(sc.R * 0.8), (byte)Math.Round(sc.G * 0.8), (byte)Math.Round(sc.B * 0.8));
             bottom -= 38;
             Band(bottom, 38, new LinearGradientBrush(new GradientStopCollection { new(sc, 0), new(sc, 0.5), new(dark, 1) }, 90));
+            if (v211) StatusBarV211(c, p, type, bottom);
         }
         // web control in the Flat styles: tool bar at the top below the caption (runtime 166/167, 2026-10-31)
         if (Shown("ToolBar") && type == "HmiWebControl" && IsFlatStyle && bottom - 70 >= caption)
@@ -952,12 +1033,20 @@ internal static partial class ScreenRenderer
             ToolBarButtons(c, p, type, iw, caption);
             caption += 70;
         }
-        else if (Shown("ToolBar") && bottom - 70 >= caption
+        // V21.1: a tool bar without enough room is cut off below the caption
+        else if (Shown("ToolBar") && (v211 ? bottom > caption : bottom - 70 >= caption)
             && type is not ("HmiProcessDiagnosisCriteriaAnalysisControl" or "HmiProcessDiagnosisGraphOverviewControl"))
         {
-            bottom -= 70;
-            Band(bottom, 70, Brush(JsonValues.Str((p["ToolBar"] as JsonObject)?["BackColor"])));
-            ToolBarButtons(c, p, type, iw, bottom);
+            var barHeight = Math.Min(70, bottom - caption);
+            bottom -= barHeight;
+            Band(bottom, barHeight, Brush(JsonValues.Str((p["ToolBar"] as JsonObject)?["BackColor"])));
+            if (v211)
+            {
+                var bar = new Canvas { Width = iw, Height = barHeight, ClipToBounds = true };
+                ToolBarV211(bar, p, type, barHeight - 70);
+                Place(c, bar, 0, bottom);
+            }
+            else ToolBarButtons(c, p, type, iw, bottom);
         }
         // PLC code viewer: symbol line (50 px, SymbolLineBackColor, 1 px frame darker by 0.1) above the tool bar
         if (type == "HmiProcessDiagnosisPlcCodeViewerControl" && p["ShowSymbolLine"]?.GetValueKind() != System.Text.Json.JsonValueKind.False
@@ -982,6 +1071,7 @@ internal static partial class ScreenRenderer
             Canvas.SetTop(div, caption);
             c.Children.Add(div);
         }
+        if (v211) ContentV211(c, p, type, iw, caption, bottom);
         if (type is "HmiTrendControl" or "HmiFunctionTrendControl")
             TrendContent(c, p, type, iw, caption, bottom);
         if (type == "HmiScreenWindow" && ScreenWindowContent(p, iw, Math.Max(0, bottom - caption)) is { } content)
@@ -989,7 +1079,7 @@ internal static partial class ScreenRenderer
             Canvas.SetTop(content, caption);
             c.Children.Add(content);
         }
-        if (type is "HmiAlarmControl" or "HmiTrendCompanion" or "HmiProcessDiagnosisCriteriaAnalysisControl" && TableView(p) is { } tv)
+        if (type is "HmiAlarmControl" or "HmiTrendCompanion" or "HmiProcessDiagnosisCriteriaAnalysisControl" && (!v211 || bottom > caption + 4) && TableView(p) is { } tv)
         {
             var rowH = Num(tv["RowHeight"]) ?? 28;
             var hs = tv["HeaderSettings"] as JsonObject;
@@ -1009,23 +1099,31 @@ internal static partial class ScreenRenderer
             if (JsonValues.Str(hs?["RowHeaderType"]) == "Index")
             {
                 // small controls (F01): tool and status bar can leave no room for the table
-                var head = new Canvas { Width = 54, Height = Math.Max(0, bottom - 2 - caption), ClipToBounds = true };
-                head.Children.Add(new Layout.Shapes.Rectangle { Width = 52, Height = head.Height, Fill = Brush(JsonValues.Str(hs?["HeaderBackColor"])) });
+                double left = v211 ? 2 : 0, wide = v211 ? 53 : 52;
+                var head = new Canvas { Width = left + wide + 2, Height = Math.Max(0, bottom - 2 - caption), ClipToBounds = true };
+                head.Children.Add(new Layout.Shapes.Rectangle { Width = left + wide, Height = head.Height, Fill = Brush(JsonValues.Str(hs?["HeaderBackColor"])) });
+                if (left > 0) head.Children.Add(new Layout.Shapes.Rectangle { Width = left, Height = head.Height, Fill = line });
                 var sep = new Layout.Shapes.Rectangle { Width = 2, Height = head.Height, Fill = line };
-                Canvas.SetLeft(sep, 52);
+                Canvas.SetLeft(sep, left + wide);
                 head.Children.Add(sep);
                 var n = 1;
                 for (var y = rowH + 2; y < head.Height; y += rowH, n++)
                 {
                     var tb = new TextBlock
                     {
-                        Text = n.ToString(CultureInfo.InvariantCulture), Width = 52, TextAlignment = TextAlignment.Center,
+                        Text = n.ToString(CultureInfo.InvariantCulture), Width = v211 ? 38 : 52, TextAlignment = TextAlignment.Center,
                         Foreground = Brush(JsonValues.Str(hs?["HeaderForeColor"])) ?? Brushes.Black,
                     };
                     ApplyFont(tb, tv["Font"] as JsonObject);
-                    var cell = new Border { Width = 52, Height = rowH, Child = tb };
+                    var cell = new Border { Width = v211 ? 38 : 52, Height = rowH, Child = tb };
                     tb.VerticalAlignment = VerticalAlignment.Center;
-                    Canvas.SetTop(cell, y);
+                    if (v211)
+                    {
+                        // cell padding at the left, a line below each row
+                        Canvas.SetLeft(cell, 17);
+                        Fill(head, 0, y + rowH - 2, left + wide, 2, line);
+                    }
+                    Canvas.SetTop(cell, y - (v211 ? 2 : 0));
                     head.Children.Add(cell);
                 }
                 Canvas.SetTop(head, caption);
@@ -1033,16 +1131,10 @@ internal static partial class ScreenRenderer
                 Band(caption, 2, line);
                 Band(caption + rowH, 2, line);
             }
+            if (v211) TableColumns(c, tv, type, JsonValues.Str(hs?["RowHeaderType"]) == "Index" ? 57 : 1, iw, caption, bottom - 2, rowH, lw);
             Band(bottom - 2, 2, line);
         }
-        return new Border
-        {
-            Width = w,
-            Height = h,
-            BorderBrush = capColor,
-            BorderThickness = new Thickness(frame),
-            Child = c,
-        };
+        return Framed();
     }
 
     /// <summary>Process diagnosis overview: no tool bar or status bar in the runtime although both are Visible. Two
@@ -1057,18 +1149,31 @@ internal static partial class ScreenRenderer
             (p["PDiagCategories"] as JsonObject, new[] { "E", "W", "I", "C4", "C5", "C6" }),
             (p["PDiagSupervisionTypes"] as JsonObject, new[] { "O", "I", "R", "A", "P", "M" }),
         };
+        // V21.1: the fields fill the control, 8 px apart; without room for the labels these are left out
+        double x0 = 80, step = 50.6, fw = 43, fh = 40, rowStep = 48;
+        var v211 = ControlsV211;
+        if (v211)
+        {
+            fw = (iw - 71 - 80 - 40) / 6;
+            if (fw < 38) (x0, fw) = (4, Math.Max(0, (iw - 71 - 4 - 40) / 6));
+            step = fw + 8;
+            fh = Math.Max(0, (c.Height - top - 36) / 2);
+            rowStep = fh + 8;
+            var button = ToolBarButton("alarmWindow", 'D', 42, 38, Color.FromRgb(0xF2, 0xF4, 0xFF), Color.FromRgb(0x64, 0x64, 0x6A));
+            Place(c, button, iw - 50, (top + c.Height - 38) / 2);
+        }
         for (var r = 0; r < rows.Length; r++)
         {
             var (part, symbols) = rows[r];
             if (part?["Visible"] is JsonValue v && v.TryGetValue<bool>(out var vis) && !vis) continue;
-            var y = top + 14 + 48 * r;
+            var y = top + 14 + rowStep * r;
             var label = new TextBlock { Text = Text(part?["Label"]?["Text"]), Foreground = Brush(JsonValues.Str(part?["Label"]?["ForeColor"])) ?? Brushes.Black };
             ApplyFont(label, p["Font"] as JsonObject);
-            var lc = new Border { Height = 40, Child = label };
+            var lc = new Border { Height = fh, Child = label };
             label.VerticalAlignment = VerticalAlignment.Center;
             Canvas.SetLeft(lc, 4);
             Canvas.SetTop(lc, y);
-            c.Children.Add(lc);
+            if (x0 > 40) c.Children.Add(lc);
             for (var i = 0; i < symbols.Length; i++)
             {
                 // field colours: PDiagElements AlternateBackColor/AlternateForeColor (E6E6EB in Extended, 3A4252 in Dark)
@@ -1076,9 +1181,9 @@ internal static partial class ScreenRenderer
                 var tb = new TextBlock { Text = symbols[i], HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                     Foreground = Brush(JsonValues.Str(el?["AlternateForeColor"])) ?? Brushes.Black };
                 ApplyFont(tb, part?["SymbolFont"] as JsonObject);
-                var cell = new Border { Width = 43, Height = 40, Child = tb,
+                var cell = new Border { Width = fw, Height = fh, Child = tb,
                     Background = Brush(JsonValues.Str(el?["AlternateBackColor"])) ?? new SolidColorBrush(Color.FromRgb(0xE6, 0xE6, 0xEB)) };
-                Canvas.SetLeft(cell, 80 + 50.6 * i);
+                Canvas.SetLeft(cell, x0 + step * i);
                 Canvas.SetTop(cell, y);
                 c.Children.Add(cell);
             }

@@ -75,7 +75,7 @@ internal sealed class WatchSession : IAsyncDisposable
             bool mine = blob is not null && blob.AsSpan(0, 8).SequenceEqual(_echo);
             // this job in any state (byte 1 of the echo is the job state)
             bool ours = blob is not null && blob[0] == _echo[0] && blob.AsSpan(2, 6).SequenceEqual(_echo.AsSpan(2, 6));
-            bool complete = mine && blob!.Length >= Layout.ResultSize;
+            bool complete = mine && blob!.Length >= Layout.ResultSize && WatchSample.IsRecorded(blob);
             // The next result is requested only for a result of this job, and not after the one result a job that is
             // deleted right away is started for. The CPU reuses the object numbers: a result that was requested and
             // not read arrives under the same subscription number while a later job runs. Requesting again for such
@@ -89,10 +89,9 @@ internal sealed class WatchSession : IAsyncDisposable
                 if (++faulted >= FaultLimit) throw new WatchJobFaultException(blob[1]);
                 continue;
             }
-            if (!mine) continue;
-            var data = (byte[])n.Values[1].Scalar!;
-            if (data.Length < Layout.ResultSize) continue;   // first (empty) notification right after the start
-            return WatchSample.Parse(Layout, data);
+            // right after the start: an empty notification, or a result of full size read before the block ran
+            if (!complete) continue;
+            return WatchSample.Parse(Layout, blob!);
         }
     }
 

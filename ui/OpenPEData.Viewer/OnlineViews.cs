@@ -26,7 +26,7 @@ internal static partial class OnlineViews
         ("Access", "read-only"),
     ];
 
-    public static UIElement Status(PlcStatus s, S7CommPlusConnection plc, Action refresh, Action disconnect)
+    public static UIElement Status(PlcStatus s, S7CommPlusConnection plc, IReadOnlyList<string> languages, Action<string> choose, Action refresh, Action disconnect)
     {
         var grid = new Grid { Margin = new Thickness(16, 14, 16, 8) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
@@ -55,10 +55,35 @@ internal static partial class OnlineViews
             grid.Children.Add(v);
             row++;
         }
+        if (languages.Count > 0)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = new TextBlock { Text = "Language of the texts", Foreground = muted, VerticalAlignment = VerticalAlignment.Center };
+            var box = Languages(languages, plc.TextLanguage, choose);
+            Grid.SetRow(label, row);
+            Grid.SetRow(box, row);
+            Grid.SetColumn(box, 1);
+            grid.Children.Add(label);
+            grid.Children.Add(box);
+        }
         var panel = new StackPanel();
         panel.Children.Add(grid);
-        panel.Children.Add(Bar(("Refresh", refresh), ("Disconnect", disconnect)));
+        panel.Children.Add(Bar(("Refresh", refresh), ("Go offline", disconnect)));
         return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    /// <summary>The languages the CPU has texts in; the one chosen is used for comments, titles, alarms and events.</summary>
+    internal static ComboBox Languages(IReadOnlyList<string> languages, string? current, Action<string> choose)
+    {
+        var box = new ComboBox
+        {
+            Width = 240, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 3), Padding = new Thickness(6, 0, 6, 0),
+            ToolTip = "Language of comments, titles, alarms and events of the CPU. The list has the languages the CPU has texts in.",
+        };
+        foreach (string culture in languages) box.Items.Add(new ComboBoxItem { Content = OpenPEData.Online.S7CommPlus.Hardware.TextLanguages.Name(culture), Tag = culture });
+        box.SelectedIndex = current is null ? -1 : languages.ToList().IndexOf(current);
+        box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem { Tag: string culture }) choose(culture); };
+        return box;
     }
 
     private static StackPanel Bar(params (string Text, Action Click)[] buttons)
@@ -66,7 +91,7 @@ internal static partial class OnlineViews
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 8, 10, 8) };
         foreach (var (text, click) in buttons)
         {
-            var b = new Button { Content = text, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0) };
+            var b = new Button { Content = text, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 8, 0) };
             b.Click += (_, _) => click();
             bar.Children.Add(b);
         }
@@ -104,7 +129,16 @@ internal static partial class OnlineViews
             ["Type"] = b.Type, ["Number"] = b.Number.ToString(CultureInfo.InvariantCulture), ["Name"] = b.Name, ["Comment"] = b.Comment,
         }).ToList();
 
-    public static UIElement Blocks(IReadOnlyList<OnlineBlock> blocks) => Table(BlockRows(blocks), "The CPU holds no blocks.");
+    public static UIElement Blocks(IReadOnlyList<OnlineBlock> blocks, Func<OnlineBlock, string?>? comment = null) =>
+        Table(BlockRows([.. blocks.Select(b => comment is null ? b : b with { Comment = comment(b) })]), "The CPU holds no blocks.");
+
+    /// <summary>A list of blocks whose rows open the blocks below the folder.</summary>
+    internal static UIElement Opening(UIElement table, TreeNode folder) => DetailViews.OpenOnDoubleClick(table, row =>
+    {
+        string Cell(string caption) => row.Table.Columns.Cast<System.Data.DataColumn>().FirstOrDefault(c => c.Caption == caption) is { } column ? row[column].ToString() ?? "" : "";
+        var address = Cell("Type") + Cell("Number");
+        return folder.Children.FirstOrDefault(c => c.Suffix == address || c.Name == address);
+    });
 
     internal static List<Dictionary<string, string?>> VariableRows(IReadOnlyList<OnlineVariable> variables) =>
         variables.Select(v => new Dictionary<string, string?>
@@ -112,20 +146,29 @@ internal static partial class OnlineViews
             ["Name"] = v.Name, ["Data type"] = v.DataType, ["Address"] = v.Address, ["Value"] = v.Value,
         }).ToList();
 
-    public static UIElement Tags(IReadOnlyList<OnlineVariable> tags, Action refresh) =>
-        WithBar(Table(VariableRows(tags), "The CPU holds no PLC tags."), refresh, Count(tags.Count, "tag"));
+    public static UIElement Tags(IReadOnlyList<OnlineVariable> tags, Func<CancellationToken, Task<IReadOnlyList<OnlineVariable>>> read, Action refresh, Func<bool, UIElement> caption, MonitorActivity activity) =>
+        LiveValues.View(tags, read, refresh, Number(tags.Count, "tag"), "The CPU holds no PLC tags.", caption, activity, name => "\"" + name + "\"");
 
-    public static UIElement DbValues(OnlineDbValues db, Action refresh) =>
-        WithBar(Table(VariableRows(db.Variables), "The data block has no variables."), refresh,
-            Count(db.Variables.Count, "value") + (db.Problems.Count == 0 ? "" : "  ·  " + string.Join("; ", db.Problems)));
+    /// <summary>The groups and tables of a group of tag tables.</summary>
+    public static UIElement TagTables(TreeNode group) => Table([.. group.Children.Select(n => new Dictionary<string, string?> { ["Name"] = n.Name, ["Tags"] = n.Suffix })], "The group is empty.");
 
-    private static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}, read {DateTime.Now:HH:mm:ss}";
+    public static UIElement DbValues(OnlineDbValues db, Func<CancellationToken, Task<IReadOnlyList<OnlineVariable>>> read, Action refresh, Func<bool, UIElement> caption, MonitorActivity activity) =>
+        LiveValues.View(db.Variables, read, refresh, Number(db.Variables.Count, "variable") + (db.Problems.Count == 0 ? "" : "  ·  " + string.Join("; ", db.Problems)),
+            "The data block has no variables.", caption, activity, name => "#" + name);
 
-    internal static List<Dictionary<string, string?>> DiagnosticRows(IReadOnlyList<DiagnosticEntry> entries) =>
+    private static string Number(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
+
+    private static string Count(int n, string noun) => $"{Number(n, noun)}, read {DateTime.Now:HH:mm:ss}";
+
+    /// <summary>A time of the CPU, which counts in UTC, as local time or as it is.</summary>
+    private static string Time(DateTime time, bool utc) =>
+        (utc ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc).ToLocalTime()).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+
+    internal static List<Dictionary<string, string?>> DiagnosticRows(IReadOnlyList<DiagnosticEntry> entries, bool utc) =>
         entries.Select(e => new Dictionary<string, string?>
         {
             ["No."] = e.Index.ToString(CultureInfo.InvariantCulture),
-            ["Time (UTC)"] = e.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture),
+            [utc ? "Time (UTC)" : "Time"] = Time(e.TimestampUtc, utc),
             ["Event"] = "16#" + e.EventId.ToString("X4", CultureInfo.InvariantCulture),
             ["Direction"] = e.IsIncoming ? "incoming" : "outgoing",
             ["Category"] = e.Category,
@@ -134,19 +177,19 @@ internal static partial class OnlineViews
         }).ToList();
 
     public static UIElement Diagnostics(IReadOnlyList<DiagnosticEntry> entries, Action refresh) =>
-        WithBar(Table(DiagnosticRows(entries), "The diagnostic buffer is empty."), refresh, Count(entries.Count, "entry").Replace("entrys", "entries"));
+        WithBar(Table(DiagnosticRows(entries, ViewerSettings.Current.OnlineTimesUtc), "The diagnostic buffer is empty."), refresh, Count(entries.Count, "entry").Replace("entrys", "entries"));
 
-    internal static List<Dictionary<string, string?>> AlarmRows(IReadOnlyList<OnlineAlarm> alarms) =>
+    internal static List<Dictionary<string, string?>> AlarmRows(IReadOnlyList<OnlineAlarm> alarms, bool utc) =>
         alarms.Select(a => new Dictionary<string, string?>
         {
-            ["Time (UTC)"] = a.ComingUtc?.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture),
+            [utc ? "Time (UTC)" : "Time"] = a.ComingUtc is { } coming ? Time(coming, utc) : null,
             ["Text"] = a.Text, ["Source"] = a.Source, ["Info"] = string.Join(" ", a.Info.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
             ["Event"] = a.EventId is { } e ? "16#" + e.ToString("X4", CultureInfo.InvariantCulture) : null,
             ["Priority"] = a.Priority?.ToString(CultureInfo.InvariantCulture),
         }).ToList();
 
     public static UIElement Alarms(IReadOnlyList<OnlineAlarm> alarms, Action refresh) =>
-        WithBar(Table(AlarmRows(alarms), "No alarm is pending."), refresh, Count(alarms.Count, "alarm"));
+        WithBar(Table(AlarmRows(alarms, ViewerSettings.Current.OnlineTimesUtc), "No alarm is pending."), refresh, Count(alarms.Count, "alarm"));
 
     /// <summary>The hardware tree as rows; the level is shown by the indent of the name.</summary>
     internal static List<Dictionary<string, string?>> ModuleRows(OnlineModule root)
@@ -219,16 +262,7 @@ internal static partial class OnlineViews
     /// <summary>The assessment of a block.</summary>
     public static UIElement Assessment(BlockMonitorAssessment a) => KeyValues(AssessmentRows(a), VerdictBrush(a.Verdict));
 
-    internal static List<string[]> RuleRows(MonitorSafetyInfo info) => [.. info.Rules.Select(r => new[] { r.Name, r.State })];
-
-    /// <summary>The rules that protect the CPU while blocks are monitored.</summary>
-    public static UIElement MonitoringRules(MonitorSafetyInfo info) => new ScrollViewer
-    {
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        Content = KeyValues(RuleRows(info), null, info.Rules.Select(r => r.Restricts).ToList()),
-    };
-
-    private static Grid KeyValues(List<string[]> rows, Brush? first, IReadOnlyList<bool>? restricts = null)
+    private static Grid KeyValues(List<string[]> rows, Brush? first)
     {
         var grid = new Grid { Margin = new Thickness(16, 14, 16, 10) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
@@ -244,7 +278,6 @@ internal static partial class OnlineViews
                 Margin = new Thickness(0, 3, 0, 3), TextWrapping = TextWrapping.Wrap,
             };
             if (i == 0 && first != null) { value.Foreground = first; value.FontWeight = FontWeights.SemiBold; }
-            if (restricts != null) value.Foreground = LadDiagram.Fill(restricts[i] ? "#8A5A00" : "#1E7B45");
             Grid.SetRow(label, i);
             Grid.SetRow(value, i);
             Grid.SetColumn(value, 1);

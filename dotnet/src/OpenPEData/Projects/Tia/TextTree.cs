@@ -98,6 +98,12 @@ internal static class TextTree
                     o.Add($"      Type  {Py.Ljust(t["name"], 20)}{(Py.Bool(t["group"]) ? "  group " + Py.Str(t["group"]) : "")}");
                     o.AddRange(MemberLines(t["members"], 8));
                 }
+                foreach (var t in Dicts(plc.Get("namedValueTypes", new List<object?>())))
+                {
+                    o.Add($"      Named value type  {Py.Str(t["name"])}{(Py.Bool(t.Get("dataType")) ? " : " + Py.Str(t["dataType"]) : "")}{(Py.Bool(t["group"]) ? "  group " + Py.Str(t["group"]) : "")}");
+                    foreach (var v in Dicts(t.Get("values", new List<object?>())))
+                        o.Add($"        {Py.Ljust(v["name"], 24)} {Py.Str(v["value"])}");
+                }
             }
             foreach (var sw in Dicts(dev.Get("hmi", new List<object?>())))
                 o.AddRange(Hmi.TextLines(sw, 4));

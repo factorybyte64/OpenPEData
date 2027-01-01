@@ -59,6 +59,10 @@ public static class OnlineS7CommWriteTests
         c.True(S7CommConnection.IsFailSafeOrder("6ES7 315-2FJ14-0AB0"), "315F-2 PN/DP is fail-safe");
         c.True(S7CommConnection.IsFailSafeOrder("6ES7 151-7FA21-0AB0"), "IM 151-7 F-CPU is fail-safe");
         c.True(!S7CommConnection.IsFailSafeOrder("6ES7 315-2EH14-0AB0"), "315-2 PN/DP is not fail-safe");
+        foreach (var order in new[] { "6ES7 214-1AF40-0XB0", "6ES7 212-1HF50-0XB0", "6AG1 214-1AF40-5XB0", "6ES7 511-1FL03-0AB0", "6ES7 512-1SM03-0AB0", "6ES7 515-2UN03-0AB0" })
+            c.True(S7CommConnection.IsFailSafeOrder(order), order + " is fail-safe");
+        foreach (var order in new[] { "6ES7 214-1AG40-0XB0", "6ES7 511-1AL03-0AB0", "6ES7 512-1DM03-0AB0" })
+            c.True(!S7CommConnection.IsFailSafeOrder(order), order + " is not fail-safe");
         c.True(S7CommConnection.IsHighAvailabilityOrder("6ES7 414-4HM14-0AB0"), "414-4H is an H CPU");
         c.True(!S7CommConnection.IsHighAvailabilityOrder("6ES7 841-0CC05-0YA5"), "PLCSIM is not an H CPU");
         c.Done();

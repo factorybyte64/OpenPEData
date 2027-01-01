@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -118,20 +119,26 @@ internal static class Step7Views
                 ])));
                 break;
             case Step7Program program when node.Kind == NodeKind.Step7Blocks:
-                yield return ($"Blocks ({program.Blocks.Count})", () => Opening(Table(BlockRows(program)), "Block", "Open block", node));
+                yield return ($"Blocks ({program.Blocks.Count})", () => Opening(Table(BlockRows(program)), "Block", node));
                 break;
             case Step7Program program when node.Kind == NodeKind.Step7Sources:
                 yield return ($"Sources ({program.Sources.Count})", () => Opening(Table([.. program.Sources.Select(s => new Dictionary<string, string?>
                 {
                     ["Name"] = s.Name, ["Language"] = s.Language,
                     ["Lines"] = Number(s.Text.Length == 0 ? 0 : s.Text.TrimEnd('\r', '\n').Split('\n').Length),
-                })]), "Name", "Open source", node));
+                })]), "Name", node));
                 break;
             case Step7Program program when node.Kind == NodeKind.Step7Symbols:
-                yield return ($"Symbols ({program.Symbols.Count})", () => Table(SymbolRows(program)));
+                yield return ($"Symbols ({program.Symbols.Count})", () =>
+                {
+                    var grid = (DataGrid)Table(SymbolRows(program));
+                    var rows = (System.Data.DataView)grid.ItemsSource;
+                    ObjectLinks.WithRows(grid, (item, _) => item is System.Data.DataRowView row ? new ObjectLink("\"" + program.Symbols[rows.Table!.Rows.IndexOf(row.Row)].Name + "\"") : null);
+                    return ObjectLinks.WithPlaces(grid, at => ObjectLinks.ShowRow(grid, rows.Cast<System.Data.DataRowView>().FirstOrDefault(r => program.Symbols[rows.Table!.Rows.IndexOf(r.Row)].Name == at.Item)));
+                });
                 break;
             case Step7Source source:
-                yield return ("Source", () => Code(source.Text));
+                yield return ("Source", () => Code(source.Text, new CodeLanguage(Statements: source.Language == "STL", Step7: true)));
                 break;
             case Step7StationView(var station, _):
                 foreach (var rack in station.Racks)
@@ -157,18 +164,25 @@ internal static class Step7Views
                 break;
             case Step7Block block:
                 if (block.Sequence is { } sequence)
-                    yield return ($"Sequencer ({sequence.Steps.Count})", () => Sequencer(sequence));
+                    yield return ($"Sequencer ({sequence.Steps.Count})", () => WithDeclaration(block, Sequencer(sequence)));
                 if (block.Source.Length > 0)
-                    yield return ("SCL", () => Code(block.Source));
+                    yield return ("SCL", () => WithDeclaration(block, Code(block.Source, new CodeLanguage(Step7: true))));
                 if (block.Networks.Count > 0)
-                    yield return ($"Networks ({block.Networks.Count})", () => Networks(block));
+                    yield return ($"Networks ({block.Networks.Count})", () => WithDeclaration(block, Networks(block)));
                 if (block.Values.Count > 0)
-                    yield return ($"Values ({block.Values.Count})", () => Table(ValueRows(block)));
-                if (block.Interface.Any(s => s.Variables.Count > 0))
-                    yield return ("Interface", () => Table(InterfaceRows(block)));
+                    yield return ($"Values ({block.Values.Count})", () =>
+                    {
+                        var grid = (DataGrid)Table(ValueRows(block));
+                        var rows = (System.Data.DataView)grid.ItemsSource;
+                        string Name(System.Data.DataRowView row) => block.Values[rows.Table!.Rows.IndexOf(row.Row)].Name;
+                        ObjectLinks.WithRows(grid, (item, _) => item is System.Data.DataRowView row ? new ObjectLink("#" + Name(row)) : null);
+                        return ObjectLinks.WithPlaces(grid, at => at.Item is { } wanted && ObjectLinks.ShowRow(grid, rows.Cast<System.Data.DataRowView>().FirstOrDefault(r => Name(r) == wanted || Name(r).StartsWith(wanted + ".", StringComparison.OrdinalIgnoreCase))));
+                    });
+                if (block.Networks.Count == 0 && block.Source.Length == 0 && block.Interface.Any(s => s.Variables.Count > 0))
+                    yield return ("Interface", () => StructureTable.View(StructureTable.Sections(Sections(block))));
                 yield return ("Properties", () => Table(Pairs(BlockProperties(block))));
                 if (block.Declaration.Trim().Length > 0)
-                    yield return ("Declaration", () => Code(block.Declaration.Trim('\r', '\n')));
+                    yield return ("Declaration", () => Code(block.Declaration.Trim('\r', '\n'), new CodeLanguage(Step7: true)));
                 break;
         }
     }
@@ -339,24 +353,22 @@ internal static class Step7Views
             ["Actual value"] = v.ActualValue, ["Comment"] = v.Comment,
         })];
 
-    internal static List<Dictionary<string, string?>> InterfaceRows(Step7Block block)
+    /// <summary>The declaration in the form the interface table reads; sections without variables are left out.</summary>
+    internal static JsonArray Sections(Step7Block block)
     {
-        var rows = new List<Dictionary<string, string?>>();
-        void Add(string section, Step7Variable v, int depth)
+        static JsonArray Members(IEnumerable<Step7Variable> variables) => new([.. variables.Select(v =>
         {
-            rows.Add(new Dictionary<string, string?>
-            {
-                ["Section"] = section, ["Name"] = new string(' ', depth * 4) + v.Name, ["Data type"] = v.DataType,
-                ["Initial value"] = v.InitialValue, ["Comment"] = v.Comment,
-            });
-            foreach (var m in v.Members)
-                Add(section, m, depth + 1);
-        }
-        foreach (var section in block.Interface)
-            foreach (var v in section.Variables)
-                Add(section.Name, v, 0);
-        return rows;
+            var member = new JsonObject { ["name"] = v.Name, ["dataType"] = v.DataType, ["startValue"] = v.InitialValue, ["comment"] = v.Comment };
+            if (v.Members.Count > 0) member["members"] = Members(v.Members);
+            return (JsonNode)member;
+        })]);
+        return new([.. block.Interface.Where(s => s.Variables.Count > 0)
+            .Select(s => (JsonNode)new JsonObject { ["section"] = s.Name, ["members"] = Members(s.Variables) })]);
     }
+
+    /// <summary>The program of a block with its declaration on top, as in the block editor.</summary>
+    private static UIElement WithDeclaration(Step7Block block, UIElement program) =>
+        Sections(block) is { Count: > 0 } sections ? BlockView.WithInterface(sections, program, block.Type, null, step7: true) : program;
 
     internal static List<(string, string)> BlockProperties(Step7Block b) =>
     [
@@ -388,52 +400,34 @@ internal static class Step7Views
     /// <summary>The node below the folder that a row of its list stands for.</summary>
     internal static TreeNode? Target(TreeNode folder, string name) => folder.Children.FirstOrDefault(c => c.Name == name);
 
-    /// <summary>A list of the objects of a folder: a double-click on a row or its context menu opens the object.</summary>
-    private static UIElement Opening(UIElement table, string column, string caption, TreeNode folder)
+    /// <summary>A list of the objects of a folder: a double click on a row or its context menu opens the object.</summary>
+    private static UIElement Opening(UIElement table, string column, TreeNode folder)
     {
-        if (table is not DataGrid grid)
-            return table;
-        void Open()
-        {
-            if (grid.CurrentCell.Item is System.Data.DataRowView row && row.Row.Table.Columns.Cast<System.Data.DataColumn>().FirstOrDefault(c => c.Caption == column || c.ColumnName == column) is { } named
-                && Target(folder, row.Row[named] as string ?? "") is { } target)
-            {
-                folder.IsExpanded = true;
-                target.IsSelected = true;
-            }
-        }
-        grid.MouseDoubleClick += (_, e) =>
-        {
-            // not on the column headers or the scroll bars
-            for (var d = e.OriginalSource as DependencyObject; d is not null and not DataGrid; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-                if (d is DataGridCell)
-                {
-                    Open();
-                    e.Handled = true;
-                    return;
-                }
-        };
-        var open = new MenuItem { Header = caption };
-        open.Click += (_, _) => Open();
-        grid.ContextMenu = new ContextMenu { Items = { open } };
-        grid.PreviewMouseRightButtonDown += (_, e) =>
-        {
-            // the context menu belongs to the row under the mouse
-            for (var d = e.OriginalSource as DependencyObject; d is not null and not DataGrid; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-                if (d is DataGridCell cell)
-                {
-                    cell.Focus();
-                    grid.CurrentCell = new DataGridCellInfo(cell);
-                    grid.SelectedCells.Clear();
-                    grid.SelectedCells.Add(grid.CurrentCell);
-                    return;
-                }
-        };
-        grid.ContextMenuOpening += (_, e) => e.Handled = grid.CurrentCell.Item is not System.Data.DataRowView;
-        return grid;
+        if (table is not DataGrid { ItemsSource: System.Data.DataView { Table: { } rows } } grid) return table;
+        var named = rows.Columns.Cast<System.Data.DataColumn>().FirstOrDefault(c => c.Caption == column || c.ColumnName == column);
+        return DetailViews.OpenOnDoubleClick(grid, row => named is null ? null : Target(folder, row[named] as string ?? ""));
     }
 
-    private static TextBox Code(string text) => new()
+    private static TextBox Code(string text, CodeLanguage language)
+    {
+        var box = CodeBox(text);
+        ObjectLinks.WithCode(box, language);
+        return ObjectLinks.WithPlaces(box, at =>
+        {
+            if (at.Network == 0) return ObjectLinks.ShowLine(box, at.Line);
+            // the line of a network: behind its head, which ends with an empty line
+            var lines = text.Split('\n');
+            var head = Array.FindIndex(lines, l => l.StartsWith("Network " + Number(at.Network), StringComparison.Ordinal) && !char.IsAsciiDigit(l.ElementAtOrDefault(8 + Number(at.Network).Length)));
+            if (head < 0) return false;
+            while (head < lines.Length - 1 && lines[head].TrimEnd('\r').Length > 0) head++;
+            return ObjectLinks.ShowLine(box, head + 1 + Math.Max(1, at.Line));
+        });
+    }
+
+    /// <summary>The language of the statements shown.</summary>
+    private static CodeLanguage Statements => new(Statements: true, Step7: true, German: Mnemonics == Mc7Mnemonics.German);
+
+    private static TextBox CodeBox(string text) => new()
     {
         Text = text,
         IsReadOnly = true,
@@ -472,7 +466,7 @@ internal static class Step7Views
             {
                 "LAD" => Diagrams(block, Step7DiagramKind.Ladder),
                 "FBD" => Diagrams(block, Step7DiagramKind.FunctionBlock),
-                _ => Code(block.ToText(Mnemonics)),
+                _ => Code(block.ToText(Mnemonics), Statements),
             };
         }
         view.SelectionChanged += (_, _) => Show();
@@ -492,12 +486,12 @@ internal static class Step7Views
     }
 
     /// <summary>The sequencer of a block written in S7-GRAPH as a chart.</summary>
-    internal static UIElement Sequencer(Step7Sequence sequence) => Picture(Step7Diagram.Draw(sequence));
+    internal static UIElement Sequencer(Step7Sequence sequence, CodeLanguage? language = null) => Picture(Step7Diagram.Draw(sequence), language ?? new CodeLanguage(Step7: true));
 
     /// <summary>A drawing at its size, scrollable.</summary>
-    private static UIElement Picture(OpenPEData.Graphics.SceneDrawing drawing)
+    private static UIElement Picture(OpenPEData.Graphics.SceneDrawing drawing, CodeLanguage? code = null)
     {
-        var picture = ScenePainter.Element(drawing);
+        var picture = ScenePainter.Element(drawing, code);
         picture.HorizontalAlignment = HorizontalAlignment.Left;
         picture.VerticalAlignment = VerticalAlignment.Top;
         picture.Margin = new Thickness(12);
@@ -511,39 +505,65 @@ internal static class Step7Views
         Content = DiagramList(block, kind, null), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
     };
 
-    /// <summary>The networks of a block drawn in LAD or FBD, with the program status when it is given (the values after
-    /// the statement at each MC7 address); a network drawn as statements then shows RLO, STA and the accumulators.</summary>
-    internal static StackPanel DiagramList(Step7Block block, Step7DiagramKind kind, IReadOnlyDictionary<int, S7CommStatusLine>? after)
+    /// <summary>The networks of a block drawn in LAD or FBD, or as statements without a <paramref name="kind"/>, with the program status when it is given (the values after
+    /// the statement at each MC7 address); statements then have the columns of the program status beside them.</summary>
+    internal static StackPanel DiagramList(Step7Block block, Step7DiagramKind? kind, IReadOnlyDictionary<int, S7CommStatusLine>? after, StatusColumns? columns = null)
     {
+        columns ??= StatusColumns.Step7;
+        var lists = block.Networks.ToDictionary(n => n, n =>
+        {
+            var lines = new List<string>();
+            var statements = new List<(int Line, Mc7Statement Statement)>();
+            foreach (var s in n.Lines)
+            {
+                if (s.Operation.Length > 0 && s.Length > 0) statements.Add((lines.Count, s));
+                lines.Add(Step7Block.Line(s, Mnemonics));
+                lines.AddRange(s.Parameters.Select(p => "            " + p));
+            }
+            return (lines, statements);
+        });
+        double automatic = StatementGrid.Automatic(lists.Values.SelectMany(l => l.lines));
         var status = after?.ToDictionary(a => a.Key, a => a.Value.StatusWord);
         var list = new StackPanel { Margin = new Thickness(12, 4, 12, 12) };
-        var muted = (Brush)Application.Current.FindResource("Muted");
-        var mono = new FontFamily("Cascadia Mono, Consolas");
-        var one = new Step7Block[1];
+        var muted = Application.Current?.TryFindResource("Muted") as Brush ?? LadDiagram.Fill("#5F6B7A");
         foreach (var network in block.Networks)
         {
             list.Children.Add(new TextBlock
             {
-                Text = network.Title.Length > 0 ? $"Network {network.Number}: {network.Title}" : $"Network {network.Number}",
+                Tag = network.Number, Text = network.Title.Length > 0 ? $"Network {network.Number}: {network.Title}" : $"Network {network.Number}",
                 FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2),
             });
             if (network.Comment.Length > 0)
                 list.Children.Add(new TextBlock { Text = network.Comment, Foreground = muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) });
-            if ((status is null ? Step7Diagram.Draw(network, kind) : Step7Diagram.Draw(network, kind, status)) is { } drawing)
+            if (kind is { } drawn && (status is null ? Step7Diagram.Draw(network, drawn) : Step7Diagram.Draw(network, drawn, status)) is { } drawing)
             {
-                var picture = ScenePainter.Element(drawing);
+                var picture = ScenePainter.Element(drawing, new CodeLanguage(Step7: true));
                 picture.HorizontalAlignment = HorizontalAlignment.Left;
                 list.Children.Add(picture);
+                continue;
             }
-            else
-                list.Children.Add(new TextBlock
+            var (lines, statements) = lists[network];
+            var view = new StatementGrid(lines, columns: true, Statements);
+            if (after != null)
+            {
+                var cells = new Dictionary<int, Dictionary<string, StatusCell>>();
+                foreach (var (line, s) in statements)
                 {
-                    Text = string.Join("\n", network.Lines.Select(s => after is null
-                        ? (s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ") + s.ToString(Mnemonics) + (s.Comment.Length > 0 ? "  //" + s.Comment : "")
-                        : OnlineViews.S7StatusLine((s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ") + s.ToString(Mnemonics), s, after))),
-                    FontFamily = mono, FontSize = 12.5, Margin = new Thickness(0, 4, 0, 0),
-                });
+                    // a line can stand for several statements (a block call, the access to a data block): the state after the last one that ran
+                    var last = Enumerable.Range(s.Offset, s.Length).Reverse().Select(after.GetValueOrDefault).FirstOrDefault(l => l is not null);
+                    if (last is not null) cells[line] = columns.Cells(last);
+                }
+                view.AddColumns(columns, automatic, cells);
+            }
+            list.Children.Add(view);
         }
-        return list;
+        return ObjectLinks.WithPlaces(list, at =>
+        {
+            if (list.Children.OfType<FrameworkElement>().FirstOrDefault(c => c.Tag is int number && number == at.Network) is not { } head) return false;
+            (list.Parent as ScrollViewer)?.ScrollToEnd();
+            list.UpdateLayout();
+            head.BringIntoView();
+            return true;
+        });
     }
 }

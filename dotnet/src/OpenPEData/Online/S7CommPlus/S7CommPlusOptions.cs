@@ -26,6 +26,10 @@ public sealed record S7CommPlusOptions
     /// <summary>Folder with the zlib preset dictionaries of the block attributes, one file <c>&lt;dictid-hex&gt;.bin</c> per
     /// dictionary; null: the folder <c>dictionaries</c> next to the application, which the package fills.</summary>
     public string? DictionaryPath { get; init; }
+
+    /// <summary>Folder with device descriptions (GSDML and GSD files, also in subfolders) that give the parameters of
+    /// third-party devices their names in <see cref="S7CommPlusConnection.ReadHardwareConfigurationAsync"/>; null: raw bytes.</summary>
+    public string? DeviceDescriptionPath { get; init; }
 }
 
 /// <summary>Operating state that <see cref="S7CommPlusConnection.SetOperatingStateAsync"/> requests.</summary>

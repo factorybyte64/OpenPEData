@@ -1,0 +1,192 @@
+AsiMultipleAddressDetection	0 Off|1 On, 30 V supply|2 On, 24 V supply
+BehaviorOfCounterValueAfterCaptureDI0,BehaviorOfCounterValueAfterCaptureDI1,BehaviorOfCounterValueAfterCaptureDI2	0 The count goes on|1 The count goes on from the start value
+CableName	4294967297 Single-mode 9/125 µm, fixed laying|4294967298 Single-mode 9/125 µm, flexible|8589934593 Multimode 50/125 µm, fixed laying|8589934594 Multimode 50/125 µm, trailing cable|8589934595 Multimode 50/125 µm, underground cable|12884901889 Multimode 62.5/125 µm, fixed laying|12884901890 Multimode 62.5/125 µm, flexible|17179869185 Plastic fiber 980/1000 µm, fixed laying|17179869186 Plastic fiber 980/1000 µm, trailing cable|21474836481 Hard-clad fiber 200/230 µm, fixed laying|21474836482 Hard-clad fiber 200/230 µm, trailing cable|30064771073 Low-loss plastic fiber, graded index, fixed laying|30064771074 Low-loss plastic fiber, graded index, trailing cable|34359738369 Low-loss hard-clad fiber, graded index, fixed laying|34359738370 Low-loss hard-clad fiber, graded index, trailing cable
+ChangeIpAtDevice	0 No|1 Yes
+ChannelConfiguration	0 Two outputs, 2 A each|1 One output, 4 A|2 16 outputs|11 3 inputs, 13 outputs|170 4 inputs, 12 outputs|255 8 inputs, 8 outputs|258 One axis|259 Two axes|260 Three axes|261 Four axes|4351 8 inputs, 16 outputs
+CodeType	0 Gray code|1 Binary code
+ConfigurationDQOrDIGroup0,ConfigurationDQOrDIGroup1,ConfigurationDQOrDIGroup4,ConfigurationDQOrDIGroup6	0 Channels used one by one|1 Output with enable input
+ConfigurationDQOrDIGroup2	0 Channels used one by one|1 Input DI2 with enable input DI3|2 Encoder with tracks A and B|3 Output DQ2 with enable input DI2|4 Output with enable input
+ConfigurationDiGroup0,ConfigurationDiGroup2,ConfigurationDiGroup4,ConfigurationDiGroup6	0 Encoder with tracks A and B|1 Input with enable input|2 Inputs used one by one
+ConnectionType	0 Off|1 One phase, 2 wires|2 Three phases, 4 wires|3 Three phases, 4 wires, only the currents|4 Three phases, 4 wires, symmetrical load|5 Three single phases, 2 wires each|6 Two phases, 3 wires|7 Three phases, 3 wires|8 Three phases, 3 wires, symmetrical load
+CountDirection	0 Not inverted|1 Inverted|2 Down|3 Up
+CountDirectionDQ0,CountDirectionDQ1,CountDirectionForSynchronization	1 Only when counting up|2 Only when counting down|3 In both directions
+CurrentMeasurement	0 Off|1 Measured|2 Calculated from the phases
+CurrentTransformerForL1L2L3AndNeutralConductor	0 Current-to-voltage converter|1 Rogowski coil
+CurrentTransformerSecondaryCurrent	0 1 A|2 5 A
+DataFlowControl	0 Without|1 XON/XOFF|2 RTS/CTS|3 V.24 signals, automatic|4 RTS switched for sending|5 RTS always on, DTR and DSR not evaluated|6 RTS always on
+DiagnosticsWireBreakLimit	1 1.185 mA|2 3.6 mA
+DisplayAsiModuleDiagnostics	0 With the AS-i module|1 With the AS-i master
+DisplayDefaultLanguage	0 English|2 Italian|3 French|4 Spanish|5 Chinese|6 Japanese|7 Korean|8 Russian|9 Turkish|10 Portuguese
+Dnp3ImageEventClass	0 Standard|1 Class 1|2 Class 2|3 Class 3
+Dnp3LinkConfirmation	0 Never|1 Always|2 For messages in several segments
+Dnp3ReactionToStop	0 None|1 Partner is informed|2 Connection to the partner is interrupted
+DpProtocolMode	5 S7-compatible
+DriveEnableOutput	57 DQ 0
+DriveReadyInput	37 DI 0
+EdgeSelection	3 Both edges
+EdgeSelectionDI0,EdgeSelectionDI1,EdgeSelectionDI2	1 Rising edge|2 Falling edge|3 Both edges
+EdgeSelectionReferenceSwitch	0 Rising edge|1 Falling edge
+EncoderType	7 Linear scale|8 Rotary encoder
+EndValueEnergyCounter	0 None, counts without end|1 10^3|2 10^6|3 10^9|4 10^12|5 10^15
+Failsafe_BehaviorAfterChannelFault	0 The whole module is passivated|1 Only the faulty channel is passivated
+Failsafe_BehaviorAtLossOfCommunication	0 The output goes to 0|1 The output holds its last valid value
+Failsafe_ChannelFailureAcknowledge	0 Only after an acknowledgment|1 On its own
+Failsafe_ControlOfOutput	0 The F-CPU|1 The F-CPU together with the inputs of the module
+Failsafe_CounterReactionToGate	0 From the start value|1 From the current count
+Failsafe_DiscrepancyBehavior	0 Last valid value|1 0
+Failsafe_EncoderReactionToSignalN	0 None|1 The count goes to the start value
+Failsafe_EncoderSignalType	0 sin/cos with zero mark (A, B, N)|1 sin/cos without zero mark (A, B)
+Failsafe_FCRCSeed	0 16-bit start value|1 32-bit start value
+Failsafe_FCheckSeqNr,Failsafe_FCheckiPar	0 Not checked|1 Checked
+Failsafe_FParVersion	0 PROFIsafe V1|1 PROFIsafe V2
+Failsafe_FPassivation	0 Whole module|1 Single channels
+Failsafe_FSIL	0 SIL 1|1 SIL 2|2 SIL 3|3 Without SIL
+Failsafe_F_CRC_Length	0 3 bytes|1 2 bytes|2 4 bytes
+Failsafe_HartGate	0 Not possible|1 Possible|2 Switched by the user program
+Failsafe_InputDelay	0 0 ms|1 0.4 ms|2 0.8 ms|3 1.6 ms|4 3.2 ms|5 0.5 ms|6 6.4 ms|7 3 ms|10 10 ms|12 12.8 ms|15 15 ms|20 20 ms|50 50 ms
+Failsafe_InterferenceFrequencySuppression	0 50 Hz|1 60 Hz
+Failsafe_ManualAssignmentFMonitoringtime,Failsafe_ManualAssignmentFIODBNumber	0 No|1 Yes
+Failsafe_MaxReadbackTimeLightTestAndDarkTest	0 Light test 0.8 ms, dark test 1 ms|1 Light test 3 ms, dark test 5 ms
+Failsafe_MaximumTestPeriod	0 100 s|1 1000 s
+Failsafe_MeasuredValueMeasuredVariable	0 Frequency|1 Velocity|2 Period
+Failsafe_MeasuredValueTimeBaseForVelocityMeasurement	0 1 ms|1 10 ms|2 100 ms|3 1 s|4 1 min
+Failsafe_MeasuringRange	0 0 to 20 mA|1 4 to 20 mA|2 0 to 10 V
+Failsafe_MonitoringWindow	0 No|1 Yes|2 3 signal changes|3 4 signal changes|4 5 signal changes|5 6 signal changes|6 7 signal changes|7 8 signal changes|8 9 signal changes|9 10 signal changes
+Failsafe_OutputType	0 P/M switching|1 P/P switching
+Failsafe_PulseExtension	0 None|1 0.5 s|2 1 s|3 2 s|4 50 ms|5 100 ms
+Failsafe_ReactionToCountingLimit	0 Counting goes on|1 Counting stops
+Failsafe_ReactionToCpuStop	0 Counting goes on|1 Counting stops
+Failsafe_ReintegrationAfterChannelFault	0 Set for each channel|1 All channels on their own|2 All channels only after an acknowledgment
+Failsafe_ReintegrationAfterDiscrepancyError	0 Without a 0 signal in between|1 Only after a 0 signal
+Failsafe_ResetReactionAtCountingLimit	0 The count goes to the start value|1 The count goes to the other limit
+Failsafe_SensorEvaluation	0 1oo1|1 1oo2, equivalent|2 1oo2, non-equivalent|3 1oo2, non-equivalent, 3 wires|4 1oo2, non-equivalent, 4 wires|5 Safety mat
+Failsafe_SensorSupply	0 Supply 0|1 Supply 1|2 Supply 2|3 Supply 3|4 Supply 4|5 Supply 5|6 Supply 6|7 Supply 7|8 External
+Failsafe_SignalMonitoring,Failsafe_EncoderInvertDirection,Failsafe_SafeOperatingStopActive,Failsafe_SafeDirectionActive,Failsafe_SafetyLimitedSpeedActive	0 Disabled|1 Enabled
+Failsafe_Smoothing	0 1 conversion cycle|1 2 conversion cycles|2 4 conversion cycles|3 8 conversion cycles|4 16 conversion cycles|5 32 conversion cycles|6 64 conversion cycles
+Failsafe_SuppliedChannels_0	0 Channels 0 to 3|1 Channels 0 to 7|2 Channels 0 to 15|3 None
+Failsafe_SuppliedChannels_1	0 Channels 4 to 7|1 None
+Failsafe_SuppliedChannels_2	0 Channels 8 to 11|1 Channels 8 to 15|2 None
+Failsafe_SuppliedChannels_3	0 Channels 12 to 15|1 None
+Failsafe_UnitValue	0 The lower one|1 The higher one
+FilterFrequency	0 100 Hz|1 200 Hz|2 500 Hz|3 1 kHz|4 2 kHz|5 5 kHz|6 10 kHz|7 20 kHz|8 50 kHz|9 100 kHz|10 200 kHz|11 500 kHz|12 1 MHz
+FrequencyForCapture,SynchronizationFrequency	0 One time|1 Every time
+FunctionDI	8 Plain input|9 Hardware enable|13 Stop from outside
+FunctionDI0,FunctionDI1,FunctionDI2	0 Gate, open while the input is active|1 Gate, an edge opens it|2 Gate, an edge closes it|3 Synchronization|4 Release of the synchronization at signal N|5 Capture|6 Plain input
+HartTag	0 None|1 4|2 8|3 1, changing over all channels
+HighCurrentConfiguration	1 Channels 0 and 1|2 Channels 0, 1, 4 and 5
+HscCaptureInput	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscCaptureSignal	0 Not used|1 Rising edge|2 Falling edge|3 Both edges
+HscClockInput	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscCompareEvent	0 Not used|1 Reference value 1, counting up|2 Reference value 1, counting down|3 Reference value 1, both directions|4 Reference value 2, counting up|5 Reference value 2, counting down|6 Reference value 2, both directions|7 Overflow|8 Underflow
+HscCompareOutput	0 Output 0|1 Output 1|2 Output 2|3 Output 3|4 Output 4|5 Output 5|6 Output 6|7 Output 7|8 Output 8|9 Output 9
+HscCountingType	1 Period duration|2 Count|3 Frequency|4 Motion control
+HscDirectionControl	0 User program|1 Input
+HscDirectionInput	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscEvaluation	0 Single|1 Fourfold
+HscGateInput	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscGateSignal	0 Not used|4 High level|5 Low level
+HscInitialDirection	0 Up|1 Down
+HscInputA	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscInputB	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscInputDown	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscInputUp	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscMeasuringPeriod	1 1 s|2 0.1 s|3 0.01 s
+HscPhase	1 One pulse input|2 Two pulse inputs, up and down|3 Two phases A and B
+HscSyncInput	0 Input 0|1 Input 1|2 Input 2|3 Input 3|4 Input 4|5 Input 5|6 Input 6|7 Input 7|8 Input 8|9 Input 9|10 Input 10|11 Input 11|12 Input 12|13 Input 13
+HscSyncSignal	0 Not used|1 Rising edge|2 Falling edge|3 Both edges|4 High level|5 Low level
+HwEnable	0 By an edge|1 By a level
+Input1Action,Input2Action,Input3Action	0 None|1 Trip, no automatic restart|2 Trip, automatic restart|3 End position clockwise, trip|4 End position counterclockwise, trip|5 Group warning|6 Local manual mode|7 Emergency start|8 Run clockwise|9 Run counterclockwise|11 Quick stop|12 Reset of a trip|13 Cold run|14 Quick stop, clockwise|15 Quick stop, counterclockwise
+Input1Level,Input2Level,Input3Level	0 Break contact|1 Make contact
+Input1Signal,Input2Signal,Input3Signal	0 Not latching|1 Latching
+InputDelay	0 0.05 ms|1 0.1 ms|2 0.5 ms|3 0.4 ms|4 0.8 ms|5 1.6 ms|6 3.2 ms|7 6.4 ms|8 Off|9 12.8 ms|10 20 ms|11 15 ms|12 3 ms|13 0.2 µs|14 0.4 µs|15 Without|16 0.2 ms|17 10 ms|18 30 ms|19 40 ms|20 50 ms|21 60 ms|22 70 ms|23 80 ms|24 0.1 µs|25 0.8 µs|26 1.6 µs|27 10 µs|28 12.8 µs|29 20 µs|30 3.2 µs|31 6.4 µs|33 0.01 µs|34 125 µs
+InputDelayCH0,InputDelayCH1,InputDelayCH2,InputDelayCH3,InputDelayCH4,InputDelayCH5,InputDelayCH6,InputDelayCH7	0 0.1 µs|1 0.2 µs|2 0.5 µs|3 1 µs|4 2 µs|5 5 µs|6 10 µs|7 20 µs|8 50 µs|9 100 µs|10 200 µs|11 500 µs|12 1000 µs|15 Set by the application of the module
+InputDelayDI0,InputDelayDI1,InputDelayDI2,InputDelayDI3,InputDelayDI4,InputDelayDI5,InputDelayDI6,InputDelayDI7,InputDelayDI8,InputDelayDI9,InputDelayDI10,InputDelayDI11	0 0.05 ms|1 0.1 ms|2 0.4 ms|3 0.8 ms|4 1.6 ms|5 3.2 ms|6 12.8 ms|7 20 ms|8 0.001 ms|9 0.003 ms|15 Set by the application of the module
+InputOrOutputType	1 1 and 1|33 1 and 1|12 12 and 8|20 20 and 16|32 32 and 32|145 16 and 16|147 32 and 32|148 8 and 8|149 8 and 0|2 2 and 2|4 4 and 4|8 8 and 8|16 16 and 16|17 16 and 0|24 24 and 16|40 40 and 32|64 64 and 64|72 72 and 64|128 128 and 128|136 136 and 128|144 144 and 128|146 2 and 2|153 36 and 32|154 68 and 64|240 240 and 240
+InspectionOrBackupLevelPort1,InspectionOrBackupLevelPort2,InspectionOrBackupLevelPort3,InspectionOrBackupLevelPort4,InspectionOrBackupLevelPort5,InspectionOrBackupLevelPort6,InspectionOrBackupLevelPort7,InspectionOrBackupLevelPort8	1 Compatible type, IO-Link V1.0|2 Compatible type, IO-Link V1.1|5 Compatible type, IO-Link V1.1, with backup and restore|7 Compatible type, IO-Link V1.1, with restore
+InterfaceStandard	0 RS422, symmetrical|1 TTL 5 V, asymmetrical|3 24 V, asymmetrical
+InterferenceFrequencySuppression	3 Without|5 300 Hz|6 3600 Hz|7 16.67 Hz|10 16.6 Hz|11 50 Hz / 20 ms|12 16.7 Hz / 60 ms|15 16.6 Hz / 67.5 ms|17 1200 Hz|18 4800 Hz|19 50 Hz / 22.5 ms|20 60 Hz / 18.75 ms|21 600 Hz|22 2400 Hz|23 Off|24 16.7 Hz / 180 ms
+LimitValueType	0 The value is above the limit|1 The value is below the limit
+LineFrequency	1 60 Hz|2 50 Hz
+LoadType	0 Three-phase|1 Single-phase
+MeasuredVariable	0 Frequency|1 Period|2 Speed|3 Whole SSI frame|4 None
+MeasuringInput	1 DI 1
+MeasuringRangeResolution	0 Off|1 Two decimals|2 Three decimals
+MeasuringTemperatureCoefficient	10 LG-Ni 0.005|16 LG-Ni 0.005
+ModuleDistribution	0 One submodule|1 4 × 1 AO|2 8 × 1 AI|3 4 × 1 AI, 2 × 1 AO|4 2 × 8 DI|5 4 × 8 DI|6 2 × 8 DI, 2 × 8 DO|7 2 × 8 DO|8 4 × 8 DO|9 2 × 1 AO|10 8 × 1 AO|11 2 × 2 DO|12 2 × 4 DI|13 4 × 2 DI|14 2 × 4 DO|15 4 × 2 DO|16 4 × 1 AI|17 9 × 1 AI|18 8 × 8 DI|19 4 × 8 DI, 4 × 8 DO|20 8 × 8 DO|21 2 × 4 AI|22 1 × 4 AI, 1 × 2 AI, 1 × 2 AI/AO|23 4 × 4 DO|24 4 × 1 IO-Link port|25 8 × 1 IO-Link port
+ModuleUseFromUserProgram	0 By instructions of the user program|1 By a motion control technology object
+ModuleVariant	0 32 bytes of inputs, 12 bytes of outputs|1 2 bytes of inputs, 2 bytes of outputs|2 User data put together freely|3 Energy data profile E0|4 Energy data profile E1|5 Energy data profile E2|6 Energy data profile E3|7 One bit switches each output|8 One word sets each output
+MonoflopTime	0 16 µs|1 32 µs|2 48 µs|3 64 µs|4 Automatic
+NeutralConductorCurrentTransformerSecondaryCurrent	1 1 A|2 5 A
+OpcUaServerCertificateSettings	0 From the project|1 Provided while the CPU runs
+OperatingMode	10 Oversampling|20 Two wires, half duplex|21 Four wires, full duplex, slave of several stations|22 Four wires, full duplex, master of several stations|24 Input with oversampling|25 Four wires, full duplex, two stations|56 Output with oversampling|69 Phase control, proportional to the angle|73 Scaled value|74 Value as REAL|263 Pulse sequence|264 Single pulse|265 On-delay and off-delay|266 Frequency|267 PWM for a DC motor|268 RS232|277 Technology object|281 Off|275 Incremental encoder with tracks A and B|34 Input with time stamp|70 Phase control, proportional to the power|71 Burst control with whole waves|72 Burst control with half waves|282 Output with oversampling|283 Input with oversampling|8 Output with time stamp|271 Pulse train with A and B phase-shifted, fourfold|272 Pulse train with A and B phase-shifted|273 Pulse train counting up at A and down at B|274 Pulse train at A, direction at B
+OperatingRange	1 ±25 mV|2 ±50 mV|3 ±80 mV|4 ±100 mV|5 ±250 mV|6 ±500 mV|7 ±1 V|8 ±2.5 V|9 ±5 V|10 1..5 V|11 ±10 V|12 ±3.2 mA|13 ±5 mA|14 ±10 mA|15 0..20 mA|16 4..20 mA|17 ±20 mA|18 1..5 mA|19 Ni500, climatic|20 Type B|21 Type N|22 Type E|23 Type R|24 Type S|25 Type J|26 Type L|27 Type T|28 Type K|29 Type U|30 48 Ohm|31 150 Ohm|32 300 Ohm|33 600 Ohm|34 6 kOhm|40 Pt100, climatic|41 Pt200, climatic|42 Pt500, climatic|43 Pt1000, climatic|44 Ni100, climatic|45 Ni1000, climatic|46 Pt100, standard|47 Pt200, standard|48 Pt500, standard|49 Pt1000, standard|50 Ni100, standard|51 Ni1000, standard|52 0..10 V|53 PTC resistor|54 3 kOhm|55 Ni120, climatic|56 Ni120, standard|57 Ni200, climatic|58 Ni200, standard|59 Ni500, standard|60 LG-Ni1000, climatic|61 LG-Ni1000, standard|72 Type C|73 Type TXK/XK(L)|74 Cu10, climatic|77 Cu10, standard|95 Cu100, climatic|96 Cu100, standard|97 Cu50, climatic|98 Cu50, standard|99 Ni10, climatic|100 Ni10, standard|101 Pt10, climatic|102 Pt10, standard|103 Pt50, climatic|104 Pt50, standard|107 4..20 mA HART
+OperatingRange@Mains	111 100 V|112 110 V|113 115 V|114 120 V|115 127 V|116 190 V|117 200 V|118 208 V|119 220 V|121 240 V|122 277 V|120 230 V
+OperatingRangeOutput	0 Off|1 ±20 mA|2 0..10 V|3 0..20 mA|4 1..5 V|5 4..20 mA|6 ±10 V
+OperatingType	18 Resistance|26 Count or position|27 Measured value
+OperatingType@Bridge	0 Off|1 Strain gauge bridge, 4 wires|2 Strain gauge bridge, 6 wires
+OutputFilterUp,OutputFilterDown	0 Without|1 500 ms|2 1 s|3 5 s|4 10 s|5 30 s|6 60 s
+Parity	0 Without|1 Odd|2 Even|4 Mark (always 1)|5 Space (always 0)|6 Not checked
+PhysicalQuantity	0 None|1 Format of an S7 value|2 Temperature|3 Pressure|4 Length|5 Flow|6 Luminous intensity|7 Illuminance|8 Force|9 Torque|10 Mass|11 Current|12 Voltage|13 Power|14 Area|15 Volume|16 Angle|17 Viscosity|18 Speed of rotation|19 Velocity|20 Density|21 Frequency
+PortModePort1,PortModePort2,PortModePort3,PortModePort4,PortModePort5,PortModePort6,PortModePort7,PortModePort8	1 IO-Link, manual|3 Digital input|4 Digital output|7 Off|8 IO-Link, automatic
+PotentialGroup	0 Continued from the left (dark BaseUnit)|1 New group (light BaseUnit)
+Priority	0 Low|1 High
+ProtocolType	1 DNP3|2 IEC 60870-5-104|3 ST7
+PulseDurationFormat	0 Hundredths|1 Thousandths|2 Ten-thousandths|3 S7 analog value
+PulseGeneratorDirection	0 Output 0|1 Output 1|2 Output 2|3 Output 3|4 Output 4|5 Output 5|6 Output 6|7 Output 7|8 Output 8|9 Output 9
+PulseGeneratorOutput	0 Output 0|1 Output 1|2 Output 2|3 Output 3|4 Output 4|5 Output 5|6 Output 6|7 Output 7|8 Output 8|9 Output 9
+PulsePauseOnReversalOfDirection	0 0 ms|1 1 ms|4 4 ms|10 10 ms
+PulseSignalType	1 PTO, pulses and direction
+PulseTimeBase	0 Milliseconds|1 Microseconds
+PulseWidthModulationTimePeriod	0 Off|1 5 ms|2 2 ms|3 1 ms|4 0.20 ms|7 0.40 ms|12 0.93 ms|14 1.33 ms|21 4.27 ms|26 10.67 ms|30 21.33 ms|33 34.13 ms|36 59.73 ms|37 0.5 ms|38 10 ms
+PwmOutputFormat	0 1/1000|1 Analog value of the S7|3 1/100|4 1/1000|5 1/10000
+ReactionToCpuStop	2 Substitute value|3 Stop|15 Goes on|18 Substitute value 0|26 All outputs off|27 Set by the application of the module
+ReactionToGateStart	0 From the start value|1 From the current count
+ReactionToSignalN	0 None|1 Synchronization|2 Capture
+ReceiveLineInitialState	0 Without preset|1 R(A) 5 V, R(B) 0 V, line break is detected|2 R(A) 0 V, R(B) 5 V
+ReferenceJunction	0 None|2 Reference channel of the module|3 Internal|6 Dynamic temperature|7 Fixed temperature|13 Channel 8 of the module
+ResponseToOverload	0 Trip, no automatic restart|1 Trip, automatic restart|2 Warning only
+ResponseToResidualCurrentDetection	0 Warning only|1 Trip
+ResponseToThermalMotorModelAtRestart	0 Thermal model is kept|1 Thermal model is reset
+ReverseCurrentDirection	0 No|1 Yes
+SelectLevel	0 High level|1 Low level|2 Falling edge|3 Rising edge
+SelectLevelDI0,SelectLevelDI1,SelectLevelDI2	0 High level|1 Low level
+SensorType	0 5 V differential|1 NAMUR|2 Contact, not wired with a resistor|3 Contact with 10 kOhm|4 NAMUR changeover contact|5 Changeover contact, not wired with a resistor|6 Changeover contact with 10 kOhm|9 Sinking output|10 Sourcing output|11 Push-pull|12 Used by the changeover contact of the previous input
+SerialProtocolMode	7 Freeport|8 Freeport or Modbus|49 3964(R)
+SetOutputDQ0	0 By the user program|1 From comparison value 0 to the high limit|2 From the low limit to comparison value 0|3 Pulse at comparison value 0|5 From the command of the CPU to comparison value 0|6 Measured value up to comparison value 0|7 Measured value from comparison value 0|8 Not used
+SetOutputDQ1	0 By the user program|1 From comparison value 1 to the high limit|2 From the low limit to comparison value 1|3 Pulse at comparison value 1|4 Between the comparison values 0 and 1|5 From the command of the CPU to comparison value 1|6 Measured value up to comparison value 1|7 Measured value from comparison value 1|8 Not used|9 Outside of the comparison values 0 and 1
+SignalEvaluation	0 One edge|1 Two edges|2 Four edges
+SignalInterface	0 24 V, asymmetrical|1 RS422 symmetrical, or TTL 5 V asymmetrical
+SignalSelectionForReferenceMark0	0 Signal N of the encoder|1 DI 0|3 None
+SignalType	131 Encoder tracks A and B, four edges|132 Pulse and direction
+Smoothing	5 2x|6 4x|7 8x|8 16x|9 32x|10 64x
+Smoothing@Bridge	0 Off|1 On
+StartDetectionOfAReceivedFrame	0 A start condition|1 Any character
+StartupDelay	0 Without|1 100 ms|2 1 s|3 2 s|4 3 s|5 4 s|6 5 s|7 10 s
+TemperatureShutdown	0 The output stays on|1 The output is switched off
+TimeBaseForVelocityMeasurement	0 1 ms|1 10 ms|2 100 ms|3 1 s|4 1 min
+TimeOfDaySyncDaySource	0 None|1 CPU of the station|2 NTP server
+TransmissionRate	0 125 kHz|1 250 kHz|2 500 kHz|3 1 MHz|4 1.5 MHz|5 2 MHz
+TrippingClass	0 Class 10|1 Class 20|3 Class 5 (10 A)|4 Class 15|15 Off
+UnitsOfMeasure	0 Off|1 mm, 3 decimals|2 in, 4 decimals|3 °, 4 decimals|4 °, 2 decimals|5 pulses|6 °, 3 decimals|7 °|8 °/s|9 °C|10 °F|11 µm|12 1/min|13 1/s|14 A|15 at|16 atm|17 bar|18 bar/d|19 bar/h|20 bar/min|21 bar/s|22 cd|23 cm|24 cm³/d|25 cm³/h|26 cm³/min|27 cm³/s|28 cP|29 dm³|30 dyn|31 fc|32 ft|33 ft·lb|34 ft/h|35 ft/min|36 ft/s|37 ft²|38 ft³|39 ft³/d|40 ft³/h|41 ft³/min|42 ft³/s|43 g|44 g/cm³|45 g/ml|46 gal|47 gal/d|48 gal/h|49 gal/min|50 gal/s|51 °/s|52 hp|53 hPa|54 Hz|55 in|56 in/h|57 in/min|58 in/s|59 in²|60 in³|61 K|62 kg|63 kg/(m·s)|64 kg/l|65 kgf·s/m²|66 kg/m³|67 km|68 km/h|69 kW|70 l|71 l/d|72 l/h|73 l/min|74 l/s|75 lb|76 lb/(ft·s)|77 lb/bu|78 lb/d|79 lb/gal|80 lb/h|81 lb/in³|82 lb/min|83 lb/s|84 lb/yd³|85 lbf·h/ft²|86 lbf·s/ft²|87 lx|88 m|89 m/min|90 m/s|91 m²|92 m²/s|93 m³|94 m³/d|95 m³/h|96 m³/min|97 m³/s|98 mi|99 mi²|100 mm|101 mm/s|102 mm²|103 N|104 N·m|105 N·s/m²|106 oz|107 oz/in³|108 P|109 Pa|110 Pa·s|111 Pl|112 psi|113 rad|114 rad/s|115 t|116 ton|117 Torr|118 V|119 VA|120 W|121 yd²|122 yd³|123 barrel|124 US barrel|125 beer barrel|126 bushel|127 cl|129 acre-foot|130 cm³|132 fl oz|134 imperial gal|135 hl|136 ct|137 kl|138 troy lb|139 mg|140 Mg|141 mi³|142 ml|143 mm³|144 l at normal conditions|146 m³ at normal conditions|147 troy oz|148 pt|149 qt|150 ft³ at standard conditions|151 l at standard conditions|152 m³ at standard conditions|153 long ton
+UnitsOfMeasure@Angle	0 °|1 rad
+UnitsOfMeasure@Area	0 m²|1 mm²|2 in²|3 yd²|4 ft²|5 mi²
+UnitsOfMeasure@Current	0 A
+UnitsOfMeasure@Density	0 kg/m³|1 oz/in³|2 lb/in³|3 lb/yd³|4 lb/gal|5 lb/bu|6 kg/l|7 g/ml
+UnitsOfMeasure@Flow	0 l/s|1 l/min|2 l/h|3 l/d|4 cm³/s|5 cm³/min|6 cm³/h|7 cm³/d|8 m³/s|9 m³/min|10 m³/h|11 m³/d|12 ft³/s|13 ft³/min|14 ft³/h|15 bar/s|16 ft³/d|17 bar/min|18 bar/h|19 bar/d|20 gal/s|21 gal/min|22 gal/h|23 gal/d|24 lb/s|25 lb/min|26 lb/h|27 lb/d
+UnitsOfMeasure@Force	0 N|1 dyn
+UnitsOfMeasure@Frequency	0 Hz
+UnitsOfMeasure@Illuminance	0 lx|1 fc
+UnitsOfMeasure@Intensity	0 cd
+UnitsOfMeasure@Length	0 µm|1 mm|2 cm|3 m|4 km|5 in|6 ft|7 mi
+UnitsOfMeasure@Mass	0 g|1 kg|2 oz|3 lb|4 ton|5 t
+UnitsOfMeasure@None	0 None
+UnitsOfMeasure@Power	0 W|1 kW|2 VA|3 hp
+UnitsOfMeasure@Pressure	0 bar|1 Pa|2 hPa|3 at|4 atm|5 Torr|6 psi
+UnitsOfMeasure@Rotation	0 1/min|1 grad/s|2 1/s|3 rad/s|4 °/s
+UnitsOfMeasure@Temperature	0 °C|1 °F|2 K
+UnitsOfMeasure@Torque	0 N·m|1 ft·lb
+UnitsOfMeasure@Velocity	0 mm/s|1 m/s|2 m/min|3 km/h|4 in/s|5 in/min|6 in/h|7 ft/s|8 ft/min|9 ft/h
+UnitsOfMeasure@Viscosity	0 cP|1 P|2 Pl|3 kg/(m·s)|4 Pa·s|5 kgf·s/m²|6 lbf·s/ft²|7 lbf·h/ft²|8 lb/(ft·s)|9 N·s/m²|10 m²/s
+UnitsOfMeasure@Voltage	0 V
+UnitsOfMeasure@Volume	0 l|1 m³|2 in³|3 yd³|4 ft³|5 gal|6 dm³
+VoltageState	0 Not reported|1 Supply voltage L+|2 Supply voltage L+ and feedback voltage

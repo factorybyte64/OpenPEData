@@ -45,7 +45,7 @@ public static class OnlineBlockExportTests
         static BlockAttribute At(uint id, string suffix, string? xml, object? value = null) => new(id, suffix, new PValue { Scalar = value }, null, null, xml, null);
         var l = new List<BlockAttribute> { At(2523, "", null, language), At(2583, "", Idents) };
         if (intf is not null) l.Add(At(2544, "", intf));
-        l.AddRange(bodies.Select((b, i) => At(2533, "_" + (i + 2), b)));
+        l.AddRange(bodies.Select((b, i) => b.StartsWith("<Compiler", StringComparison.Ordinal) ? At(2545, "", b) : At(2533, "_" + (i + 2), b)));
         return BlockModel.From(new OpenPEData.Online.S7CommPlus.Blocks.BlockSource(new BlockInfo(type, 1, "Block", 1, 1, null), 1, l, null, null));
     }
 
@@ -253,6 +253,86 @@ public static class OnlineBlockExportTests
         var names = new Dictionary<string, string> { ["1"] = "#start", ["2"] = "#lamp", ["9"] = "\"FC_Pump\"" };
         var lines = StlRenderer.Render(body.Elements().Single(), names, XElement.Parse(idents)).Select(l => string.Join(" ", l.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
         c.Eq("CALL \"FC_Pump\"|( run := #start ,|ready := #lamp|);|NOP 0;", string.Join("|", lines), "parameter list");
+        c.Done();
+    }
+
+    /// <summary>STL as the CPU serves it without the editor layout: absolute operands of an opened data block, brackets, an empty line.</summary>
+    [Test]
+    public static void StlSource()
+    {
+        var c = new Check("stl source");
+        const string idents = "<IdentContainer>"
+            + "<Ident Name=\"\" Scope=\"Global\" RefId=\"1\"><Access><AufDBBlock BlockNumber=\"100\" BlockType=\"DB\"/></Access></Ident>"
+            + "<Ident Name=\"\" Scope=\"Global\" RefId=\"2\"><Access><SimpleAccess Type=\"Word\" Range=\"Data\" AbsOffset=\"16\"/></Access></Ident>"
+            + "<Ident Name=\"\" Scope=\"Global\" RefId=\"3\"><Access><SimpleAccess Type=\"Bool\" Range=\"XData\" AbsOffset=\"13\"/></Access></Ident>"
+            + "<Ident Name=\"Motor\" Scope=\"Global\" RefId=\"4\"/><Ident Name=\"_x0023_offset\" Scope=\"Local\" RefId=\"5\"/>"
+            + "<Ident Name=\"cMax\" Scope=\"Local\" RefId=\"6\"><Access><Constant Type=\"Int\" ValueString=\"3\"/></Access></Ident></IdentContainer>";
+        var names = ReferenceNames.Parse(XElement.Parse(idents));
+        c.Eq("%DB100 %DBW2 %DIX1.5 \"Motor\" #offset #cMax", string.Join(" ", names.OrderBy(n => n.Key).Select(n => n.Value)), "operands");
+        var body = XElement.Parse("<Statements><Statement><Token DispName=\"T\"/><Token DispName=\"W\"/><Token Kw=\"[\"/><Token DispName=\"AR1\"/><Token Kw=\",\"/>"
+            + "<UserToken DispName=\"P#0.0\"/><Token Kw=\"]\"/></Statement></Statements>");
+        c.Eq("T W[ AR1, P#0.0];", StlRenderer.Render(body, names).Single(), "brackets");
+
+        const string settings = "<CompilerSettingsDocument><Language Key=\"STL\"><Struct Key=\"V12_0\"><Attribut Key=\"ImplicitRegisterPassing\" Value=\"True\"/></Struct></Language></CompilerSettingsDocument>";
+        var model = Model("FC", null, 1, "<Network Lang=\"STL\" RefID=\"1\"><Statements><Statement><Token DispName=\"BE\"/></Statement><Statement/></Statements></Network>");
+        c.True(ExternalSourceWriter.Write(model).Contains("      BE;\r\n\r\nEND_FUNCTION", StringComparison.Ordinal), "empty line");
+        c.True(!ExternalSourceWriter.Write(model).Contains("S7_Pass_Registers", StringComparison.Ordinal), "registers not passed");
+        c.True(ExternalSourceWriter.Write(Model("FC", null, 1, settings, Stl(""))).Contains("' ; S7_Pass_Registers := 'TRUE' }", StringComparison.Ordinal), "registers passed");
+        c.Done();
+    }
+
+    [Test]
+    public static void SystemTypes()
+    {
+        var c = new Check("system types");
+        const string db = "<BlockInterface><Part Kind=\"DBSource\"><Payload><Root><Member ID=\"51\" Name=\"Header\" RID=\"0x02000067\" Type=\"ArrayDBHeader\" SubPartIndex=\"0\"/>"
+            + "<Member ID=\"52\" Name=\"THIS\" RID=\"0x02010005\" Type=\"Array[0..9] of Int\"/></Root></Payload><SubParts><Part Block=\"ArrayDBHeader\"/>"
+            + "<Part Kind=\"Values\"><Payload><Values><V p=\"51:54\" v=\"9\"/><V p=\"52[2]\" v=\"7\"/></Values></Payload></Part></SubParts></Part></BlockInterface>";
+        c.True(ExternalSourceWriter.Write(Model("DB", db, 5)).EndsWith("\r\nArray[0..9] of Int;\r\nBEGIN\r\n    THIS[2] := 7;\r\nEND_DATA_BLOCK\r\n\r\n", StringComparison.Ordinal), "array data block: source");
+        c.True(SdWriter.Write(Model("DB", db, 5)).document.EndsWith("DATA_BLOCK \"Block\" : Array[0..9] of Int\r\n    THIS[2] := 7;\r\n\r\nEND_DATA_BLOCK\r\n", StringComparison.Ordinal)
+            || SdWriter.Write(Model("DB", db, 5)).document.EndsWith("DATA_BLOCK Block : Array[0..9] of Int\r\n    THIS[2] := 7;\r\n\r\nEND_DATA_BLOCK\r\n", StringComparison.Ordinal), "array data block: document");
+
+        const string names = "<BlockInterface><Part Kind=\"DBSource\"><Payload><Root><Member ID=\"51\" Name=\"target\" RID=\"0x020000D0\"/><Member ID=\"52\" Name=\"io\" RID=\"0x02000095\"/>"
+            + "<Member ID=\"53\" Name=\"mode\" RID=\"0x02000006\" Type=\"_.Mode\" NVT=\"1\"/><Member ID=\"54\" Name=\"modes\" RID=\"0x02010006\" Type=\"Array[0..1] of _.Mode\" NVT=\"1\"/>"
+            + "<Member ID=\"55\" Name=\"list\" RID=\"0x0201012D\" Type=\"Array[0..3] of ML_Token\" SubPartIndex=\"0\"/></Root></Payload>"
+            + "<ExternalReferences><External SubPartIndex=\"0\" LibElement=\"0:ML_Token:1.0.1\"/></ExternalReferences><SubParts><Part/>"
+            + "<Part Kind=\"Values\"><Payload><Values><V p=\"53\" v=\"3\" CK=\"NamedValue\" Display=\"_.Mode#Skip\"/></Values></Payload></Part></SubParts></Part></BlockInterface>";
+        string source = ExternalSourceWriter.Write(Model("DB", names, 5));
+        foreach (string line in new[] { "target : DB_ANY;", "io : HW_IO;", "mode : Mode;", "modes : Array[0..1] of Mode;",
+                     "list {InstructionName := 'ML_Token'; LibVersion := '1.0'} : Array[0..3] of ML_Token;", "mode := Mode#Skip;" })
+            c.True(source.Contains(" " + line + "\r\n", StringComparison.Ordinal), line);
+        c.Eq("IEC_TIMER", ReferenceNames.Parse(XElement.Parse("<I><Ident Name=\"IEC_TIMER\" Scope=\"Global\" RefId=\"1\"><Access><DataTypeBlock TypeRId=\"33554463\"/></Access></Ident></I>"))["1"], "type as a parameter");
+        c.Done();
+    }
+
+    [Test]
+    public static void MemberAttributes()
+    {
+        var c = new Check("member attributes");
+        const string db = "<BlockInterface><Part Kind=\"DBSource\"><Payload><Root><Member ID=\"51\" Name=\"a\" RID=\"0x02000005\" MFlags=\"79\"/>"
+            + "<Member ID=\"52\" Name=\"b\" RID=\"0x02000005\" MFlags=\"12\" Remanence=\"Retain\"/><Member ID=\"53\" Name=\"d1\" RID=\"0x02000005\" MFlags=\"13\"/>"
+            + "<Member ID=\"54\" Name=\"set\" RID=\"0x02000005\" MFlags=\"527\"/><Member ID=\"55\" Name=\"list\" RID=\"0x9A010000\" Type=\"Array[-1..1] of Struct\" SubPartIndex=\"0\"/>"
+            + "<Member ID=\"56\" Name=\"timers\" RID=\"0x0201001F\" Type=\"Array[0..1] of TON_TIME\"/><Member ID=\"57\" Name=\"count\" RID=\"0x0200001E\" Type=\"CTUD_DINT\"/></Root></Payload>"
+            + "<SubParts><Part Kind=\"Structure\"><Payload><Member><Member ID=\"51\" Name=\"x\" RID=\"0x02000005\"/></Member></Payload></Part>"
+            + "<Part Kind=\"Values\"><Payload><Values><V p=\"55[1]:51\" v=\"2\"/><V p=\"55[-1]:51\" v=\"1\"/><V p=\"56[1]:52\" v=\"T#3S\"/><V p=\"57:57\" v=\"4\"/><V p=\"57:58\" v=\"5\"/></Values></Payload></Part></SubParts></Part></BlockInterface>";
+        string source = ExternalSourceWriter.Write(Model("DB", db, 5)).Replace("\r\n", "\n");
+        foreach (string text in new[]
+                 {
+                     "   VAR \n      a { ExternalWritable := 'False'} : Int;\n   END_VAR\n   VAR RETAIN\n      b { ExternalAccessible := 'False'; ExternalVisible := 'False'; ExternalWritable := 'False'} : Int;\n   END_VAR\n   VAR \n",
+                     "      d1 { ExternalVisible := 'False'} : Int;\n", " { S7_SetPoint := 'True'} : Int;\n",
+                     "      list : Array[-1..1] of Struct\n         x : Int;\n      END_STRUCT;\n",
+                     "   list[-1].x := 1;\n   list[1].x := 2;\n   timers[1].PT := T#3S;\n   count.PV := 4;\n   count.CV := 5;\n",
+                 })
+            c.True(source.Contains(text, StringComparison.Ordinal), "source: " + text);
+        string sd = SdWriter.Write(Model("DB", db, 5)).document.Replace("\r\n", "\n");
+        foreach (string text in new[]
+                 {
+                     "        { S7_Access := \"ReadOnly := External\" }\n",
+                     "        {\n            S7_Access := \"ReadOnly := External\";\n            S7_Visibility := \"Hidden := External\"\n        }\n",
+                     "        { S7_Visibility := \"Unlisted := External\" }\n        d1 : Int;\n", "        { S7_Setpoint := \"True\" }\n",
+                     " : Array[-1..1] of STRUCT\n",
+                 })
+            c.True(sd.Contains(text, StringComparison.Ordinal), "document: " + text);
         c.Done();
     }
 

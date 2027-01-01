@@ -52,6 +52,21 @@ internal sealed class Hardware
         [("S71500.CPU.Interface.IE", "TimeSyncNtpServer2")] = "TimeSynchronizationServer2",
         [("S71500.CPU.Interface.IE", "TimeSyncNtpServer3")] = "TimeSynchronizationServer3",
         [("S71500.CPU.Interface.IE", "TimeSyncNtpServer4")] = "TimeSynchronizationServer4",
+        // firmware V4.2
+        [("S71500.CPU", "DeviceIPv6DhcpClientID")] = "Ipv6DhcpClientId",
+        [("S71500.CPU.Interface.IE", "PnAerActivated")] = "SyslogCollectionActive",
+        // S7-1200 G2 (confirmed with Openness on a CPU 1214C with firmware V4.2)
+        [("S71200G2.CPU.CPUexecUnit", "MaxCycleConfig")] = "CycleMaximumCycleTime",
+        [("S71200G2.CPU.CPUexecUnit", "PowerOnAction")] = "StartupActionAfterPowerOn",
+        [("S71200G2.CPU.CpuCommon", "UseClockFlags")] = "ClockMemoryByte",
+        [("S71200G2.CPU.CpuCommon", "ClockFlags_Local")] = "ClockMemoryByteAddress",
+        [("S71200G2.CPU.CpuCommon", "LocalTimeZone")] = "TimeOfDayLocalTimeZone",
+        [("S71200G2.CPU.CpuCommon", "EnableDaylightSavingsTime")] = "TimeOfDayActivateDaylightSavingTime",
+        [("S71200G2.CPU", "WebServerActive")] = "WebserverActivate",
+        [("S71200G2.CPU", "DeviceIPv6DhcpClientID")] = "Ipv6DhcpClientId",
+        [("S71200G2.CPU.IeInterface", "EnableWebServerAccess4IE")] = "UseWebServerForInterface",
+        [("S71200G2.CPU.IeInterface", "TimeSyncInterval")] = "TimeSynchronizationUpdateInterval",
+        [("S71200G2.CPU.IeInterface", "PnAerActivated")] = "SyslogCollectionActive",
     };
 
     /// <summary>u32 as stored (3232235521) -> '192.168.0.1'.</summary>
@@ -85,7 +100,10 @@ internal sealed class Hardware
     {
         if (v is not byte[] b || b.Length < 36)
             return null;
-        var off = 32 + (long)Bin.FromLe(b, 30, 32);
+        // the blob starts with its length as a variable-length number: one byte below 128 (a station with few
+        // items, sample 223), else two; the fields after it move with it
+        var shift = (b[0] & 0x80) == 0 ? -1 : 0;
+        var off = 32 + shift + (long)Bin.FromLe(b, 30 + shift, 32 + shift);
         var n = (long)Bin.FromLe(b, off, off + 4);
         if (off + 4 + 16 * n != b.Length)
             return null;
@@ -432,9 +450,20 @@ internal sealed class Hardware
         if (hw is null)
         {
             hw = [];
-            foreach (var k in p.OfType("AddressManagerV2Data"))
+            // AddressManagerData (V16 projects) has the same layout as AddressManagerV2Data (V17 and later). The main
+            // address manager of a station (AddressManagerType 1) comes first: its identifiers are the ones Openness
+            // reports (samples 214, 223); a fixed-linked one (4) only adds what the main one does not list. A manager
+            // that registers no device item comes last: the main manager of some stations (ET 200SP from V19, ET 200S)
+            // holds only a placeholder and a fixed-linked one the identifiers of the station and its items (samples 216,
+            // 301); of those, the one with more items first.
+            int Present(string k) => p.Links(k, "RegisteredDeviceItems").Count(l => p.Objects.ContainsKey(l.Key));
+            foreach (var k in p.OfType("AddressManagerV2Data").Concat(p.OfType("AddressManagerData")).Distinct()
+                         .OrderBy(k => Present(k) > 0 ? 0 : 1)
+                         .ThenBy(k => Py.Eq(p.Attr(k, "IPersistentExpandoData", "AddressManagerType"), 1L) ? 0 : 1)
+                         .ThenByDescending(Present))
             {
-                var regs = p.Targets(k, "RegisteredDeviceItems");
+                // by position: the list keeps an empty entry for a removed item (sample 214)
+                var regs = p.Links(k, "RegisteredDeviceItems").Select(l => l.Key).ToList();
                 foreach (var (kind, idx, hwid) in AddressMap(p.Attr(k, "IPersistentExpandoData", "AddressMap")) ?? [])
                 {
                     if (kind == 8)
@@ -445,7 +474,7 @@ internal sealed class Hardware
                         else
                             hw.TryAdd("\0None", hwid);
                     }
-                    else if (kind == 2 && idx < regs.Count)
+                    else if (kind == 2 && idx < regs.Count && p.Objects.ContainsKey(regs[(int)idx]))
                         hw.TryAdd(regs[(int)idx], hwid);
                 }
             }
@@ -556,7 +585,9 @@ internal sealed class Hardware
     /// <summary>Openness IpProtocolSelection by NodeIPConfiguration value (0, 1, 3 confirmed with sample 063; 2, 4, 5 by enum order).</summary>
     static readonly string[] IpProtocolSelections = ["Project", "Dhcp", "UserProgram", "OtherPath", "ViaIoController", "None"];
 
-    static readonly Regex PlaceholderName = new(@"^Obj_\{\d+-\d+\}$", RegexOptions.CultureInvariant);
+    // a name Openness replaces with the name of the parent item: a placeholder, or only a number suffix (the submodule of
+    // an ET200SP interface module is stored as "_1", Openness names it like the module; samples 214 to 228)
+    static readonly Regex PlaceholderName = new(@"^(Obj_\{\d+-\d+\}|_\d+)$", RegexOptions.CultureInvariant);
 
     /// <summary>The name of a device item. An item stored with a placeholder name "Obj_{n-m}" (the head submodule of an
     /// ET 200S IM 151-3 PN) carries the name of its parent, as Openness shows it.</summary>
@@ -667,7 +698,7 @@ internal sealed class Hardware
         r["hwIdentifier"] = HwId(d);
         r["parameters"] = Params(d);
         var items = top.Select(c => (object?)Item(c)).ToList();
-        AutoPnNames(items);
+        AutoPnNames(items, p.Name(d) ?? "");
         r["items"] = items;
         r["safety"] = Safety(d);
         return r;
@@ -677,13 +708,19 @@ internal sealed class Hardware
     /// <c>PnNameOfStation</c> is stale, Openness derives the name from the current names. Rule (samples 063, 210–228,
     /// GSD device): base = CPU or head module name; an interface of the base module gives the base name alone if the
     /// module has one Ethernet interface, else "base.interface"; an interface of another module (CP) gives
-    /// "base.module". Lower case. Stations without CPU or head module (HMI) keep the stored name.</summary>
-    static void AutoPnNames(List<object?> top)
+    /// "base.module". Lower case. An HMI station has the device name as its base: a panel (rack HMI.Rack.Panel) gives it to
+    /// the interfaces of its integrated communication modules (HMI.CP.*) as if they were the base module, a PC station
+    /// (rack PC.Rack) names every interface module "base.module" (V16 to V18 samples C01 to C06). Other stations keep the
+    /// stored name.</summary>
+    static void AutoPnNames(List<object?> top, string device)
     {
         var baseItem = top.OfType<PyDict>().FirstOrDefault(i => i["objectType"] is "S7ControllerTargetData" or "HeadDeviceItemData");
-        if (baseItem is null)
+        var rack = top.OfType<PyDict>().Select(i => i["subtype"] as string).FirstOrDefault(s => s is "HMI.Rack.Panel" or "PC.Rack");
+        if (baseItem is null && rack is null)
             return;
-        var baseName = (string?)baseItem["name"] ?? "";
+        var baseName = baseItem is not null ? (string?)baseItem["name"] ?? "" : device;
+        bool IsBase(PyDict mod) => baseItem is not null ? ReferenceEquals(mod, baseItem)
+            : rack == "HMI.Rack.Panel" && mod["subtype"] is string s && s.StartsWith("HMI.CP.", StringComparison.Ordinal);
         foreach (var mod in top.OfType<PyDict>())
         {
             var eth = new List<(PyDict Item, PyDict Node)>();
@@ -700,7 +737,7 @@ internal sealed class Hardware
             {
                 if (((PyDict)n["parameters"]!).Get("PnPnNoSAutoGenerate") is not true)
                     continue;
-                string? name = ReferenceEquals(mod, baseItem)
+                string? name = IsBase(mod)
                     ? eth.Count == 1 ? baseName : $"{baseName}.{it["name"]}"
                     : eth.Count == 1 ? $"{baseName}.{mod["name"]}" : null;
                 if (name is null)

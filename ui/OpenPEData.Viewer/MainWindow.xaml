@@ -8,11 +8,13 @@
     <Window.Resources>
         <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
             <Setter Property="Margin" Value="0,0,2,0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Height" Value="{StaticResource ControlHeight}"/>
         </Style>
         <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="15"/>
-            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Padding" Value="8,0"/>
             <Setter Property="Margin" Value="4,0,0,0"/>
         </Style>
         <Style x:Key="ToolGlyph" TargetType="TextBlock">
@@ -24,8 +26,7 @@
         </Style>
         <HierarchicalDataTemplate DataType="{x:Type local:TreeNode}" ItemsSource="{Binding Children}">
             <StackPanel Orientation="Horizontal" Margin="0,1">
-                <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
-                           Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <local:NodeIcon Node="{Binding}" Margin="0,0,5,0"/>
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
                 <!-- the count or type of a node as a quiet note after the name -->
                 <TextBlock Text="{Binding Suffix}" VerticalAlignment="Center" Margin="7,0,0,0" FontSize="12"
@@ -51,33 +52,28 @@
         <Border DockPanel.Dock="Top" Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="10,8">
             <DockPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                    <Button Style="{StaticResource ToolButton}" Click="OnOpenFile" ToolTip="Open a TIA project, project archive, global library or library archive (Ctrl+O)">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE8E5;"/><TextBlock Text="Open TIA file"/></StackPanel>
+                    <Button Style="{StaticResource ToolButton}" Click="OnOpenFile" ToolTip="Open a TIA Portal project, archive or library or a STEP 7 V5 project (Ctrl+O)">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE8E5;"/><TextBlock Text="Open project"/></StackPanel>
                     </Button>
+                    <Button Style="{StaticResource IconButton}" Click="OnRecent" ToolTip="Projects opened last" Content="&#xE70D;" FontSize="9" Margin="0,0,6,0" Padding="4,0"/>
                     <Button x:Name="ReloadButton" Style="{StaticResource ToolButton}" Click="OnReload" IsEnabled="False" ToolTip="Reload (F5)">
                         <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE72C;"/><TextBlock Text="Reload"/></StackPanel>
                     </Button>
-                    <Button x:Name="ConnectButton" Style="{StaticResource ToolButton}" Click="OnConnectCpu" ToolTip="Connect to an S7-1200 or S7-1500 CPU; the viewer only reads from it">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE839;"/><TextBlock x:Name="ConnectText" Text="Connect to CPU"/></StackPanel>
+                    <Button x:Name="ExportButton" Style="{StaticResource ToolButton}" Click="OnExport" IsEnabled="False" ToolTip="Report, lists, sources and screens of the project as files">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xEDE1;"/><TextBlock Text="Export"/></StackPanel>
                     </Button>
-                    <Button Style="{StaticResource ToolButton}" Click="OnOpenBlockFiles" ToolTip="Open a folder with the XML parts of code blocks, as an upload from a CPU writes them">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE8B7;"/><TextBlock Text="Block files"/></StackPanel>
+                    <Button x:Name="ConnectButton" Style="{StaticResource ToolButton}" Click="OnConnectCpu" ToolTip="Connect to an S7-300, S7-400, S7-1200 or S7-1500 CPU">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE839;"/><TextBlock x:Name="ConnectText" Text="Go online"/></StackPanel>
                     </Button>
                     <Button x:Name="UpdateNotice" Style="{StaticResource ToolButton}" Click="OnUpdates" Visibility="Collapsed"
                             Background="{StaticResource Accent}" Foreground="White" BorderBrush="{StaticResource Accent}"/>
-                    <Border Width="1" Background="{StaticResource Line}" Margin="4,2,10,2"/>
-                    <TextBlock Text="Language" VerticalAlignment="Center" Margin="8,0,6,0" Foreground="{StaticResource Muted}"/>
-                    <ComboBox x:Name="LangBox" MinWidth="90" VerticalContentAlignment="Center" SelectionChanged="OnLanguageChanged"
-                              ToolTip="Runtime language of the screen texts (languages of the HMI devices; without its own text, the default text)"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="8,0,0,0">
-                    <Button Style="{StaticResource IconButton}" Click="OnUpdates" ToolTip="Updates: check, install any version (update or downgrade)" Content="&#xE895;"/>
                     <Button Style="{StaticResource IconButton}" Click="OnSettings" ToolTip="Settings" Content="&#xE713;"/>
-                    <Button Style="{StaticResource IconButton}" Click="OnAbout" ToolTip="About OpenPEData Viewer" Content="&#xE946;"/>
                 </StackPanel>
                 <Grid DockPanel.Dock="Right" Width="280" HorizontalAlignment="Right">
-                    <TextBox x:Name="FilterBox" Padding="6,4" TextChanged="OnFilterChanged" VerticalContentAlignment="Center"
-                             ToolTip="Search in project: shows the objects whose name contains the text (Ctrl+F)"/>
+                    <TextBox x:Name="FilterBox" Padding="6,0" TextChanged="OnFilterChanged" PreviewKeyDown="OnSearchKey" GotKeyboardFocus="OnSearchFocus" VerticalContentAlignment="Center"
+                             ToolTip="Search in project: objects and tags whose name or address contains the text (Ctrl+F)"/>
                     <TextBlock Text="Search in project…" IsHitTestVisible="False" Margin="9,0,0,0" VerticalAlignment="Center"
                                Foreground="{StaticResource Muted}">
                         <TextBlock.Style>
@@ -91,6 +87,27 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
+                    <Popup x:Name="SearchPopup" PlacementTarget="{Binding ElementName=FilterBox}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                        <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Width="460" MaxHeight="420">
+                            <DockPanel>
+                                <TextBlock x:Name="SearchCount" DockPanel.Dock="Top" Foreground="{StaticResource Muted}" FontSize="12" Margin="10,6"/>
+                                <ListBox x:Name="SearchHits" BorderThickness="0" PreviewMouseLeftButtonUp="OnHitClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="2,3">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <local:NodeIcon Node="{Binding Node}" Glyph="{Binding Glyph}" Margin="0,0,6,0"/>
+                                                    <TextBlock Text="{Binding Name}"/>
+                                                    <TextBlock Text="{Binding Note}" Foreground="{StaticResource Muted}" FontSize="12" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Place}" Foreground="{StaticResource Muted}" FontSize="11" Margin="20,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+                    </Popup>
                 </Grid>
                 <TextBlock/>
             </DockPanel>
@@ -100,22 +117,26 @@
         <Border DockPanel.Dock="Bottom" Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="10,4">
             <DockPanel>
                 <ProgressBar x:Name="Busy" DockPanel.Dock="Right" Width="140" Height="10" IsIndeterminate="True" Visibility="Collapsed"/>
-                <!-- program status: the mark moves on with every sample that arrives -->
-                <Border x:Name="MonitorActivity" DockPanel.Dock="Right" Width="66" Height="10" Margin="8,0,0,0" Visibility="Collapsed"
+                <!-- monitoring: the mark moves on with every answer of the CPU -->
+                <Border x:Name="ActivityFrame" DockPanel.Dock="Right" Width="66" Height="10" Margin="8,0,0,0" Visibility="Collapsed"
                         Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" SnapsToDevicePixels="True"
-                        ToolTip="Program status: moves with every sample received from the CPU">
+                        ToolTip="Monitoring: moves with every answer of the CPU">
                     <Canvas ClipToBounds="True">
-                        <Rectangle x:Name="MonitorActivityMark" Width="16" Height="8" Fill="#2EA043"/>
+                        <Rectangle x:Name="ActivityMark" Width="16" Height="8" Fill="#2EA043"/>
                     </Canvas>
                 </Border>
+                <StackPanel x:Name="OnlineMark" DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" Visibility="Collapsed">
+                    <Ellipse Width="9" Height="9" Fill="{StaticResource Online}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                    <TextBlock x:Name="OnlineText"/>
+                </StackPanel>
                 <TextBlock x:Name="StatusText" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"
-                           Text="Open a TIA file, or drag a project, archive, library or project folder here."/>
+                           Text="Open a project, or drag a project, archive, library or project folder here."/>
             </DockPanel>
         </Border>
 
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="380" MinWidth="200"/>
+                <ColumnDefinition x:Name="TreeColumn" Width="380" MinWidth="200"/>
                 <ColumnDefinition Width="5"/>
                 <ColumnDefinition Width="*" MinWidth="300"/>
             </Grid.ColumnDefinitions>
@@ -124,26 +145,27 @@
             <DockPanel Grid.Column="0" Background="White">
                 <TextBlock DockPanel.Dock="Top" Text="Project navigation" FontWeight="SemiBold" Padding="10,8,10,6"
                            Background="{StaticResource HeaderBg}"/>
-                <TreeView x:Name="Tree" BorderThickness="0" Padding="2,4" SelectedItemChanged="OnSelectionChanged"
+                <TreeView x:Name="Tree" MouseDoubleClick="OnTreeDoubleClick" ContextMenuOpening="OnTreeMenu" PreviewMouseRightButtonDown="OnTreeRightClick" BorderThickness="0" Padding="2,4" SelectedItemChanged="OnSelectionChanged"
                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                    <TreeView.Resources>
+                        <!-- a light selection as in the tables: name, note and icon stay readable -->
+                        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#D7EEF0"/>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#1F2933"/>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#EEF1F5"/>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#1F2933"/>
+                    </TreeView.Resources>
                     <TreeView.ItemContainerStyle>
                         <Style TargetType="TreeViewItem">
                             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
                             <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/>
                             <Setter Property="Padding" Value="2,1"/>
                             <Style.Triggers>
-                                <!-- a gap between the project and the OpenPEData views -->
-                                <DataTrigger Binding="{Binding Kind}" Value="Overview">
-                                    <Setter Property="Margin" Value="0,10,0,0"/>
-                                </DataTrigger>
+                                <!-- a gap between the project and what is not part of it -->
                                 <DataTrigger Binding="{Binding Kind}" Value="Online">
                                     <Setter Property="Margin" Value="0,10,0,0"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Kind}" Value="BlockFiles">
                                     <Setter Property="Margin" Value="0,10,0,0"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding IsVisible}" Value="False">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -153,15 +175,29 @@
 
             <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="{StaticResource Line}"/>
 
-            <!-- detail pane -->
+            <!-- editors: the opened objects as tabs, below them the views of the one in front and the inspector window -->
             <DockPanel Grid.Column="2" Background="White">
-                <Border DockPanel.Dock="Top" Padding="14,10,14,8" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-                    <StackPanel>
-                        <TextBlock x:Name="DetailPath" Foreground="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="DetailTitle" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
+                <Border DockPanel.Dock="Top" Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Height="33">
+                    <ScrollViewer x:Name="EditorScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="OnEditorBarWheel">
+                        <StackPanel x:Name="EditorBar" Orientation="Horizontal"/>
+                    </ScrollViewer>
                 </Border>
-                <TabControl x:Name="DetailTabs" BorderThickness="0,1,0,0" Padding="0" SelectionChanged="OnTabChanged"/>
+                <!-- as in TIA Portal: orange while an object of a connected CPU is shown -->
+                <Border x:Name="OnlineBar" DockPanel.Dock="Top" Height="4" Background="{StaticResource Online}" Visibility="Collapsed"/>
+                <TextBlock DockPanel.Dock="Top" Margin="14,8,14,4" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"><Run x:Name="DetailPath"/><Run x:Name="DetailTitle" FontWeight="SemiBold" Foreground="{StaticResource Text}"/></TextBlock>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" MinHeight="80"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition x:Name="InspectorRow" Height="0"/>
+                    </Grid.RowDefinitions>
+                    <TabControl x:Name="DetailTabs" SelectionChanged="OnTabChanged"/>
+                    <GridSplitter x:Name="InspectorSplitter" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" Background="{StaticResource Line}" Visibility="Collapsed"/>
+                    <Grid x:Name="InspectorPane" Grid.Row="2" Visibility="Collapsed">
+                        <TabControl x:Name="InspectorTabs" SelectionChanged="OnInspectorTabChanged"/>
+                        <Button x:Name="InspectorToggle" Style="{StaticResource IconButton}" FontSize="10" Click="OnInspectorToggle" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,6,0"/>
+                    </Grid>
+                </Grid>
             </DockPanel>
         </Grid>
     </DockPanel>

@@ -1,6 +1,7 @@
 // foreach (PyDict x in list) over the dynamic value trees of the Python port: the element type is a cast, not a claim
 #pragma warning disable CS8600, CS8602
 using System.Collections.Frozen;
+using System.IO.Compression;
 using System.Net;
 using System.Text.RegularExpressions;
 using OpenPEData.Projects.Tia.Format;
@@ -33,7 +34,7 @@ internal sealed class Hmi
         ["050c"] = ("Screen", "ref"),
         ["07"] = ("Visible", "bool"),
         ["0409"] = ("WindowFlags", "flags"),
-        ["7502"] = ("BarMode", "enum"),
+        ["7502"] = ("BarMode", "enum"), ["6603"] = ("Url", "str"),
         // HmiBar, one property set per item with Openness (2026-11-25)
         ["2509"] = ("PeakIndicators", "flags"), ["0e09"] = ("ThresholdIndicators", "flags"),
         ["1109"] = ("ProcessValueIndicatorMode", "enum"), ["1103"] = ("RelativeToOrigin", "bool"),
@@ -57,8 +58,19 @@ internal sealed class Hmi
     };
 
     // 0x14: u64 inline (Relevant/Condition bit masks of Singlebit mapping entries, sample F01), as NESTED_INLINE in hmi.py
-    static readonly Dictionary<long, int> NestedInline = new() { [0x01] = 1, [0x02] = 1, [0x05] = 4, [0x0C] = 16, [0x13] = 4, [0x14] = 8 };
+    static readonly Dictionary<long, int> NestedInline = new() { [0x01] = 1, [0x02] = 1, [0x05] = 4, [0x0C] = 16, [0x12] = 2, [0x13] = 4, [0x14] = 8 };
     static readonly Dictionary<long, string> BackupModes = new() { [0] = "NoBackup", [1] = "PrimaryPath" };
+    /// <summary>Acknowledgement model of an alarm class -> the name of the state machine in WinCC Unified.</summary>
+    static readonly Dictionary<string, string> StateMachines = new()
+    {
+        ["NoGoNoAck"] = "Raise", ["NoAck"] = "RaiseClear", ["NoGoSingleAck"] = "RaiseRequiresAcknowledgement", ["SingleAckOpt"] = "RaiseClearOptionalAcknowledgement",
+        ["SingleAck"] = "RaiseClearRequiresAcknowledgement", ["DualAck"] = "RaiseClearRequiresAcknowledgementAndReset",
+    };
+
+    /// <summary>States of an alarm and the prefix of their attributes in an alarm class.</summary>
+    static readonly (string State, string Prefix)[] AlarmStates =
+        [("normal", "Normal"), ("raised", "Coming"), ("acknowledged", "ComingAcknowledged"), ("cleared", "ComingGoing"), ("acknowledgedCleared", "ComingGoingAcknowledged")];
+
     static readonly Dictionary<long, string> LoggingModes = new() { [0] = "OnChange", [1] = "Cyclic" };
     static readonly Dictionary<long, string> ConditionTypes = new() { [0] = "None", [1] = "Range", [5] = "Singlebit", [6] = "Expression" };
 
@@ -172,9 +184,11 @@ internal sealed class Hmi
             if (vals.Count > 0)
                 o[name] = vals;
         }
-        if (parts.FirstOrDefault(kv => kv.Key is string ks && ks.StartsWith("0x021c", StringComparison.Ordinal)).Value is PyDict fd
-            && FontOf(p, k, fd) is { } font)
-            o["Font"] = font;
+        // fonts of the item itself: Font (0x021c), DialLabelFont of a clock (0x0948)
+        foreach (var (fk, fname) in new[] { ("0x021c", "Font"), ("0x0948", "DialLabelFont") })
+            if (parts.FirstOrDefault(kv => kv.Key is string ks && ks.StartsWith(fk, StringComparison.Ordinal)).Value is PyDict fd
+                && FontOf(p, k, fd) is { } font)
+                o[fname] = font;
         if (parts.Get("0x0915") is List<object?> th)
         {
             o["Thresholds"] = th.OfType<PyDict>().Select(e => (object?)PyDict.Of(
@@ -255,9 +269,20 @@ internal sealed class Hmi
 
     string Short(string k) => Py.AfterLast(p.TypeName(k) ?? "", ".");
 
-    List<string> Of(string app, string shortName) => Py.Sorted(m.Sources(app, "Target").Where(k => Short(k) == shortName));
+    /// <summary>The objects of a type of an HMI, without the placeholders TIA stores for names that do not exist.</summary>
+    List<string> Of(string app, string shortName) => Py.Sorted(m.Sources(app, "Target").Where(k => Short(k) == shortName && !IsPlaceholder(k)));
+
+    /// <summary>True for the placeholder of a missing object: a textual reference, below the object where the name is searched.</summary>
+    bool IsPlaceholder(string k) => m.Rel1(k, "TRefParent") is not null;
 
     static List<object?> L<T>(IEnumerable<T> x) => x.Cast<object?>().ToList();
+
+    /// <summary>True if the project has a WinCC Unified HMI application.</summary>
+    public bool HasUnified()
+    {
+        var classic = new HmiClassic(m);
+        return p.Objects.Keys.Where(k => Short(k) == "HmiApplicationData").Any(a => !classic.IsClassic(a));
+    }
 
     public List<object?> Softwares(string device)
     {
@@ -267,15 +292,15 @@ internal sealed class Hmi
             if (Short(a) != "HmiApplicationData")
                 continue;
             var di = p.Sets(a).Set("IDeviceItemData");
-            langs = AppLanguages(a);
+            langs = WithProjectLanguages(AppLanguages(a));
             var d = PyDict.Of("name", p.Name(a), "typeName", di.Get("InvariantTypeName"), "orderNumber", di.Get("OrderNumber"), "firmware", di.Get("FwVersion"));
-            d["connections"] = Connections(a);
-            d["tagTables"] = TagTables(a);
-            d["alarmClasses"] = AlarmClasses(a);
-            d["discreteAlarms"] = Alarms(a, "HmiDiscreteAlarmData");
-            d["analogAlarms"] = Alarms(a, "HmiAnalogAlarmData");
             var classic = new HmiClassic(m);
             var isClassic = classic.IsClassic(a);
+            d["connections"] = Connections(a);
+            d["tagTables"] = TagTables(a);
+            d["alarmClasses"] = AlarmClasses(a, !isClassic);
+            d["discreteAlarms"] = Alarms(a, "HmiDiscreteAlarmData");
+            d["analogAlarms"] = Alarms(a, "HmiAnalogAlarmData");
             d["screens"] = isClassic ? classic.Screens(a) : Screens(a);
             d["textLists"] = TextLists(a, isClassic);
             d["cycles"] = Cycles(a);
@@ -302,6 +327,8 @@ internal sealed class Hmi
                         al["limit"] = lim.Get("LimitValueConstant");
                     }
             }
+            else
+                d["parameterSetTypes"] = new HmiParameterSets(m).Types(name => Of(a, name));
             d["opcUaAlarmTypes"] = OpcUaAlarmTypes(a);
             d["systemTags"] = L(Py.Sorted(Of(a, "HmiSystemTagData").Select(k => p.Name(k) ?? "")));
             d["counts"] = PyDict.Of("systemTags", (long)Of(a, "HmiSystemTagData").Count,
@@ -666,7 +693,7 @@ internal sealed class Hmi
         return L(Py.Sorted(outl, x => Py.T(x["group"], Py.Or(x["name"], ""))));
     }
 
-    public List<object?> AlarmClasses(string app)
+    public List<object?> AlarmClasses(string app, bool unified)
     {
         var outl = new List<PyDict>();
         foreach (var c in Of(app, "HmiAlarmClassData"))
@@ -674,9 +701,50 @@ internal sealed class Hmi
             var pe = m.Rel1(c, "HmiOnlyAlarmClassPeAlarmClassRelation");
             var cid = pe is not null ? p.Attr(pe, "IAlarmClassData", "Id") : null;
             cid ??= p.Attr(c, "IHmiAlarmClassAttributes", "Id_ForInstanceFilter");
-            outl.Add(PyDict.Of("name", p.Name(c), "id", cid, "key", c));
+            // the common alarm classes of the project have no number of their own, but a global one
+            if (Py.Eq(cid, 0))
+                cid = p.Targets(c).Where(k => p.IsA(k, "AlarmClassData")).Select(k => p.Attr(k, "IAlarmClassData", "GlobalId"))
+                    .FirstOrDefault(g => g is not null && !Py.Eq(g, 0)) ?? cid;
+            var d = PyDict.Of("name", p.Name(c), "id", cid);
+            if (unified)
+                AlarmClassSettings(c, d);
+            d["key"] = c;
+            outl.Add(d);
         }
         return L(Py.Sorted(outl, x => Py.T(x["id"] ?? (object)(1L << 30), Py.Or(x["name"], ""))));
+    }
+
+    /// <summary>Priority, state machine, display name and the look of every state of a WinCC Unified alarm class.</summary>
+    void AlarmClassSettings(string c, PyDict d)
+    {
+        var classes = p.Targets(c).Where(k => p.IsA(k, "AlarmClassData")).ToList(); // a common alarm class: also the one of the project
+        var a = p.Sets(c).Set("IHmiAlarmClassAttributes");
+        var il = p.Sets(c).Set("IILHmiAlarmClassAttributes");
+        d["priority"] = p.Attr(classes.FirstOrDefault(), "IAlarmClassData", "Priority");
+        d["stateMachine"] = a.Get("AcknowledgementModel") is string model ? StateMachines.GetValueOrDefault(model, model) : null;
+        d["displayName"] = ClassDisplayName(classes);
+        var states = new PyDict();
+        foreach (var (state, prefix) in AlarmStates)
+        {
+            string? Of(string name) => (a.Get(prefix + name) ?? il.Get(prefix + name)) is byte[] b ? HmiClassic.Color(b) : null;
+            var (back, text) = (Of("BackColor"), Of("TextColor"));
+            if (back is not null || text is not null)
+                states[state] = PyDict.Of("backColor", back, "textColor", text, "flashing", a.Get(prefix + "Flashing") ?? false);
+        }
+        d["states"] = states;
+    }
+
+    /// <summary>Display name of an alarm class in every project language; a language without an entry shows the
+    /// language-neutral text.</summary>
+    PyDict ClassDisplayName(List<string> classes)
+    {
+        var texts = classes.SelectMany(k => p.Targets(k)).Where(k => p.IsA(k, "CoreText"))
+            .Select(k => m.CoreTextOf(p.Attr(k, "ICoreTextRepository", "Text"))).FirstOrDefault(t => t.Any(x => Py.Bool(x.Value))) ?? new PyDict();
+        var res = new PyDict();
+        foreach (var language in Languages())
+            if (Py.Or(texts.Get(language), texts.Get("65535")) is string { Length: > 0 } text)
+                res[language] = text;
+        return Plain(res);
     }
 
     PyDict TextOf(string alarm)
@@ -811,10 +879,10 @@ internal sealed class Hmi
                         {
                             var end = p0 + (jj + 1 < cnt ? offs[jj + 1] : total);
                             var seg = Py.Slice(b, p0 + offs[jj], end);
-                            var g = Py.Find(seg, "_Guid"u8.ToArray());
-                            var q = g >= 0 ? Py.Find(seg, [0x18, 0, 0, 0], g) : -1;
-                            if (q >= 0 && Py.Slice(seg, q + 20, q + 21) is [0x05])
-                                refs.Add(Py.T("ref", Py.Slice(seg, q + 21, q + 25)));
+                            // the property Text (id 4f02) of the item; its reference is as long as the id needs (3 bytes for a small one)
+                            foreach (var (name, _, v) in Nested(seg))
+                                if (name is [0x4F, 0x02] && Attrs.ReadVar(v, 0).Value is { } r)
+                                    refs.Add(Py.T("ref", r));
                         }
                         outd[prop.Name] = refs;
                         break;
@@ -851,9 +919,21 @@ internal sealed class Hmi
         {
             blob ??= [];
             long p = 0;
-            if (!(blob.Length > 0 && blob[0] == 0))
+            if (!(blob.Length > 0 && blob[0] is 0 or 1))
                 p = Attrs.Varint(blob, 0).End;
-            p += 1 + 4 + 9 + 10 + 4;
+            var compressed = blob[p] == 1;
+            p += 1 + 4 + 9 + 10;
+            if (compressed)
+            {
+                // large values: the length of the data and the data itself in zlib format
+                using var z = new ZLibStream(new MemoryStream(Py.Slice(blob, Attrs.Varint(blob, p).End, blob.Length)), CompressionMode.Decompress);
+                using var data = new MemoryStream();
+                z.CopyTo(data);
+                blob = data.ToArray();
+                blob = Py.Slice(blob, 0, Bin.U32(blob, 0)); // zeros after the data
+                p = 0;
+            }
+            p += 4;
             var cnt = Bin.U32(blob, p);
             Bin.U32(blob, p + 4);
             p += 8;
@@ -899,7 +979,7 @@ internal sealed class Hmi
             }
             return outl;
         }
-        catch (Exception e) when (Attrs.IsDecodeError(e))
+        catch (Exception e) when (Attrs.IsDecodeError(e) || e is InvalidDataException)
         {
             return [];
         }
@@ -1412,7 +1492,9 @@ internal sealed class Hmi
         return LangSplit.Split(Py.Bool(order) ? (string)order! : "").Select(Py.Strip).Where(x => x.Length > 0).ToList();
     }
 
-    /// <summary>HMI languages (OnlineLanguageOrder of the current or the first HmiLanguageAndFontSettingsData).</summary>
+    /// <summary>Languages a text without an entry of its own shows its default text in: the runtime languages
+    /// (OnlineLanguageOrder of the current or the first HmiLanguageAndFontSettingsData) and the active project
+    /// languages, as in TIA Portal.</summary>
     public List<string> Languages()
     {
         if (langs is null)
@@ -1427,9 +1509,13 @@ internal sealed class Hmi
                     break;
                 }
             }
+            langs = WithProjectLanguages(langs);
         }
         return langs;
     }
+
+    List<string> WithProjectLanguages(List<string> runtime) => p.OfType("ProjectData").FirstOrDefault() is { } project
+        ? runtime.Union(p.Targets(project, "UsedCultures").Select(m.Culture)).ToList() : runtime;
 
     public List<object?> Screens(string app)
     {
@@ -1439,12 +1525,42 @@ internal sealed class Hmi
             var props = ScreenProperties(k);
             var layers = Layers(k);
             var (events, dyn) = OwnScripts(k);
-            outl.Add(PyDict.Of("name", Core(k).Get("Name"), "group", m.FolderPath(k), "width", props.Get("Width"), "height", props.Get("Height"),
+            var d = PyDict.Of("name", Core(k).Get("Name"), "group", m.FolderPath(k), "width", props.Get("Width"), "height", props.Get("Height"),
                 "backColor", props.Get("BackColor"), "layers", layers, "items", L(Items(k, layers)), "events", events,
-                "dynamizations", dyn, "scriptModule", ScriptModuleOf(k), "key", k));
+                "dynamizations", dyn, "scriptModule", ScriptModuleOf(k), "key", k);
+            // new in V21.1
+            if (p.Sets(k).Set("IPropertyExpandoAttributes").Get("\x2f\x03") is bool resize)
+                d["automaticResize"] = resize;
+            if (FunctionKeys(k) is { Count: > 0 } keys)
+                d["functionKeys"] = keys;
+            outl.Add(d);
         }
         return L(Py.Sorted(outl, x => Py.T(x["group"], Py.Or(x["name"], ""))));
     }
+
+    /// <summary>Function keys of a screen (V21.1): key, colour of its LED, text and the tags that are set while it is
+    /// pressed. Their events are among the events of the screen (KeyDown_F1).</summary>
+    List<object?> FunctionKeys(string screen)
+    {
+        var outl = new List<(int Code, PyDict Key)>();
+        foreach (var entry in HmiExpando.Items(p.Sets(screen).Set("IPropertyExpandoAttributes").Get("\x23\x03") as byte[]))
+        {
+            var f = HmiExpando.Fields(entry);
+            if (f.GetValueOrDefault("\x0c\x03") is not { Length: >= 2 } code)
+                continue;
+            var key = Bin.U16(code, 0); // virtual key code, F1 = 112
+            outl.Add((key, PyDict.Of("name", $"F{key - 111}",
+                "keyColor", f.GetValueOrDefault("\x21\x03") is { Length: >= 8 } color ? HmiClassic.Color(color[..8]) : null,
+                "text", HmiExpando.Text(f.GetValueOrDefault("\x22\x03")) is { } text ? ResolveText(References(screen), Py.T("ref", Py.Utf8Bytes(text)), screen) : new PyDict(),
+                "pressedStateTags", PressedStateTags(screen, f.GetValueOrDefault("\x7f\x02")))));
+        }
+        return [.. outl.OrderBy(x => x.Code).Select(x => x.Key)];
+    }
+
+    /// <summary>Tags of a button or function key that are set while it is pressed, each with the number of its bit.</summary>
+    List<object?> PressedStateTags(string owner, byte[]? blob) => [.. HmiExpando.Items(blob).Select(HmiExpando.Fields).Select(f =>
+        PyDict.Of("tag", HmiExpando.Reference(p, owner, "IReferenceExpandoAttributes", f.GetValueOrDefault("M")),
+            "bit", f.GetValueOrDefault("\x7e\x02") is { Length: > 0 } bit ? (long)bit[0] : 0L))];
 
     /// <summary>The layers of a screen (expando 'K\x02'): index, name, guid, esVisible.</summary>
     public List<object?> Layers(string screen)
@@ -1485,6 +1601,7 @@ internal sealed class Hmi
             if (Py.Bool(l.Get("guid")))
                 layerIndex[l["guid"]] = l["index"];
         var items = ScreenItems(screen);
+        Dictionary<string, string?>? ids = null;
         for (var z = 0; z < items.Count; z++)
         {
             var k = items[z];
@@ -1528,12 +1645,24 @@ internal sealed class Hmi
             }
             var events = scripts.Where(s => !IsTrigger(s)).Cast<object?>().ToList();
             var parent = m.Rel1(k, "ContainerParent");
-            outl.Add(PyDict.Of("name", c.Get("Name"), "type", c.Get("Subtype"), "left", props.Get("Left", 0L),
+            var d = PyDict.Of("name", c.Get("Name"), "type", c.Get("Subtype"), "left", props.Get("Left", 0L),
                 "width", props.Get("Width"), "height", props.Get("Height"), "backColor", props.Get("BackColor"),
                 "text", text, "properties", props, "tags", tags, "events", events,
                 "dynamizations", dyn, "zIndex", (long)z,
                 "parent", parent is not null ? p.Name(parent) : null,
-                "layerIndex", layerIndex.Get(props.Get("Layer")), "key", k));
+                "layerIndex", layerIndex.Get(props.Get("Layer")), "key", k);
+            if (PressedStateTags(k, p.Sets(k).Set("IPropertyExpandoAttributes").Get("\x7f\x02") as byte[]) is { Count: > 0 } pressed)
+                d["pressedStateTags"] = pressed;
+            if (Short(k) == "ILLayoutContainerData")
+            {
+                ids ??= items.Where(i => HmiContainers.ItemId(p, i) is not null)
+                    .GroupBy(i => HmiContainers.ItemId(p, i)!).ToDictionary(g => g.Key, g => (string?)p.Name(g.First()));
+                if (HmiContainers.Container(p, k, c.Get("Subtype") as string, ids) is { } container)
+                    d["container"] = container;
+            }
+            if (HmiContainers.ItemLayout(p, k) is { } layout)
+                d["layout"] = layout;
+            outl.Add(d);
         }
         return Py.Sorted(outl, x => Py.Or(x["name"], ""));
     }
@@ -1727,12 +1856,12 @@ internal sealed class Hmi
             if (kind == "HmiStructureMemberTagData")
             {
                 parts.Add("." + name);
-                t = m.Rel1(t, "MembersInverse");
+                t = m.Rel1(t, "MembersInverse") ?? m.Rel1(t, "TRefParent");
             }
             else if (kind == "HmiArrayMemberTagData")
             {
                 parts.Add(name.StartsWith('[') ? name : "[" + name + "]");
-                t = m.Rel1(t, "ArrayElementsInverse");
+                t = m.Rel1(t, "ArrayElementsInverse") ?? m.Rel1(t, "TRefParent");
             }
             else
             {
@@ -1828,6 +1957,8 @@ internal sealed class Hmi
             o.Add($"{pad}  Discrete alarm {Py.Str(a["name"])} id={Py.Str(a["id"])} class={Py.Str(a["alarmClass"])} trigger={Py.Str(a["triggerTag"])}.{Py.Str(a["triggerBit"])} {Py.Str(a["triggerMode"])}  {KV(a["text"])}");
         foreach (PyDict a in (List<object?>)sw["analogAlarms"]!)
             o.Add($"{pad}  Analog alarm {Py.Str(a["name"])} id={Py.Str(a["id"])} class={Py.Str(a["alarmClass"])} trigger={Py.Str(a["triggerTag"])} {Py.Str(a["condition"])} {Py.Str(a["limit"])}  {KV(a["text"])}");
+        foreach (PyDict t in (List<object?>)sw.Get("parameterSetTypes", new List<object?>())!)
+            o.Add($"{pad}  Parameter set type {(Py.Bool(t["group"]) ? Py.Str(t["group"]) + "/" : "")}{Py.Str(t["name"])} id={Py.Str(t["id"])}{(Py.Bool(t["dataType"]) ? $" type={Py.Str(t["dataType"])} V{Py.Str(t["dataTypeVersion"])}" : "")}  sets {string.Join(", ", ((List<object?>)t["parameterSets"]!).Cast<PyDict>().Select(x => Py.Str(x["name"])))}");
         foreach (PyDict s in (List<object?>)sw["screens"]!)
         {
             o.Add($"{pad}  Screen {(Py.Bool(s["group"]) ? Py.Str(s["group"]) + "/" : "")}{Py.Str(s["name"])}  {Py.Str(s["width"])}x{Py.Str(s["height"])}{(Py.Bool(s["backColor"]) ? "  BackColor " + Py.Str(s["backColor"]) : "")}");

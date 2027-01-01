@@ -129,6 +129,12 @@ internal static partial class TemplateRenderer
                 (d.Dx, d.Dy) = (1, 0);
         }
         (d.SurBegin, d.SurEnd) = (N(e, "begin-surcharge"), N(e, "end-surcharge"));
+        // V21.1 takes the surcharge of an arc as degrees (runtime 2026-12-30: 7, 9, 12 degrees at label sizes 14, 18, 24)
+        if (d.Arc && s.V211)
+        {
+            var perDegree = Math.PI / 180 * d.R;
+            (d.SurBegin, d.SurEnd) = (d.SurBegin * perDegree, d.SurEnd * perDegree);
+        }
         var g = new XElement(Svg + "g");
         foreach (var scale in e.Elements(Feature + "scale"))
         {
@@ -202,7 +208,7 @@ internal static partial class TemplateRenderer
                     if (th["ThresholdMode"]?.ToString() is not ("Maximum" or "Upper" or "Lower" or "Minimum")) continue;
                     var value = th["Value"] is { } tv ? TemplateExpr.Num(TemplateExpr.FromJson(tv)) : 0;
                     var t = d.At(value);
-                    var ts = new TemplateScope { Hmi = th, Local = s.Local, Param = s.Param, Width = s.Width, Height = s.Height };
+                    var ts = new TemplateScope { Hmi = th, Local = s.Local, Param = s.Param, Width = s.Width, Height = s.Height, V211 = s.V211 };
                     foreach (var c in f.Elements())
                     {
                         if (!Cond(c, s)) continue;
@@ -258,7 +264,10 @@ internal static partial class TemplateRenderer
         bool Keep(int i) => filter.Contains("regular") || (i == 0 && filter.Contains("begin"))
             || (i == pts.Count - 1 && filter.Contains("end")) || (i > 0 && i < pts.Count - 1 && filter.Contains("inner"));
         var full = d.Arc && Math.Abs(Math.Abs(d.Range) - 360) < 1e-6;
-        for (var i = 0; i < pts.Count; i++)
+        var last = double.NaN;
+        var firstKept = Enumerable.Range(0, pts.Count).FirstOrDefault(Keep);
+        // from the scale end to its begin: that order decides which labels V21.1 leaves out
+        for (var i = pts.Count - 1; i >= 0; i--)
         {
             if (!Keep(i)) continue;
             var t = pts[i];
@@ -284,13 +293,51 @@ internal static partial class TemplateRenderer
                 if (size <= 0) size = 14;
                 var m = TemplateExpr.Measure(text, font);
                 var p = d.Point(t, N("offset"));
-                g.Add(new XElement(Svg + "text", new XAttribute("x", Fmt(p.X)), new XAttribute("y", Fmt(p.Y - m.Height / 2 + m.Height * 0.8)),
+                var baseline = p.Y - m.Height / 2 + m.Height * 0.8;
+                if (s.V211 && d.Arc)
+                    (p, baseline) = OutsideLabel(p, new Point(d.Cx, d.Cy), m, size, TemplateExpr.Str(B("alignment-mode")) == "center");
+                else if (s.V211)
+                {
+                    // V21.1: the labels at both ends of a straight scale stay, one in between that would touch its
+                    // neighbour is left out
+                    var room = Math.Floor(d.Dy != 0 ? m.Height : m.Width);
+                    if (i > firstKept && (Math.Round(last) - Math.Round(t) < room || Math.Round(t) - Math.Round(pts[firstKept]) < room)) continue;
+                    last = t;
+                    (p, baseline) = (new Point(p.X + 0.5, p.Y), baseline - 1);
+                }
+                g.Add(new XElement(Svg + "text", new XAttribute("x", Fmt(p.X)), new XAttribute("y", Fmt(baseline)),
                     new XAttribute("fill", Color(B("fill"))), new XAttribute("font-size", Fmt(size)),
                     new XAttribute("font-family", font?["Name"]?.ToString() ?? "SiemensSans"),
                     new XAttribute("font-weight", font?["Weight"]?.ToString() ?? "Normal"),
                     new XAttribute("text-anchor", "middle"), text));
             }
         }
+    }
+
+    /// <summary>Position (middle of the text, base line) of a label on an arc in V21.1: the offset is the inner end of
+    /// the label instead of its centre. Measured in the runtime (2026-12-30; gauges with label sizes 14 to 24, clocks of
+    /// 120 to 300 px with 14, 22, 30). Without alignment-mode (gauge) a corner of the text lies on the point; with
+    /// "center" (clock) the text moves outwards until it is clear of the circle, on a small dial less far.</summary>
+    private static (Point Middle, double Baseline) OutsideLabel(Point p, Point centre, Size text, double size, bool centred)
+    {
+        double dx = p.X - centre.X, dy = p.Y - centre.Y, r = Math.Sqrt(dx * dx + dy * dy);
+        if (r < 1e-6) return (p, p.Y + text.Height * 0.3);
+        double ux = Math.Abs(dx / r), uy = Math.Abs(dy / r), hw = text.Width / 2, hh = text.Height / 2;
+        const double axis = 0.02;
+        if (!centred)
+            return (new Point(p.X + (ux < axis ? 0 : Math.Sign(dx) * hw), p.Y),
+                uy < axis ? p.Y + text.Height * 0.2 : dy < 0 ? p.Y : p.Y + 0.76 * size - 2.4);
+        double push;
+        if (ux < axis) push = hh;
+        else if (uy < axis) push = hw;
+        else
+        {
+            var across = Math.Abs(hw * uy - hh * ux);
+            var ratio = r / size;
+            push = (hw * ux + hh * uy) * Math.Max(0.25, 1 - Math.Min(1.25, 0.3 + 4.5 * across / size) / (ratio * ratio));
+        }
+        var y = p.Y + dy / r * push;
+        return (new Point(p.X + dx / r * push, y), y + text.Height * 0.2);
     }
 
     /// <summary>Pole marker: its content (content-width × content-height) placed at position t and offset, aligned
@@ -327,6 +374,9 @@ internal static partial class TemplateRenderer
             else
                 (rx, ry) = (x, y);
         }
+        // V21.1 turns the pointer of a gauge with the dial (runtime 2026-12-30)
+        else if (d.Arc && s.V211)
+            angle += Math.Atan2(p.Y - d.Cy, p.X - d.Cx) * 180 / Math.PI + 90;
         g.Add(angle != 0
             ? new XElement(Svg + "g", new XAttribute("transform", $"rotate({Fmt(angle)} {Fmt(rx)} {Fmt(ry)})"), box)
             : box);

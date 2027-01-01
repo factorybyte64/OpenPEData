@@ -48,7 +48,7 @@ public sealed partial class S7CommPlusConnection
     public Task<IReadOnlyList<OnlineAlarm>> ReadAlarmsAsync(bool german = false, CancellationToken cancellationToken = default) =>
         RunAsync("read the alarms", async ct =>
         {
-            int lcid = german ? 0x0407 : 0x0409;
+            int lcid = Lcid(TextLanguage) ?? (german ? 0x0407 : 0x0409);
             var alarms = await _client.ReadActiveAlarmsAsync(ct).ConfigureAwait(false);
             return (IReadOnlyList<OnlineAlarm>)alarms.Select(a =>
             {

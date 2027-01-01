@@ -1,5 +1,6 @@
 #pragma warning disable CS8600, CS8602
 using System.Xml.Linq;
+using OpenPEData.Internal.SimaticMl;
 using OpenPEData.Projects.Tia.Runtime;
 
 namespace OpenPEData.Projects.Tia.Model;
@@ -11,7 +12,7 @@ namespace OpenPEData.Projects.Tia.Model;
 /// instance), wires, all from 21.</summary>
 internal sealed partial class Code
 {
-    public static readonly XNamespace FlgNs = "http://www.siemens.com/automation/Openness/SW/NetworkSource/FlgNet/v5";
+    public static readonly XNamespace FlgNs = SimaticMlDialect.V21.FlgNetNs;
 
     static XElement X(string name, params object?[] content) => new(FlgNs + name, content.Where(c => c is not null));
 
@@ -32,7 +33,7 @@ internal sealed partial class Code
         return outl;
     }
 
-    public static readonly XNamespace GraphNs = "http://www.siemens.com/automation/Openness/SW/NetworkSource/Graph/v6";
+    public static readonly XNamespace GraphNs = SimaticMlDialect.V21.GraphNs;
 
     static XElement G(string name, params object?[] content) => new(GraphNs + name, content.Where(c => c is not null));
 
@@ -48,7 +49,8 @@ internal sealed partial class Code
     /// a LAD/FBD unit each for supervision and interlock, per transition one LAD/FBD unit. Which unit belongs to which step
     /// is in the ident entry of the step (CS/C NID = unit RefID, AK = Actions, Supervision, Interlock or Transition). Step
     /// and transition names are the static members (G7_StepPlus_V6, G7_TransitionPlus_V6); the step times are their start
-    /// values T_MAX and T_WARN.</summary>
+    /// values T_MAX and T_WARN. The alarm texts of supervisions and interlocks are in two system text lists of the block
+    /// (SYSTEM_SupervisionAlarmTexts…, SYSTEM_InterlockAlarmTexts…; one range per step number).</summary>
     XElement GraphSimaticMl(string block, string seqKey, XElement gs, List<(object? Ref, string K, XElement? Root)> units, Idents idents)
     {
         var byRef = new Dictionary<long, (object? Ref, string K, XElement? Root)>();
@@ -70,10 +72,24 @@ internal sealed partial class Code
                     r[ak] = Py.ParseInt(Et.Get(c, "NID")!);
             return r;
         }
-        XElement SubNet(string kind, Dictionary<string, long> roles, string role)
+        Dictionary<long, PyDict> AlarmTexts(string kind)
+        {
+            var r = new Dictionary<long, PyDict>();
+            foreach (var list in m.Sources(block, "ReferenceBy2").Where(k => p.TypeName(k) == "SystemTextRangeListData"
+                && p.Name(k)?.StartsWith("SYSTEM_" + kind + "AlarmTexts", StringComparison.Ordinal) == true))
+                foreach (var e in p.Targets(list, "Entries"))
+                    if (p.Attr(e, "IRangeData", "RangeFrom") is { } from)
+                        r[Py.Long(from)] = m.CoreTextOf(p.Attr(e, "IRangeData", "Text"));
+            return r;
+        }
+        Dictionary<long, PyDict> supervisionTexts = AlarmTexts("Supervision"), interlockTexts = AlarmTexts("Interlock");
+        XElement SubNet(string kind, Dictionary<string, long> roles, string role, PyDict? alarmText = null)
         {
             (object? Ref, string K, XElement? Root) u = roles.TryGetValue(role, out var ur) && byRef.TryGetValue(ur, out var x) ? x : default;
             var e = G(kind, new XAttribute("ProgrammingLanguage", LangName(u.K is null ? null : p.Attr(u.K, "ICompileUnitData", "ProgrammingLanguage"))));
+            var texts = (alarmText ?? []).Where(kv => !Py.Eq(kv.Key, "65535") && Py.Bool(kv.Value)).OrderBy(kv => Py.Str(kv.Key), StringComparer.Ordinal).ToList();
+            if (texts.Count > 0)
+                e.Add(G("AlarmText", texts.Select(kv => G("MultiLanguageText", new XAttribute("Lang", Py.Str(kv.Key)), Py.Str(kv.Value)))));
             if (u.Root is not null && Et.Local(u.Root) == "FlgNet")
                 e.Add(InGraphNs(FlgNetSimaticMl(u.Root, u.Ref, idents)));
             return e;
@@ -85,7 +101,8 @@ internal sealed partial class Code
             var rid = Py.ParseInt(Et.Get(st, "RefId")!);
             var name = (string?)idents.Get(rid)?.Get("name") ?? "";
             var roles = Roles(rid);
-            var step = G("Step", new XAttribute("Number", Py.ParseInt(Et.Get(st, "UId")!) - 100000),
+            var number = Py.ParseInt(Et.Get(st, "UId")!) - 100000;
+            var step = G("Step", new XAttribute("Number", number),
                 new XAttribute("Init", Et.Get(st, "Init") == "true" ? "true" : "false"), new XAttribute("Name", name));
             if (Start(name, "T_MAX") is { } tmax)
                 step.Add(new XAttribute("MaximumStepTime", tmax));
@@ -121,8 +138,8 @@ internal sealed partial class Code
                 actions.Add(ae);
             }
             step.Add(actions);
-            step.Add(G("Supervisions", SubNet("Supervision", roles, "Supervision")));
-            step.Add(G("Interlocks", SubNet("Interlock", roles, "Interlock")));
+            step.Add(G("Supervisions", SubNet("Supervision", roles, "Supervision", supervisionTexts.GetValueOrDefault(number))));
+            step.Add(G("Interlocks", SubNet("Interlock", roles, "Interlock", interlockTexts.GetValueOrDefault(number))));
             steps.Add(step);
         }
         var trans = G("Transitions");
@@ -152,9 +169,10 @@ internal sealed partial class Code
         var title = m.Comment(seqKey);
         var ct = m.Rel1(seqKey, "CompileUnitComment");
         var comment = ct is not null ? m.CoreTextOf(p.Attr(ct, "ICoreTextRepository", "Text")) : new PyDict();
-        // an empty sequence comment is exported as one empty text in the first project language
+        // an empty sequence comment is exported as an empty text in every project language
         if (comment.Count == 0 && m.ProjectLanguages(p.OfType("ProjectData").FirstOrDefault())?.Get("active") is List<object?> { Count: > 0 } langs)
-            comment[langs[0]] = null;
+            foreach (var culture in langs.OrderBy(l => Py.Str(l), StringComparer.Ordinal))
+                comment[culture!] = null;
         XElement Texts(string tag, PyDict d, bool keepEmpty) => G(tag, d.Where(kv => keepEmpty || Py.Bool(kv.Value))
             .Select(kv => G("MultiLanguageText", new XAttribute("Lang", Py.Str(kv.Key)), Py.Bool(kv.Value) ? Py.Str(kv.Value) : null)));
         var addInfo = units.FirstOrDefault(u => u.Root is not null && Et.Local(u.Root) == "AddInfos").Root;
@@ -305,8 +323,8 @@ internal sealed partial class Code
             foreach (var c in Et.Kids(w))
             {
                 var ct = Et.Local(c);
-                if (ct == "Powerrail")
-                    we.Add(X("Powerrail"));
+                if (ct is "Powerrail" or "Openbranch")
+                    we.Add(X(ct));
                 else if (ct == "OCon")
                 {
                     var u = Uid(c);
@@ -345,10 +363,13 @@ internal sealed partial class Code
         return kind switch
         {
             "InterfaceAccess" or "MultInstAccess" => "LocalVariable",
-            "GlobalAccess" or "AufDBBlock" or "DepDBBlock" => "GlobalVariable",
+            "GlobalAccess" or "AufDBBlock" or "DepDBBlock" or "SimaticStorage" => "GlobalVariable",
             "SimpleAccess" => Py.Bool(e.Get("name")) ? "GlobalVariable" : "Address",
+            // not resolved yet (block not compiled since import): Openness exports the scope of the name
+            "Ident" => Py.Eq(e.Get("scope"), "Global") ? "GlobalVariable" : "LocalVariable",
             "LocalConstant" => "LocalConstant",
             "GlobalConstant" => "GlobalConstant",
+            "NamedValue" => "NamedValueConstant",
             "Label" => "Label",
             _ => kind ?? "",
         };
@@ -374,6 +395,7 @@ internal sealed partial class Code
                 }
             case "LocalConstant":
             case "GlobalConstant":
+            case "NamedValueConstant":
                 a.Add(X("Constant", new XAttribute("Name", e.Get("name") ?? "")));
                 break;
             case "Label":

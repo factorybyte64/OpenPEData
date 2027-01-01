@@ -9,6 +9,9 @@ namespace OpenPEData.Online.S7CommPlus;
 /// <param name="Comment">Block comment, if the CPU delivered one.</param>
 internal sealed record BlockInfo(string Type, int Number, string Name, uint RelationId, uint ClassId, string? Comment)
 {
+    /// <summary>The comment by the culture of its language.</summary>
+    public IReadOnlyDictionary<string, string> Comments { get; init; } = new Dictionary<string, string>();
+
     /// <summary>
     /// Map the RelId area (high word) to the block type. Observed values:
     /// 0x8A0E DB (class 2574), 0x8A12 FB (class 2578), 0x8A32 OB (class 2647), 0x89FD UDT (class 3932).

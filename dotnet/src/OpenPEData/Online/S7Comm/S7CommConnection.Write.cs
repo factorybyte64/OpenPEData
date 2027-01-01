@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -13,8 +14,11 @@ public sealed partial class S7CommConnection
     /// <summary>Order number of S7-PLCSIM (V5): the simulation may be written even when it simulates a fail-safe or H CPU.</summary>
     internal bool IsSimulation => OrderNumber?.StartsWith("6ES7 841", StringComparison.Ordinal) == true;
 
-    /// <summary>Fail-safe CPU by order number: the letter after the digit behind the hyphen is F (6ES7 315-2FJ14, 6ES7 151-7FA21).</summary>
-    internal static bool IsFailSafeOrder(string? order) => order is { Length: > 10 } o && o[8] == '-' && o[10] == 'F';
+    /// <summary>Fail-safe CPU by order number: the letter after the digit behind the hyphen is F (6ES7 315-2FJ14, 6ES7 151-7FA21);
+    /// S7-1200: the second letter is F (6ES7 214-1AF40); S7-1500: F, S, G, U, W and J, drive controllers, software controllers.</summary>
+    internal static bool IsFailSafeOrder(string? order) =>
+        order is { Length: > 10 } o && o[8] == '-' && o[10] == 'F' ||
+        order is not null && Regex.IsMatch(order.Trim(), @"^6(?:ES7|AG1|AG2)\s?(?:21\d-\d[A-Z]F|51\d-\d[FSGUWJ]|58\d-\dF|615-|67[27]-\d[FSUW])", RegexOptions.CultureInvariant);
 
     /// <summary>H (fault-tolerant) CPU by order number: 6ES7 41x-4H…/5H…/3H….</summary>
     internal static bool IsHighAvailabilityOrder(string? order) => order is { Length: > 10 } o && o[8] == '-' && o[10] == 'H';

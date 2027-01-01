@@ -142,6 +142,47 @@ public static class ArchitectureTests
         c.Done();
     }
 
+    /// <summary>Types that may look at the TIA Portal version number: the version itself, the profiles and dialects that
+    /// hold what differs per version, and the places that tell or check the version of a file.</summary>
+    static readonly string[] VersionAware =
+    [
+        "OpenPEData.Projects.Tia.TiaVersion",
+        "OpenPEData.Projects.Tia.TiaProjectInfo",
+        "OpenPEData.Projects.Tia.Format.VersionProfile",
+        "OpenPEData.Internal.SimaticMl.SimaticMlDialect",
+    ];
+
+    /// <summary>What differs between TIA Portal versions is data in a profile or dialect, never a comparison of version
+    /// numbers in the code that reads or writes (no "if (version &lt; V18)" scattered through the readers).</summary>
+    [Test]
+    public static void VersionsAreComparedOnlyInProfiles()
+    {
+        var c = new Check("version comparisons");
+        var version = typeof(OpenPEData.Projects.Tia.TiaVersion);
+        string[] comparing = ["get_Major", "get_Minor", "CompareTo", "Equals", "op_Equality", "op_Inequality", "GetHashCode"];
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var methods = 0;
+        foreach (var t in Library.GetTypes())
+        {
+            var outer = t;
+            while (outer.DeclaringType is not null)
+                outer = outer.DeclaringType;
+            if (VersionAware.Contains(outer.FullName))
+                continue;
+            foreach (var m in t.GetMembers(all).OfType<MethodBase>())
+            {
+                if (m.GetMethodBody() is not { } body)
+                    continue;
+                methods++;
+                foreach (var used in BodyMembers(m, body).OfType<MethodBase>())
+                    if (used.DeclaringType == version && comparing.Contains(used.Name))
+                        c.Fail($"{t.FullName}.{m.Name} compares TIA Portal versions ({used.Name}); put the difference into the version profile");
+            }
+        }
+        c.True(methods > 1000, "method bodies scanned");
+        c.Done();
+    }
+
     [Test]
     public static void PublicApiIsTheFixedList()
     {
@@ -280,11 +321,30 @@ public static class ArchitectureTests
     /// <summary>The types a method body names: owners of called methods and used fields, and type operands.</summary>
     static IEnumerable<Type> BodyTypes(MethodBase m, MethodBody body)
     {
+        var result = new List<Type>();
+        foreach (var member in BodyMembers(m, body))
+        {
+            if (member is Type type)
+                result.Add(type);
+            else if (member.DeclaringType is { } owner)
+            {
+                result.Add(owner);
+                result.AddRange(SignatureTypes(member));
+                if (member is MethodBase { IsGenericMethod: true } gm)
+                    result.AddRange(gm.GetGenericArguments());
+            }
+        }
+        return result;
+    }
+
+    /// <summary>The types, methods and fields a method body refers to.</summary>
+    static List<MemberInfo> BodyMembers(MethodBase m, MethodBody body)
+    {
         var il = body.GetILAsByteArray()!;
         var module = m.Module;
         var typeArgs = m.DeclaringType is { IsGenericType: true } d ? d.GetGenericArguments() : null;
         var methodArgs = m.IsGenericMethod ? m.GetGenericArguments() : null;
-        var result = new List<Type>();
+        var result = new List<MemberInfo>();
         for (var i = 0; i < il.Length;)
         {
             short code = il[i++];
@@ -326,15 +386,8 @@ public static class ArchitectureTests
                     {
                         break;
                     }
-                    if (member is Type type)
-                        result.Add(type);
-                    else if (member?.DeclaringType is { } owner)
-                    {
-                        result.Add(owner);
-                        result.AddRange(SignatureTypes(member));
-                        if (member is MethodBase { IsGenericMethod: true } gm)
-                            result.AddRange(gm.GetGenericArguments());
-                    }
+                    if (member is not null)
+                        result.Add(member);
                     break;
                 default:
                     i += 4;   // InlineBrTarget, InlineI, InlineString, InlineSig, ShortInlineR

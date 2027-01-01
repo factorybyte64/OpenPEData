@@ -15,7 +15,8 @@ public enum NodeKind
     // OpenPEData views at the top level of the tree
     Overview, BlockList, TagList, AlarmList, Export,
     // a connected CPU, next to the project
-    Online, OnlineStatus, OnlineStation, OnlineBlocks, OnlineBlock, OnlineTags, OnlineDiagnostics,
+    Online, OnlineStation, OnlineBlocks, OnlineBlock, OnlineTags, OnlineTagGroup, OnlineDiagnostics,
+    OnlineConfiguration, OnlineIoSystem, OnlineDevice, OnlineModule,
     // code blocks read from a folder, next to the project
     BlockFiles, BlockFile,
     // a STEP 7 project
@@ -55,7 +56,10 @@ public sealed class TreeNode : INotifyPropertyChanged
     public ObservableCollection<TreeNode> Children { get; } = [];
     public TreeNode? Parent { get; private set; }
 
-    public string Glyph => Kind switch
+    /// <summary>An icon of its own for a node whose kind stands for several things; null: the icon of the kind.</summary>
+    public string? Icon { get; set; }
+
+    public string Glyph => Icon ?? Kind switch
     {
         NodeKind.Project => "",
         NodeKind.Folder or NodeKind.BlocksFolder or NodeKind.TagsFolder or NodeKind.TypesFolder
@@ -68,7 +72,7 @@ public sealed class TreeNode : INotifyPropertyChanged
         NodeKind.PlcType => "",
         NodeKind.Screen => "",
         NodeKind.Connections or NodeKind.Network => "",
-        NodeKind.Alarms or NodeKind.PlcSection or NodeKind.Safety or NodeKind.Umac => "",
+        NodeKind.Alarms or NodeKind.PlcSection => "",
         NodeKind.TextLists => "",
         NodeKind.Cycles => "",
         NodeKind.Library => "",
@@ -83,8 +87,7 @@ public sealed class TreeNode : INotifyPropertyChanged
         NodeKind.TagList => "",
         NodeKind.AlarmList => "",
         NodeKind.Online => "\uE839",
-        NodeKind.OnlineStatus => "\uE9D9",
-        NodeKind.OnlineBlocks => "\uE8B7",
+        NodeKind.OnlineBlocks or NodeKind.OnlineTagGroup => "\uE8B7",
         NodeKind.OnlineBlock or NodeKind.BlockFile => "\uE943",
         NodeKind.BlockFiles => "\uE8B7",
         NodeKind.Step7Project => "\uE8F1",
@@ -98,11 +101,33 @@ public sealed class TreeNode : INotifyPropertyChanged
         NodeKind.Step7Subnet => "\uE71B",
         NodeKind.OnlineTags => "\uE8EC",
         NodeKind.OnlineDiagnostics => "\uE7BA",
-        NodeKind.OnlineStation => "\uE772",
+        NodeKind.OnlineStation or NodeKind.OnlineConfiguration or NodeKind.OnlineDevice => "\uE772",
+        NodeKind.OnlineIoSystem => "\uE71B",
+        NodeKind.OnlineModule => "\uE950",
         NodeKind.Export => "",
-        NodeKind.CrossRefs or NodeKind.ProgramInfo => "",
+        NodeKind.CrossRefs => "",
+        NodeKind.ProgramInfo => "\uE9D9",
+        NodeKind.Safety => "\uEA18",
+        NodeKind.Umac => "\uE716",
         _ => "",
     };
+
+    /// <summary>The letters of the icon of a block or data type; null: the symbol <see cref="Glyph"/>.</summary>
+    public string? Tile
+    {
+        get
+        {
+            var address = Kind switch
+            {
+                NodeKind.Block or NodeKind.BlockFile => Suffix,
+                NodeKind.PlcType => "UDT0",
+                NodeKind.OnlineBlock => Tag is OpenPEData.Online.S7CommPlus.OnlineBlock ? Suffix : Name,
+                NodeKind.Step7Block => Name,
+                _ => null,
+            };
+            return address is null ? null : Array.Find(["OB", "FB", "FC", "DB", "UDT", "SFB", "SFC"], t => address.StartsWith(t, StringComparison.Ordinal) && (address.Length == t.Length || char.IsAsciiDigit(address[t.Length])));
+        }
+    }
 
     /// <summary>Detaches the node from its parent (to show it at the top level of the tree).</summary>
     internal void Detach() => Parent = null;
@@ -126,21 +151,6 @@ public sealed class TreeNode : INotifyPropertyChanged
 
     private bool _isSelected;
     public bool IsSelected { get => _isSelected; set => Set(ref _isSelected, value); }
-
-    private bool _isVisible = true;
-    public bool IsVisible { get => _isVisible; set => Set(ref _isVisible, value); }
-
-    /// <summary>Shows nodes whose name contains the text, plus their ancestors; returns true if this subtree matches.</summary>
-    public bool ApplyFilter(string text)
-    {
-        var self = text.Length == 0 || Display.Contains(text, StringComparison.OrdinalIgnoreCase);
-        var any = false;
-        foreach (var c in Children)
-            any |= c.ApplyFilter(self && text.Length > 0 ? "" : text);
-        IsVisible = self || any;
-        if (text.Length > 0 && any) IsExpanded = true;
-        return IsVisible;
-    }
 
     public string PathText
     {
@@ -279,19 +289,22 @@ public static class TreeBuilder
         var hn = station.Add(new TreeNode("Device configuration", NodeKind.Hardware, hw));
         station.Children.Move(station.Children.Count - 1, 0);  // TIA: first child of the station / PLC / HMI
         hn.ListsInTree.UnionWith(["items", "safety"]);
-        void Items(TreeNode parent, JsonNode? items)
+        void Items(TreeNode parent, JsonNode? items, JsonNode? of)
         {
             foreach (var it in Arr(items))
             {
-                var pos = it["positionNumber"]?.ToString();
-                var info = Str(it["orderNumber"]) ?? Str(it["typeName"]) ?? Str(it["subtype"]);
-                var n = parent.Add(new TreeNode(Str(it["name"]) ?? "?", NodeKind.HwItem, it,
-                    string.IsNullOrEmpty(pos) ? info : $"{pos}: {info}"));
-                n.ListsInTree.Add("items");
-                Items(n, it["items"]);
+                // a part without a face of its own: what is in it belongs to the module
+                if (!IsHardware(it, of))
+                {
+                    if (!IsVirtual(it)) Items(parent, it["items"], of);
+                    continue;
+                }
+                var n = parent.Add(new TreeNode(Str(it["name"])?.Trim() ?? "?", NodeKind.HwItem, it, Str(it["typeName"]) ?? Str(it["orderNumber"])));
+                n.ListsInTree.UnionWith(["items", "nodes", "addresses", "partnerPorts"]);
+                Items(n, it["items"], it);
             }
         }
-        Items(hn, hw["items"]);
+        Items(hn, hw["items"], null);
         if (hw["safety"] is JsonObject sf)
         {
             station.Add(new TreeNode("Safety Administration", NodeKind.Safety, sf, Str(sf["programSettings"]?["SafetySystemVersion"])));
@@ -299,25 +312,30 @@ public static class TreeBuilder
         }
     }
 
+    /// <summary>The interface for programs in the CPU, not a connector: all its ports are virtual.</summary>
+    internal static bool IsVirtual(JsonNode item) => Arr(item["items"]).ToList() is { Count: > 0 } parts && parts.All(p => Str(p["subtype"])?.EndsWith(".HSync.Port", StringComparison.Ordinal) == true);
+
+    /// <summary>A rack, a module, an interface or a port, as in the device view; the project also keeps internal parts of a module as
+    /// items. <paramref name="of"/>: the module it is in.</summary>
+    internal static bool IsHardware(JsonNode item, JsonNode? of)
+    {
+        var subtype = Str(item["subtype"]) ?? "";
+        if (subtype.StartsWith("Internal.", StringComparison.Ordinal) || subtype.Contains(".Application.", StringComparison.Ordinal) || IsVirtual(item)) return false;
+        if (of is null) return true;
+        if (Str(item["name"])?.Trim() == Str(of["name"])?.Trim() && !Arr(item["nodes"]).Any()) return false;   // the module itself
+        return !string.IsNullOrEmpty(Str(item["orderNumber"])) || !string.IsNullOrEmpty(Str(item["typeName"])) || Arr(item["nodes"]).Any() || Arr(item["addresses"]).Any()
+            || subtype.Contains("Port", StringComparison.Ordinal) || subtype.Contains("Interface", StringComparison.Ordinal) || subtype.EndsWith(".CardReaderWriter", StringComparison.Ordinal);
+    }
+
+    /// <summary>The parts of a hardware item that have no node of their own.</summary>
+    internal static IEnumerable<JsonNode> HiddenParts(JsonNode item) =>
+        Arr(item["items"]).Where(i => !IsHardware(i, item) && !IsVirtual(i)).SelectMany(i => HiddenParts(i).Prepend(i));
+
     /// <summary>Network view of the project: subnets, IO systems, domains, connections and port interconnections.</summary>
     private static void AddNetwork(TreeNode top, JsonNode project)
     {
-        if (project["network"] is not JsonObject net) return;
-        var data = (JsonObject)net.DeepClone();
-        var links = new JsonArray();
-        foreach (var l in Arr(net["portLinks"]))
-            if (l is JsonArray pair && pair.Count == 2)
-                links.Add(new JsonObject { ["port"] = Str(pair[0]), ["partnerPort"] = Str(pair[1]) });
-        data["portLinks"] = links;
-        var lists = new[] { ("subnets", "Subnets"), ("ioSystems", "IO systems"), ("syncDomains", "Sync and MRP domains"),
-            ("connections", "Connections"), ("portLinks", "Port interconnections") };
-        if (!lists.Any(l => Arr(data[l.Item1]).Any())) return;
-        var n = top.Add(new TreeNode("Devices & networks", NodeKind.Network, data));
-        foreach (var (key, label) in lists)
-        {
-            n.ListsInTree.Add(key);
-            if (Arr(data[key]).Any()) n.Add(Sub(label, NodeKind.Network, data, key));
-        }
+        if (!Arr(project["devices"]).Any()) return;
+        top.Add(new TreeNode("Devices & networks", NodeKind.Network) { Tag = project });
     }
 
     private static bool MinePlc(JsonNode x, string? plcName) => plcName == null || Str(x["plc"]) == plcName;
@@ -332,12 +350,12 @@ public static class TreeBuilder
     private static TreeNode AddPlc(TreeNode parent, JsonNode plc, string? stationName, JsonNode project)
     {
         var n = parent.Add(new TreeNode(stationName ?? Str(plc["name"]) ?? "PLC", NodeKind.Plc, plc, Str(plc["typeName"])));
-        n.ListsInTree.UnionWith(["blocks", "tagTables", "types"]);
+        n.ListsInTree.UnionWith(["blocks", "tagTables", "types", "namedValueTypes"]);
         var plcName = Str(plc["name"]);
 
         var units = Arr(project["plcUnits"]).Where(x => MinePlc(x, plcName)).ToList();
         if (units.Count > 0)
-            n.Add(new TreeNode("Software units", NodeKind.PlcSection, new JsonObject { ["units"] = CloneAll(units) }, units.Count.ToString()));
+            n.Add(new TreeNode("Software units", NodeKind.PlcSection, new JsonObject { ["units"] = CloneAll(units) }, units.Count.ToString()) { Icon = "\uE7B8" });
 
         var blocks = n.Add(new TreeNode("Program blocks", NodeKind.BlocksFolder, plc));
         var bf = new Folders(blocks, NodeKind.BlocksFolder);
@@ -369,6 +387,8 @@ public static class TreeBuilder
         var yf = new Folders(types, NodeKind.TypesFolder);
         foreach (var t in ByName(plc["types"]))
             yf.Get(Str(t["group"])).Add(new TreeNode(Str(t["name"]) ?? "?", NodeKind.PlcType, t));
+        foreach (var t in ByName(plc["namedValueTypes"]))
+            yf.Get(Str(t["group"])).Add(new TreeNode(Str(t["name"]) ?? "?", NodeKind.PlcType, t, Str(t["dataType"])));
         foreach (var t in yf0)
             yf.Get(Str(t["group"])).Add(new TreeNode(Str(t["name"]) ?? "?", NodeKind.PlcType, t, Str(t["type"])));
         yf.Finish();
@@ -384,7 +404,7 @@ public static class TreeBuilder
 
         var opc = Arr(project["plcOpcUaInterfaces"]).Where(x => MinePlc(x, plcName)).ToList();
         if (opc.Count > 0)
-            n.Add(new TreeNode("OPC UA communication", NodeKind.PlcSection, new JsonObject { ["interfaces"] = CloneAll(opc) }, opc.Count.ToString()));
+            n.Add(new TreeNode("OPC UA communication", NodeKind.PlcSection, new JsonObject { ["interfaces"] = CloneAll(opc) }, opc.Count.ToString()) { Icon = "\uE968" });
 
         // read on first selection (parser --proginfo)
         n.Add(new TreeNode("Program info", NodeKind.ProgramInfo, new JsonObject { ["plc"] = plcName }));
@@ -430,8 +450,8 @@ public static class TreeBuilder
     public static void UseHmi(JsonNode hmi) => ScreenRenderer.UseHmi(hmi);
 
     /// <summary>The HMI (WinCC Unified) with its children in the order of the TIA Portal V21 project tree: Device
-    /// configuration (added with the station), Runtime settings, Screens, HMI tags, Connections, HMI alarms, Logs,
-    /// Scripts, Cycles, Text and graphic lists. Nodes without data in the project are left out.</summary>
+    /// configuration (added with the station), Runtime settings, Screens, HMI tags, Connections, HMI alarms, Parameter set
+    /// types, Logs, Scripts, Cycles, Text and graphic lists. Nodes without data in the project are left out.</summary>
     private static TreeNode AddHmi(TreeNode parent, JsonNode hmi, string? stationName)
     {
         var n = parent.Add(new TreeNode(stationName ?? Str(hmi["name"]) ?? "HMI", NodeKind.Hmi, hmi, Str(hmi["typeName"])));
@@ -447,7 +467,7 @@ public static class TreeBuilder
                     rows.Add(new JsonObject { ["section"] = sec.Key, ["setting"] = kv.Key, ["value"] = kv.Value?.DeepClone() });
             var data = new JsonObject { ["runtimeSettings"] = rows };
             if (hmi["runtimeLanguages"] is JsonArray rl && rl.Count > 0) data["runtimeLanguages"] = rl.DeepClone();
-            n.Add(new TreeNode("Runtime settings", NodeKind.PlcSection, data, (rows.Count - 1).ToString()));
+            n.Add(new TreeNode("Runtime settings", NodeKind.PlcSection, data) { Icon = "\uE713" });
         }
 
         UseHmi(hmi);
@@ -471,6 +491,15 @@ public static class TreeBuilder
         n.Add(Sub("Connections", NodeKind.Connections, hmi, "connections"));
         n.Add(Sub("HMI alarms", NodeKind.Alarms, hmi, "discreteAlarms", "analogAlarms", "alarmClasses"));
 
+        var ps = Arr(hmi["parameterSetTypes"]).ToList();
+        if (ps.Count > 0)
+        {
+            var f = n.Add(new TreeNode("Parameter set types", NodeKind.TagsFolder, null, ps.Count.ToString()));
+            var pf = new Folders(f, NodeKind.TagsFolder);
+            foreach (var t in ByName(hmi["parameterSetTypes"]))
+                pf.Get(Str(t["group"])).Add(new TreeNode(Str(t["name"]) ?? "?", NodeKind.PlcSection, t, Arr(t["parameterSets"]).Count() is 1 ? "1 set" : Arr(t["parameterSets"]).Count() + " sets") { Icon = "\uE8FD" });
+        }
+
         // logs: data logs, alarm logs, audit trails, and the logging tags of all HMI tags as one list
         var lt = new JsonArray();
         foreach (var t in Arr(hmi["tagTables"]))
@@ -482,6 +511,7 @@ public static class TreeBuilder
                     lt.Add(o);
                 }
         var logging = Sub("Logs", NodeKind.PlcSection, hmi, "dataLogs", "alarmLogs", "auditTrails");
+        logging.Icon = "\uE81C";
         if (lt.Count > 0) ((JsonObject)logging.Data!)["loggingTags"] = lt;
         if (logging.Data is JsonObject lo && lo.Count > 0) n.Add(logging);
 
@@ -491,13 +521,13 @@ public static class TreeBuilder
         {
             var f = n.Add(new TreeNode("Scripts", NodeKind.TagsFolder, null, sm.Count.ToString()));
             foreach (var m in sm)
-                f.Add(new TreeNode(Str(m["name"]) ?? "?", NodeKind.PlcSection, m, Arr(m["functions"]).Count() + " functions"));
+                f.Add(new TreeNode(Str(m["name"]) ?? "?", NodeKind.PlcSection, m, Arr(m["functions"]).Count() + " functions") { Icon = "\uE943" });
         }
 
         n.Add(Sub("Cycles", NodeKind.Cycles, hmi, "cycles"));
         n.Add(Sub("Text and graphic lists", NodeKind.TextLists, hmi, "textLists", "graphicLists"));
         n.ListsInTree.UnionWith(["connections", "discreteAlarms", "analogAlarms", "alarmClasses", "textLists", "cycles",
-            "dataLogs", "alarmLogs", "auditTrails", "scriptModules", "runtimeLanguages", "graphicLists"]);
+            "dataLogs", "alarmLogs", "auditTrails", "scriptModules", "runtimeLanguages", "graphicLists", "parameterSetTypes"]);
         return n;
     }
 

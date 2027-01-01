@@ -514,6 +514,9 @@ internal static class Faceplates
                 "properties", ip, "parts", Parts(p, key), "dynamizations", it["dynamizations"],
                 "events", ((List<object?>)it["events"]!).Where(e => !Py.Str(((PyDict)e!).Get("kind")).EndsWith(".Trigger", StringComparison.Ordinal)).ToList(),
                 "layerIndex", it["layerIndex"], "zIndex", it["zIndex"], "parent", it["parent"]);
+            foreach (var part in new[] { "container", "layout" })
+                if (it.Get(part) is { } value)
+                    d[part] = value;
             if (inner is not null)
                 d["interface"] = InstanceValues(m, key);
             d["key"] = key;

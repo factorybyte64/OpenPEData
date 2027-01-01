@@ -8,21 +8,21 @@ using OpenPEData.Online.S7CommPlus.Protocol;
 
 namespace OpenPEData.Online.S7CommPlus.Blocks;
 
-/// <summary>A PLC tag (I/Q/M area) read from the CPU, with its absolute address and current value.</summary>
+/// <summary>A PLC tag (inputs, outputs, bit memory, timers, counters) read from the CPU, with its absolute address and current value.</summary>
 internal sealed record CpuTag(string Area, string Name, int Softdatatype, string Address, uint Lid, string? Value, long SortKey)
 {
     /// <summary>Checksum of the symbol, for the item address.</summary>
     public uint SymbolCrc { get; init; }
 
-    public string TypeName => DbReader.SoftdatatypeName(Softdatatype);
+    public string TypeName => Area switch { "T" => "Timer", "C" => "Counter", _ => DbReader.SoftdatatypeName(Softdatatype) };
 }
 
 /// <summary>
-/// Reads the PLC tags (symbol table) of the I, Q and M areas from the CPU, without a project.
-/// The type info of each area (TypeInfo RID 0x9001_0000 / 0x9002_0000 / 0x9003_0000, Explore) holds
+/// Reads the PLC tags (symbol table) of the I, Q, M, T and C areas from the CPU, without a project.
+/// The type info of each area (TypeInfo RID 0x9001_0000 / 0x9002_0000 / 0x9003_0000, timers 0x9005_0000, counters 0x9006_0000, Explore) holds
 /// the tag names (VarNameList), types and addresses (VarTypeList: OffsetInfo byte address, bit in
 /// BitOffsetInfo bits 4-6); the values are read per LID from ControllerArea.ValueActual (3736) of the
-/// area object (IArea 80, QArea 81, MArea 82).
+/// area object (IArea 80, QArea 81, MArea 82, S7Counters 83, S7Timers 84).
 /// </summary>
 internal static class TagReader
 {
@@ -30,6 +30,7 @@ internal static class TagReader
     private static readonly (string area, uint rid, uint ti, string prefix)[] Areas =
     {
         ("I", 80, 0x90010000, "I"), ("Q", 81, 0x90020000, "Q"), ("M", 82, 0x90030000, "M"),
+        ("T", 84, 0x90050000, "T"), ("C", 83, 0x90060000, "C"),
     };
 
     public static async Task<List<CpuTag>> ReadAsync(S7CommPlusClient client, bool withValues, CancellationToken ct = default)
@@ -91,6 +92,7 @@ internal static class TagReader
     public static string Address(string area, VarTypeElement e)
     {
         uint b = e.Offset.OptAddress;
+        if (area is "T" or "C") return $"%{area}{b}";
         if (e.Softdatatype is 1) return $"%{area}{b}.{(e.BitOffsetInfo & 0x70) >> 4}";
         string size = DbReader.SizeOf(e.Softdatatype) switch { 1 => "B", 2 => "W", 4 => "D", 8 => "L", _ => "?" };
         return $"%{area}{size}{b}";
@@ -105,6 +107,7 @@ internal static class TagReader
             float f => f.ToString("R", ci),
             double d => d.ToString("R", ci),
             byte b when sd is 2 => $"16#{b:X2}",
+            ushort s5 when sd is 12 => $"S5T#{DbReader.S5TimeMs(s5)}MS",
             ushort w when sd is 4 => $"16#{w:X4}",
             uint dw when sd is 6 => $"16#{dw:X8}",
             int t when sd is 11 => $"T#{t}MS",

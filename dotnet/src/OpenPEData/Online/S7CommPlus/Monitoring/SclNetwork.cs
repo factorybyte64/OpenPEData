@@ -30,6 +30,8 @@ internal sealed record SclDeferred(List<object> Items);
 /// <summary>An SCL statement with the operands it reads and writes (IntRefData RefIds).</summary>
 internal sealed class SclStatement
 {
+    /// <summary>The statement in the network description.</summary>
+    public XElement? Element { get; init; }
     public required string Kind { get; init; }           // SI: STAss, IF, IFEI, STCAS, STFOR, …
     public required string Text { get; init; }           // first line of the statement as SCL
     public required int Depth { get; init; }
@@ -218,7 +220,7 @@ internal sealed class SclNetwork
             foreach (var e in OwnDescendants(st).Where(e => e.Name.LocalName == "SymVa"))
                 if ((string?)e.Attribute("UId") is { } u && (string?)e.Attribute("SyId") is { } sy && _symToRef.TryGetValue(sy, out var rr)) uidRefs[u] = rr;
             var rhs = si == "STAss" ? st.Elements().Where(e => e.Name.LocalName == "Expression").Skip(1).FirstOrDefault() : null;
-            var s = new SclStatement { Kind = si, Text = Render(st), Depth = depth, Reads = own.Distinct().ToList(), Target = target, UIds = uids, UIdRefs = uidRefs, Rhs = rhs };
+            var s = new SclStatement { Element = st, Kind = si, Text = Render(st), Depth = depth, Reads = own.Distinct().ToList(), Target = target, UIds = uids, UIdRefs = uidRefs, Rhs = rhs };
             Statements.Add(s);
             var bodies = st.Descendants().Where(e => e.Name.LocalName == "Statements" &&
                                                      e.Ancestors().TakeWhile(a => a != st).All(a => a.Name.LocalName != "Statement"))

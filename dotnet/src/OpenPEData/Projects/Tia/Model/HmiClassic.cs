@@ -8,7 +8,8 @@ namespace OpenPEData.Projects.Tia.Model;
 /// <summary>Screens and styles of classic WinCC devices (Comfort Panels, WinCC Runtime Advanced; GraphX model).
 /// Screens are HmiScreenData (screens, templates, slide-in screens),
 /// HmiGlobalElementsScreenData and HmiOverviewScreenData with Target = the HmiApplicationData; screen items are
-/// HmiScreenItemData (Parent = screen, ICoreAttributes.Subtype = Openness type name). Only values stored in the file are
+/// HmiScreenItemData and the types derived from it (GRAPH overview, ProDiag overview, faceplate instance; Parent = screen,
+/// ICoreAttributes.Subtype = Openness type name). Only values stored in the file are
 /// emitted: IHmiScreenItemAttributes (Left, Top, Width, Height, Layer) and the named expando attributes
 /// IHmiScreenItemExpandoAttributes; references (IHmiScreenItemExpandoReferencesAttributes) are resolved to texts, fonts,
 /// tags, style items, graphics and lists. The default values of an item type come from the style items of the device
@@ -260,7 +261,7 @@ internal sealed class HmiClassic
     /// items not on such a chain at the end in key order.</summary>
     List<string> Ordered(string screen)
     {
-        var items = p.Targets(screen, "Children").Where(k => p.Objects.ContainsKey(k) && Short(k) is "HmiScreenItemData" or "HmiScreenModuleInstanceData").Distinct().ToList();
+        var items = p.Targets(screen, "Children").Where(k => p.IsA(k, "HmiScreenItemData")).Distinct().ToList();
         var set = items.ToHashSet();
         var below = new HashSet<string>();
         foreach (var k in items)
@@ -307,7 +308,7 @@ internal sealed class HmiClassic
             }
             var refs = p.Targets(k, "ExpandoReferences");
             var tags = refs.Where(t => Short(t) == "HmiTagData").Select(t => (object?)p.Name(t)).Distinct().ToList();
-            var parent = m.Rel1(k, "ContainerParent") ?? p.Targets(k, "Parent").FirstOrDefault(x => p.Objects.ContainsKey(x) && Short(x) == "HmiScreenItemData");
+            var parent = m.Rel1(k, "ContainerParent") ?? p.Targets(k, "Parent").FirstOrDefault(x => p.IsA(x, "HmiScreenItemData"));
             object text = props.Get("Text") is PyDict tx ? tx : new PyDict();
             var trends = Trends(k);
             outl.Add(PyDict.Of("name", c.Get("Name"), "type", c.Get("Subtype"), "left", props.Get("Left", 0L), "top", props.Get("Top", 0L),

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using OpenPEData.Internal.SimaticMl;
 
 namespace OpenPEData.Online.S7CommPlus.Blocks.Export;
 
@@ -16,8 +17,9 @@ namespace OpenPEData.Online.S7CommPlus.Blocks.Export;
 /// </summary>
 internal sealed class SimaticMlWriter
 {
-    private static readonly XNamespace Itf = "http://www.siemens.com/automation/Openness/SW/Interface/v5";
-    private static readonly XNamespace Graph = "http://www.siemens.com/automation/Openness/SW/NetworkSource/Graph/v6";
+    private static readonly SimaticMlDialect Dialect = SimaticMlDialect.V21;
+    private static readonly XNamespace Itf = Dialect.InterfaceNs;
+    private static readonly XNamespace Graph = Dialect.GraphNs;
 
     private readonly BlockModel _b;
     private readonly Dictionary<string, XElement> _idents = new();
@@ -76,7 +78,7 @@ internal sealed class SimaticMlWriter
             new XElement("AttributeList", new XElement("NetworkSource", Sequence(sequence, net)), new XElement("ProgrammingLanguage", "GRAPH"))));
         objects.Add(Text("Title", b.Title));
         block.Add(objects);
-        return new XElement("Document", new XElement("Engineering", new XAttribute("version", "V21")), block);
+        return Dialect.Document(block);
     }
 
     private XElement? Text(string composition, Dictionary<string, string> texts) => texts.Count == 0 ? null
@@ -105,6 +107,9 @@ internal sealed class SimaticMlWriter
         var e = new XElement(Itf + "Member", new XAttribute("Name", m.Name), new XAttribute("Datatype", m.Type));
         if (m.LibVersion is not null) e.Add(new XAttribute("Version", m.LibVersion));
         if (section == "Static" && m.Retain) e.Add(new XAttribute("Remanence", "Retain"));
+        if (section is not ("Temp" or "Constant") && m.Attributes.ToList() is { Count: > 0 } attributes)
+            e.Add(new XElement(Itf + "AttributeList", attributes.Select(a =>
+                new XElement(Itf + "BooleanAttribute", new XAttribute("Name", a.name), new XAttribute("SystemDefined", "true"), a.value ? "true" : "false"))));
         if (m.Comments.Count > 0 && !m.Predefined)
             e.Add(new XElement(Itf + "Comment", m.Comments.Select(c =>
                 new XElement(Itf + "MultiLanguageText", new XAttribute("Lang", c.Key), c.Value))));

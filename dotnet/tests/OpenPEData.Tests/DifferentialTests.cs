@@ -76,7 +76,7 @@ public static class DifferentialTests
     {
         var root = (PyDict)PyJson.Loads(File.ReadAllText(file))!;
         var inputs = (PyDict)root["inputs"]!;
-        var added = Directory.EnumerateFiles(Path.Combine(Program.Root, "samples"), "*.zap??")
+        var added = Directory.EnumerateFiles(Path.Combine(Program.Root, "samples"), "*.zap*")
             .Select(f => "samples/" + Path.GetFileName(f)).Where(k => !inputs.ContainsKey(k));
         foreach (var input in inputs.Keys.Select(k => (string)k!).Concat(added).Where(k => k.Contains(filter, StringComparison.OrdinalIgnoreCase))
                      .Order(StringComparer.Ordinal).ToList())
@@ -360,10 +360,24 @@ public static class DifferentialTests
                 c.Eq(new TiaVersion(22), ex?.Version, "UnsupportedVersionException.Version");
                 using (var p22 = TiaProject.Open(v22, new OpenOptions { AllowUnknownVersion = true }))
                 {
-                    c.Eq(TiaVersion.V21, p22.Version, "AllowUnknownVersion: read as V21");
+                    c.Eq(TiaVersion.Supported[^1], p22.Version, "AllowUnknownVersion: read as the newest supported version");
                     c.Eq(1, p22.Warnings.Count, "AllowUnknownVersion: one warning");
                     c.Eq(Expected("json", src).Out, Sha(Crlf(p22.ToJson())), "AllowUnknownVersion: same structure as the V21 copy");
                 }
+                // V16 to V18 are supported; WinCC Unified devices of these versions have no test projects and give a warning
+                var unified = Inputs().First(i => Path.GetFileName(i) == "101_hmi_base.zap21");
+                var v18 = Path.Combine(tmp.FullName, "unified.zap18");
+                File.Copy(unified, v18);
+                using (var p18 = TiaProject.Open(v18))
+                {
+                    c.Eq(new TiaVersion(18), p18.Version, "V18 read with its own profile");
+                    c.True(p18.Warnings.Count == 1 && p18.Warnings[0].Contains("WinCC Unified", StringComparison.Ordinal),
+                        "V18: WinCC Unified devices give a warning");
+                }
+                var v16 = Path.Combine(tmp.FullName, "plc.zap16");
+                File.Copy(src, v16);
+                using (var p16 = TiaProject.Open(v16))
+                    c.Eq(0, p16.Warnings.Count, "V16 without WinCC Unified: no warning");
                 var plfOnly = Directory.CreateDirectory(Path.Combine(tmp.FullName, "plfonly", "System"));
                 File.WriteAllBytes(Path.Combine(plfOnly.FullName, "PEData.plf"), []);
                 var plfDir = plfOnly.Parent!.FullName;

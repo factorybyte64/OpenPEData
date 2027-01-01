@@ -13,6 +13,31 @@ public sealed class ViewerSettings
     /// <summary>Path of the last project that was read successfully.</summary>
     public string? LastProject { get; set; }
 
+    /// <summary>The projects opened last, the newest first.</summary>
+    public List<string> RecentProjects { get; set; } = [];
+
+    /// <summary>Size of the main window when it is not maximized; 0: the default.</summary>
+    public double WindowWidth { get; set; }
+    public double WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
+
+    /// <summary>Width of the project tree; 0: the default.</summary>
+    public double TreeWidth { get; set; }
+
+    /// <summary>Height of the inspector window; 0: the default.</summary>
+    public double InspectorHeight { get; set; }
+    public bool InspectorClosed { get; set; }
+
+    /// <summary>Show the times of a S7-1200 or S7-1500 CPU in UTC instead of the local time.</summary>
+    public bool OnlineTimesUtc { get; set; }
+
+    /// <summary>Language of the texts of a S7-1200 or S7-1500 CPU chosen last, as a culture name.</summary>
+    public string? OnlineLanguage { get; set; }
+
+    /// <summary>Columns of the program status beside STL and SCL lines: S7-1500, and S7-300/400.</summary>
+    public StatusLayout StatusS71500 { get; set; } = new();
+    public StatusLayout StatusS7300 { get; set; } = new();
+
     /// <summary>Start value of "Like runtime (respect Visible)".</summary>
     public bool RuntimeVisibility { get; set; }
 
@@ -25,15 +50,11 @@ public sealed class ViewerSettings
     /// <summary>Write CSV files with a UTF-8 byte order mark, so that Excel recognizes umlauts and other characters.</summary>
     public bool CsvByteOrderMark { get; set; } = true;
 
-
     /// <summary>Time limit per request to a connected CPU, in seconds.</summary>
     public int OnlineTimeoutSeconds { get; set; } = 10;
 
     /// <summary>Address of the CPU that was connected last.</summary>
     public string? LastOnlineHost { get; set; }
-
-    /// <summary>Protocol chosen last in "Connect to CPU": auto, s7commplus or s7comm.</summary>
-    public string? LastOnlineProtocol { get; set; }
 
     /// <summary>S7-300/400: allow modifying bit memory, data blocks and outputs.</summary>
     public bool S7AllowWrite { get; set; }

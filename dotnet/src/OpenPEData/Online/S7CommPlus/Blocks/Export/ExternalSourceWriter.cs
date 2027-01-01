@@ -47,7 +47,8 @@ internal static class ExternalSourceWriter
         w.Append("\r\n");
         if (First(b.Title) is { } title) w.Append("TITLE = ").Append(title).Append("\r\n");
         if (b.Type != "UDT")
-            w.Append("{ S7_Optimized_Access := '").Append(b.Optimized ? "TRUE" : "FALSE").Append("' }\r\n");
+            w.Append("{ S7_Optimized_Access := '").Append(b.Optimized ? "TRUE" : "FALSE").Append('\'')
+                .Append(b.PassRegisters ? " ; S7_Pass_Registers := 'TRUE'" : "").Append(" }\r\n");
         if (b.HeaderName is { Length: > 0 } hn) w.Append("NAME : ").Append(hn).Append("\r\n");
         w.Append("VERSION : ").Append(b.Version).Append("\r\n");
         if (b.Type == "DB" && b.StandardRetain == false)
@@ -70,6 +71,13 @@ internal static class ExternalSourceWriter
                     w.Append("\r\nEND_DATA_BLOCK\r\n\r\n");
                     return w.ToString();
                 }
+                if (b.ArrayOf is not null)
+                {
+                    w.Append(SourceType(b.ArrayOf)).Append(";\r\nBEGIN\r\n");
+                    foreach (var v in b.DbValues) w.Append("    ").Append(ArrayElement(v)).Append(" := ").Append(WithoutRoot(v.Value)).Append(";\r\n");
+                    w.Append("END_DATA_BLOCK\r\n\r\n");
+                    return w.ToString();
+                }
                 if (!b.Optimized)
                 {
                     w.Append("   STRUCT \r\n");
@@ -78,13 +86,7 @@ internal static class ExternalSourceWriter
                 }
                 else
                 {
-                    var all = b.Sections.SelectMany(s => s.Members).ToList();
-                    var groups = new List<(string, List<ExportMember>)>
-                    {
-                        ("VAR RETAIN", all.Where(m => m.Retain).ToList()),
-                        ("VAR ", all.Where(m => !m.Retain).ToList()),
-                    };
-                    foreach (var (hdr, ms) in groups.Where(g => g.Item2.Count > 0))
+                    foreach (var (hdr, ms) in b.Sections.SelectMany(s => SplitRetain(b, s)))
                     {
                         w.Append("   ").Append(hdr).Append("\r\n");
                         foreach (var m in ms) Member(w, m, 2);
@@ -140,7 +142,8 @@ internal static class ExternalSourceWriter
             if (lang == "SCL")
             {
                 var root = net.Descendants().FirstOrDefault(e => e.Name.LocalName == "RootStatements");
-                lines = root is null ? Array.Empty<string>() : SclRenderer.RenderStatements(root).Replace("\r", "").Split('\n');
+                string text = root is null ? "" : SclRenderer.RenderStatements(root).Replace("\r", "");
+                lines = text.Length == 0 ? [] : text.Split('\n');
             }
             else if (net.Elements().FirstOrDefault(e => e.Name.LocalName == "Statements") is { } stl)
                 lines = StlRenderer.Render(stl, b.RefNames, b.IntRefRoot);
@@ -157,6 +160,7 @@ internal static class ExternalSourceWriter
         string body = m.Groups[2].Value;
         if (!body.StartsWith("//", StringComparison.Ordinal))
             body = System.Text.RegularExpressions.Regex.Replace(body, @"^(\S+)\s+", "$1 ");
+        if (body.Length == 0 && !m.Groups[1].Success) return "";
         return (m.Groups[1].Success ? m.Groups[1].Value + ":" : "") + "      " + body;
     }
 
@@ -166,13 +170,13 @@ internal static class ExternalSourceWriter
     /// </summary>
     internal static IEnumerable<(string header, List<ExportMember> members)> SplitRetain(BlockModel b, ExportSection s)
     {
-        if (s.Kind == "Static" && b.Type == "FB" && b.Optimized && s.Members.Any(m => m.Retain))
+        bool split = b.Optimized && b.Type is "FB" or "DB" && s.Kind is "Input" or "Output" or "InOut" or "Static";
+        for (int i = 0, end; i < s.Members.Count; i = end)
         {
-            var plain = s.Members.Where(m => !m.Retain).ToList();
-            if (plain.Count > 0) yield return (SectionHeader(s.Kind), plain);
-            yield return ("VAR RETAIN", s.Members.Where(m => m.Retain).ToList());
+            bool retain = split && s.Members[i].Retain;
+            for (end = i + 1; end < s.Members.Count && (split && s.Members[end].Retain) == retain;) end++;
+            yield return (retain ? SectionHeader(s.Kind).TrimEnd() + " RETAIN" : SectionHeader(s.Kind), s.Members.GetRange(i, end - i));
         }
-        else yield return (SectionHeader(s.Kind), s.Members);
     }
 
     /// <summary>Start values of a data block, as TIA writes them between BEGIN and END_DATA_BLOCK.</summary>
@@ -181,10 +185,10 @@ internal static class ExternalSourceWriter
         foreach (var v in b.DbValues)
         {
             string path = string.Join(".", v.Path.Select(c => Ident(c.name) + c.index));
-            // TIA's generator writes a DTL literal as its eight components (WEEKDAY computed, 1 = Sunday), then the literal
-            if (DtlParts(v.Value) is { } parts)
+            // TIA's generator writes a DTL literal as its eight components (WEEKDAY computed, 1 = Sunday), then the literal; an array element only as the literal
+            if (v.Path[^1].index.Length == 0 && DtlParts(v.Value) is { } parts)
                 foreach (var (n, x) in parts) w.Append("   ").Append(path).Append('.').Append(n).Append(" := ").Append(x).Append(";\r\n");
-            w.Append("   ").Append(path).Append(" := ").Append(v.Value).Append(";\r\n");
+            w.Append("   ").Append(path).Append(" := ").Append(WithoutRoot(v.Value)).Append(";\r\n");
         }
     }
 
@@ -232,25 +236,36 @@ internal static class ExternalSourceWriter
     {
         string ind = new(' ', depth * 3);
         w.Append(ind).Append(Ident(m.Name));
-        if (m.LibInstruction is not null)
-            w.Append(" {InstructionName := '").Append(m.LibInstruction).Append("'; LibVersion := '").Append(m.LibVersion).Append("'}");
+        var attributes = m.Attributes.Select(a => $"{(a.name == "SetPoint" ? "S7_SetPoint" : a.name)} := '{a.value}'").ToList();
+        if (m.LibInstruction is not null) attributes.InsertRange(0, [$"InstructionName := '{m.LibInstruction}'", $"LibVersion := '{m.LibVersion}'"]);
+        if (attributes.Count > 0) w.Append(m.LibInstruction is null ? " { " : " {").AppendJoin("; ", attributes).Append('}');
         if (m.IsStruct)
         {
-            w.Append(" : Struct");
+            w.Append(" : ").Append(m.Type);
             if (First(m.Comments) is { } sc) w.Append("   // ").Append(sc);
             w.Append("\r\n");
             foreach (var c in m.Children) Member(w, c, depth + 1);
             w.Append(ind).Append("END_STRUCT;\r\n");
             return;
         }
-        w.Append(" : ").Append(m.Type);
-        if (m.StartValue is not null) w.Append(" := ").Append(m.StartValue);
-        else if (m.ArrayValues is { } av) w.Append(" := [").Append(string.Join(", ", av)).Append(']');
+        w.Append(" : ").Append(SourceType(m.Type));
+        if (m.StartValue is not null) w.Append(" := ").Append(WithoutRoot(m.StartValue));
+        else if (m.ArrayValues is { } av) w.Append(" := [").Append(string.Join(", ", av.Select(WithoutRoot))).Append(']');
         else if (typeDefaults && m.TypeDefaults is { } td) w.Append(" := ").Append(td);
         w.Append(';');
         if (First(m.Comments) is { } c2) w.Append("   // ").Append(c2.Replace("\r", "").Replace('\n', ' '));
         w.Append("\r\n");
     }
+
+    /// <summary>Named value data types and their values without the global namespace, which only the interface names: _.Color, _.Color#Red.</summary>
+    private static string WithoutRoot(string text) =>
+        text.StartsWith("_.", StringComparison.Ordinal) ? text[2..] : text;
+
+    private static string SourceType(string type) => WithoutRoot(type).Replace(" of _.", " of ", StringComparison.Ordinal);
+
+    /// <summary>Element of an array data block, THIS[2] or THIS[2].member.</summary>
+    internal static string ArrayElement(DbValue v) =>
+        string.Join(".", v.Path.Select((c, i) => (i == 0 ? c.name : Ident(c.name)) + c.index));
 
     /// <summary>Identifier as written in a source: quoted unless it is a plain identifier.</summary>
     internal static string Ident(string name) =>

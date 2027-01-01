@@ -43,12 +43,10 @@ public partial class MainWindow
             RememberProject(path);
             Title = AppVersion.Title(_root.Name);
             ReloadButton.IsEnabled = true;
-            if (FilterBox.Text.Length > 0) foreach (var n in _top) n.ApplyFilter(FilterBox.Text.Trim());
+            CloseLostEditors();
             _root.IsSelected = true;
-            LangBox.ItemsSource = null;
-            SetBusy(false, $"{path}  ·  {hardware.Stations.Count} stations, {content.Programs.Count} S7 programs, {content.Programs.Sum(p => p.Blocks.Count)} blocks, " +
-                           $"{content.Programs.Sum(p => p.Sources.Count)} sources, {content.Programs.Sum(p => p.Symbols.Count)} symbols" +
-                           $"  ·  read in {sw.Elapsed.TotalSeconds:0.0} s" + (issues.Count > 0 ? $"  ·  {issues.Count} not readable: see the project" : ""));
+            ScreenPreview.Languages = [];
+            SetBusy(false, $"{path}  ·  STEP 7 V5" + (issues.Count > 0 ? $"  ·  {issues.Count} not readable: see the project" : ""));
         }
         catch (OperationCanceledException)
         {

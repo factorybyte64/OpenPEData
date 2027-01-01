@@ -7,13 +7,12 @@ using OpenPEData.Viewer.Updates;
 
 namespace OpenPEData.Viewer;
 
-/// <summary>Dialog "Settings": the persistent settings of the viewer in categories (General, Display, Export, Online,
-/// Updates, Changelog, About). Saved on OK: <see cref="ViewerSettings"/> in settings.json, the updater in updates.json.</summary>
+/// <summary>Dialog "Settings": the persistent settings of the viewer in categories (General, Online, Updates, About). Saved on OK: <see cref="ViewerSettings"/> in settings.json, the updater in updates.json.</summary>
 public partial class SettingsWindow : Window
 {
     private readonly UpdateSettings _updates = UpdateSettings.Load();
     private readonly ViewerSettings _settings = ViewerSettings.Current.Clone();
-    private readonly (string Glyph, string Title, FrameworkElement Page)[] _pages;
+    private readonly (string Glyph, string Title, FrameworkElement[] Parts)[] _pages;
 
     /// <summary>The user clicked "Show versions and install…": the settings are saved and the caller opens the
     /// update dialog.</summary>
@@ -24,13 +23,10 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         _pages =
         [
-            ("", "General", PageGeneral),
-            ("", "Display", PageDisplay),
-            ("", "Export", PageExport),
-            ("\uE839", "Online", PageOnline),
-            ("", "Updates", PageUpdates),
-            ("\uE81C", "Changelog", PageChangelog),
-            ("", "About", PageAbout),
+            ("", "General", [PageGeneral, PageDisplay, PageExport]),
+            ("\uE839", "Online", [PageOnline]),
+            ("", "Updates", [PageUpdates, PageChangelog]),
+            ("", "About", [PageAbout]),
         ];
         foreach (var (glyph, title, _) in _pages)
         {
@@ -51,6 +47,7 @@ public partial class SettingsWindow : Window
                                     ?? SeparatorBox.Items[0];
         BomBox.IsChecked = _settings.CsvByteOrderMark;
         OnlineTimeoutBox.Text = _settings.OnlineTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        TimesUtcBox.IsChecked = _settings.OnlineTimesUtc;
         AllowWriteBox.IsChecked = _settings.S7AllowWrite;
         AllowIoBox.IsChecked = _settings.S7AllowInputAndPeripheryWrite;
         AllowIoBox.IsEnabled = _settings.S7AllowWrite;
@@ -82,7 +79,8 @@ public partial class SettingsWindow : Window
     private void OnNavChanged(object sender, SelectionChangedEventArgs e)
     {
         var title = (Nav.SelectedItem as ListBoxItem)?.Tag as string;
-        foreach (var (_, t, p) in _pages) p.Visibility = t == title ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (_, t, parts) in _pages)
+            foreach (var part in parts) part.Visibility = t == title ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Save()
@@ -91,6 +89,7 @@ public partial class SettingsWindow : Window
         _settings.RuntimeVisibility = RuntimeVisibilityBox.IsChecked == true;
         _settings.CsvSeparator = (SeparatorBox.SelectedItem as ComboBoxItem)?.Tag as string ?? ";";
         _settings.CsvByteOrderMark = BomBox.IsChecked == true;
+        _settings.OnlineTimesUtc = TimesUtcBox.IsChecked == true;
         _settings.S7AllowWrite = AllowWriteBox.IsChecked == true;
         _settings.S7AllowInputAndPeripheryWrite = _settings.S7AllowWrite && AllowIoBox.IsChecked == true;
         _settings.S7AllowStateChange = AllowStateBox.IsChecked == true;

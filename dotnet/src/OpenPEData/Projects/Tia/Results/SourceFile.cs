@@ -3,7 +3,7 @@ using System.Text;
 namespace OpenPEData.Projects.Tia;
 
 /// <summary>One block or PLC data type as an external source, as TIA Portal "Generate source from blocks" writes it:
-/// .scl (SCL block), .awl (STL block), .db (data block), .udt (PLC data type). LAD, FBD and GRAPH blocks have no text
+/// .scl (SCL block), .awl (STL block), .db (data block), .udt (PLC data type), .nvt (named value data type). LAD, FBD and GRAPH blocks have no text
 /// source in TIA; they come as a SimaticML block document (.xml) for "Import block". PLC tag tables come as SimaticML
 /// tag table (.xml, "PLC tags") so that blocks using global tags compile after the import.</summary>
 public sealed class TiaSourceFile
@@ -31,10 +31,10 @@ public sealed class TiaSourceFile
     /// <summary>Name of the block or data type.</summary>
     public string Name { get; }
 
-    /// <summary>File extension with the dot: ".scl", ".awl", ".db", ".udt" or ".xml".</summary>
+    /// <summary>File extension with the dot: ".scl", ".awl", ".db", ".udt", ".nvt" or ".xml".</summary>
     public string Extension { get; }
 
-    /// <summary>Block type (FB, FC, OB, GlobalDB, InstanceDB, ArrayDB, TypedDB, TechnologyDB), "UDT" or "TagTable".</summary>
+    /// <summary>Block type (FB, FC, OB, GlobalDB, InstanceDB, ArrayDB, TypedDB, TechnologyDB), "UDT", "NamedValueType" or "TagTable".</summary>
     public string Kind { get; }
 
     /// <summary>Programming language of the block (SCL, STL, LAD, FBD, GRAPH, DB); null for a data type.</summary>

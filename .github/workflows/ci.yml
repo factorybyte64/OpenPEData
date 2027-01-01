@@ -3,7 +3,7 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -28,8 +28,8 @@ env:
 jobs:
   dotnet:
     name: .NET build and tests
-    # a pull request from a branch of this repository is already tested by its push run
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # the private repository is tested on an own computer, here only when started by hand
+    if: github.repository == 'factorybyte64/OpenPEData' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -78,15 +78,19 @@ jobs:
 
       - name: Upload classic screen render comparison
         if: always()
+        # for viewing only: a full artifact storage must not fail the job
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: render-compare
           path: render-compare/
           if-no-files-found: ignore
+          retention-days: 3
 
   linux:
     name: Library and rendering tests on Linux
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # the private repository is tested on an own computer, here only when started by hand
+    if: github.repository == 'factorybyte64/OpenPEData' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

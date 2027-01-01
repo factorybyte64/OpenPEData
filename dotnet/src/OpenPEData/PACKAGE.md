@@ -1,6 +1,6 @@
 # OpenPEData
 
-Reads TIA Portal V19, V20 and V21 projects (project folder, `.apNN`, `.zapNN`) and global libraries (library folder,
+Reads TIA Portal V16 to V21.1 projects (project folder, `.apNN`, `.zapNN`) and global libraries (library folder,
 `.zalNN`) without TIA Portal. Connects to S7-1200 and S7-1500 CPUs (`OpenPEData.Online.S7CommPlus`) and reads S7-300 and S7-400 CPUs
 (`OpenPEData.Online.S7Comm`). One dependency:
 BouncyCastle.Cryptography.

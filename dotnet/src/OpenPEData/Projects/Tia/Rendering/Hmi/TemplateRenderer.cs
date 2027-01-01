@@ -40,6 +40,30 @@ internal static partial class TemplateRenderer
         return props;
     }
 
+    /// <summary>The style belongs to V21.1 or later. The names of the styles end with their version (ExtendedStyleV2110);
+    /// the runtime of that version draws the scales and the controls differently.</summary>
+    public static bool IsV211(JsonObject? style)
+    {
+        var name = style?["name"]?.ToString() ?? "";
+        var v = name.LastIndexOf('V');
+        return v >= 0 && int.TryParse(name.AsSpan(v + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var version) && version >= 2110;
+    }
+
+    /// <summary>The colour the template of an item passes to its parts (the first hmi:param of that name): a constant or
+    /// a property of the item; null without a template or for any other expression.</summary>
+    public static string? PartColor(JsonObject props, JsonObject? style, string param)
+    {
+        if (style?["templates"] is not JsonObject templates || props["RenderingTemplate"]?.ToString() is not { } name || Load(templates, name) is not { } doc)
+            return null;
+        if (doc.Descendants(Hmi + "param").FirstOrDefault(x => x.Attribute("name")?.Value == param) is not { } e)
+            return null;
+        if (e.Attribute("value")?.Value is { } constant)
+            return constant;
+        const string property = "HmiProps.";
+        var bound = e.Attribute(Bind + "value")?.Value.Trim('{', '}', ' ') ?? "";
+        return bound.StartsWith(property, StringComparison.Ordinal) ? props[bound[property.Length..]]?.ToString() : null;
+    }
+
     /// <summary>The item as image of w × h, or null when the style has no usable template for it.</summary>
     public static FrameworkElement? Render(JsonObject props, JsonObject? style, double w, double h)
     {
@@ -61,7 +85,7 @@ internal static partial class TemplateRenderer
             props["ComputedMaxPeakValue"] ??= props["ProcessValue"]?.DeepClone();
             props["ComputedValueTendency"] ??= "Steady";
         }
-        var scope = new TemplateScope { Hmi = props, Width = w, Height = h };
+        var scope = new TemplateScope { Hmi = props, Width = w, Height = h, V211 = IsV211(style) };
         var counter = 0;
         var root = new XElement(Svg + "svg", new XAttribute("width", Fmt(w)), new XAttribute("height", Fmt(h)),
             new XAttribute("viewBox", $"0 0 {Fmt(w)} {Fmt(h)}"));

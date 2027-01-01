@@ -102,12 +102,12 @@ internal static class DebugInfoPipeline
                 // one call environment of CallEnvironments ("FC5@40,OB1@0x1B2", direct caller first), e.g. one of several
                 // calls of an FC: only that call is recorded
                 var frames = (await CallEnvironments.ParsePathAsync(client, all, instance, ct).ConfigureAwait(false))!;
-                watchRef = watchRef with { Condition = CallCondition.CallPath(frames) };
+                watchRef = watchRef with { Condition = await CallEnvironments.ConditionAsync(client, decomp, all, blk, frames, ct).ConfigureAwait(false) };
             }
             else
             {
                 var frames = await new DebugInfoPathResolver(client, decomp, all).ResolveAsync(blk, instance, ct).ConfigureAwait(false);
-                watchRef = watchRef with { Condition = CallCondition.CallPath(frames) };
+                watchRef = watchRef with { Condition = await CallEnvironments.ConditionAsync(client, decomp, all, blk, frames, ct).ConfigureAwait(false) };
             }
         }
         var diw = DebugInfoWatch.Parse(xml);

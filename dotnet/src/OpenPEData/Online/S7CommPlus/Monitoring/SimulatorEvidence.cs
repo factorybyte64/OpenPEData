@@ -6,8 +6,8 @@ using System.Threading.Tasks;
 namespace OpenPEData.Online.S7CommPlus.Monitoring;
 
 /// <summary>
-/// What the device itself says about being S7-PLCSIM Advanced rather than real hardware. Fail-safe (F/TF) CPUs are
-/// qualified in the simulator only, so a release for them must never reach a real CPU: the address alone
+/// What the device itself says about being S7-PLCSIM Advanced rather than real hardware. Writing to a fail-safe CPU and
+/// the program status of an unverified one are for the simulator only and must never reach a real CPU: the address alone
 /// (<see cref="MonitorSafety.IsSimulatorHost"/>) is not enough, because a real CPU can be given a link-local
 /// address. Every marker below has to agree:
 /// <list type="bullet">

@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.IO;
+using System.Text;
 using System.Text.Json.Nodes;
 using OpenPEData.Projects.Tia;
 
@@ -11,7 +12,11 @@ namespace OpenPEData.Viewer;
 /// </summary>
 public static class ParserRunner
 {
-    public sealed record Result(JsonNode? Json, string StdErr, int ExitCode);
+    public sealed record Result(JsonNode? Json, string StdErr, int ExitCode)
+    {
+        /// <summary>The reason in plain words where it says all there is to say; null when the details are needed.</summary>
+        public string? Reason { get; init; }
+    }
 
     /// <summary>Parser in use, for the info dialog.</summary>
     public static string BackendDescription() =>
@@ -38,9 +43,17 @@ public static class ParserRunner
             }
             catch (OpenPEDataException ex)
             {
-                return ((TiaProject?)null, new Result(null, ex.Message + Environment.NewLine + ex, 1));
+                return ((TiaProject?)null, new Result(null, ex.Message + Environment.NewLine + ex, 1) { Reason = Reason(ex, projectPath) });
             }
         }, ct);
+
+    private static string? Reason(OpenPEDataException error, string path) => error switch
+    {
+        NotATiaProjectException when !File.Exists(path) && !Directory.Exists(path) => $"The file or folder does not exist:\n{path}",
+        NotATiaProjectException => $"This is not a TIA Portal or STEP 7 project:\n{path}",
+        CorruptProjectException => null,
+        _ => error.Message,
+    };
 
     /// <summary>Runs the parser on an open project with extra flags (e.g. "--verify").</summary>
     public static Task<Result> RunAsync(TiaProject project, CancellationToken ct, params string[] flags) =>

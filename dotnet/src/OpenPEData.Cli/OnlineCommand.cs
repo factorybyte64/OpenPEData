@@ -20,6 +20,9 @@ static class OnlineCommand
           upload [<folder>]         the whole program as files: external sources, documents for TIA V21, readable
                                     text, data block values and PLC tags as CSV, an index (--xml: also the XML
                                     parts of every block); default folder upload_<host>
+          hardware                  hardware configuration: modules, bus systems with their devices, addresses, parameters,
+                                    subnets, topology, connections, routes (--noparameters: structure only;
+                                    --gsd=<folder>: device descriptions for the parameters of third-party devices)
           tags                      PLC tags with current values (--novalues: names and addresses only)
           diag                      diagnostic buffer
           diag overview             state, LEDs, cycle, memory, faulty modules, pending alarms, PROFINET, last events
@@ -87,10 +90,10 @@ static class OnlineCommand
     static string? Switch(string[] argv, string name) =>
         argv.FirstOrDefault(a => a.StartsWith("--" + name + "=", StringComparison.Ordinal))?[(name.Length + 3)..];
 
-    static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "interval", "count", "instance", "path", "nw", "out", "csv"];
+    static readonly string[] Switches = ["password", "password-file", "user", "port", "timeout", "dict", "cycle", "interval", "count", "instance", "path", "nw", "out", "csv", "gsd"];
     static readonly string[] ConnectionSwitches = ["password", "password-file", "user", "port", "timeout", "dict"];
     static readonly string[] OwnConnection = ["objmap", "secprobe", "dimonitor", "dicover"];
-    static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--xml", "--changes"];
+    static readonly string[] Flags = ["--json", "--all", "--novalues", "--allow-write", "--allow-state-change", "--xml", "--changes", "--noparameters"];
 
     /// <param name="argv">Arguments after "online".</param>
     public static int Run(string[] argv, Stream stdout, Stream stderr, Action<Stream, string> print)
@@ -168,7 +171,7 @@ static class OnlineCommand
         var argumentsOk = command switch
         {
             _ when tool => true,
-            "status" or "blocks" or "tags" or "diag" => rest.Count == 0,
+            "status" or "blocks" or "hardware" or "tags" or "diag" => rest.Count == 0,
             "block" or "monitor" or "callers" => rest.Count == 2 && Int(rest[1], out _),
             "assess" => rest.Count == 0 || rest.Count == 2 && Int(rest[1], out _),
             "dbvalues" => rest.Count == 1 && Int(rest[0], out _),
@@ -194,6 +197,11 @@ static class OnlineCommand
             print(stderr, "error: changing the operating state needs --allow-state-change.");
             return 2;
         }
+        if (Switch(argv, "gsd") is { } gsd && !Directory.Exists(gsd) && !File.Exists(gsd))
+        {
+            print(stderr, "error: not found: " + gsd);
+            return 2;
+        }
         var password = Switch(argv, "password");
         if (Switch(argv, "password-file") is { } pf)
             password = File.ReadAllText(pf, Encoding.UTF8).Trim('\r', '\n');
@@ -204,6 +212,7 @@ static class OnlineCommand
             UserName = Switch(argv, "user"),
             Timeout = TimeSpan.FromSeconds(timeout),
             DictionaryPath = Switch(argv, "dict"),
+            DeviceDescriptionPath = Switch(argv, "gsd"),
             AllowWrite = command == "write",
             AllowStateChange = command == "setstate",
         };
@@ -345,6 +354,14 @@ static class OnlineCommand
                     foreach (var p in result.Problems)
                         print(stderr, "note: " + p);
                     return result.Failed == 0 ? 0 : 1;
+                }
+                case "hardware":
+                {
+                    var hardware = await plc.ReadHardwareConfigurationAsync(cancel.Token);
+                    print(stdout, (json ? hardware.ToJson().ToJsonString(Json) : hardware.ToText(!argv.Contains("--noparameters"))).TrimEnd());
+                    foreach (var n in hardware.NotDelivered)
+                        print(stderr, "note: " + n);
+                    return 0;
                 }
                 case "tags":
                 {

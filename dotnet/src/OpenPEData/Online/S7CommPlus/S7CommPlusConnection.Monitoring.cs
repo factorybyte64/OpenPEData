@@ -134,14 +134,18 @@ public sealed partial class S7CommPlusConnection
             var (count, steps, transitions) = snapshot.Value;
             yield return new BlockMonitorSample(count, DateTime.Now, GraphMonitor.Render((steps, transitions), prepared.Graph.PositionNotes()))
             {
-                Steps = [.. steps.Select(s => new MonitoredStep(s.Number, s.Name, s.Initial, s.Active, s.TimeMs,
-                    s.UninterruptedMs, [.. s.Actions.Select(a => new MonitoredAction(a.Qualifier, a.Operand, a.Value, a.Time))],
-                    [.. s.Interlock.Select(ToPublic)], [.. s.Supervision.Select(ToPublic)], s.Successors))],
-                Transitions = [.. transitions.Select(t => new MonitoredTransition(t.Number, t.Name,
-                    t.Valid, t.Fulfilled, [.. t.Condition.Select(ToPublic)], t.Target))],
+                Steps = ToPublic(steps),
+                Transitions = ToPublic(transitions),
             };
         }
     }
+
+    private static MonitoredStep[] ToPublic(List<GraphStepStatus> steps) => [.. steps.Select(s => new MonitoredStep(s.Number, s.Name, s.Initial, s.Active,
+        s.TimeMs, s.UninterruptedMs, [.. s.Actions.Select(a => new MonitoredAction(a.Qualifier, a.Operand, a.Value, a.Time))],
+        [.. s.Interlock.Select(ToPublic)], [.. s.Supervision.Select(ToPublic)], s.Successors))];
+
+    private static MonitoredTransition[] ToPublic(List<GraphTransitionStatus> transitions) => [.. transitions.Select(t => new MonitoredTransition(t.Number,
+        t.Name, t.Valid, t.Fulfilled, [.. t.Condition.Select(ToPublic)], t.Target))];
 
     private static NetworkElementStatus ToPublic(ElementStatus e) => new(e.Uid, e.Kind, e.Text, e.PowerIn, e.PowerOut,
         [.. e.Operands.Select(o => new NetworkPinValue(o.Pin, o.Name, o.Value))]);
@@ -237,24 +241,63 @@ public sealed partial class S7CommPlusConnection
             if (block.Type is not ("OB" or "FB" or "FC"))
                 throw new PlcConnectionException($"{block.Type}{block.Number} is not a code block.", Host);
             var source = await BlockSource.LoadAsync(_client, block, _dictionaries, ct).ConfigureAwait(false);
-            var texts = await NetworkTexts.ReadAsync(_client, block, _dictionaries, null, ct).ConfigureAwait(false);
+            var texts = await NetworkTexts.ReadAsync(_client, block, _dictionaries, TextLanguage, ct).ConfigureAwait(false);
             return ToNetworks(source, texts);
+        }, cancellationToken);
+
+    /// <summary>Reads the interface of a code block: sections, members and start values.</summary>
+    internal Task<Blocks.Export.BlockInterface> ReadBlockInterfaceAsync(string type, int number, CancellationToken cancellationToken = default) =>
+        RunAsync("read the interface", async ct =>
+        {
+            var blocks = await LoadBlocksAsync(refresh: false, ct).ConfigureAwait(false);
+            var block = Find(blocks, type, number);
+            if (_dictionaries.DictionaryCount == 0) throw new PlcConnectionException(NoDictionaries, Host);
+            var read = await Blocks.BlockSourceReader.ReadAsync(_client, block, blocks, _dictionaries, ct).ConfigureAwait(false);
+            var names = blocks.Where(b => b.IsProgramBlock).ToDictionary(b => b.RelationId, b => b.Name);
+            return Blocks.Export.BlockInterface.Parse(read.Xml("2544") is { } xml ? System.Xml.Linq.XElement.Parse(xml) : null, block.Type,
+                Blocks.Export.BlockInterface.ParseComments(read.Attributes.FirstOrDefault(a => a.Id == 2546 && a.Xml is not null)?.Xml),
+                id => names.GetValueOrDefault(id), valuesInDeclaration: true);
         }, cancellationToken);
 
     internal static OnlineBlockNetworks ToNetworks(BlockSource source, IReadOnlyDictionary<string, NetworkText> texts)
     {
+        var names = Blocks.ReferenceNames.Parse(source.IntRefData);
         var networks = source.Networks.Select((x, i) =>
         {
+            string language = (string?)x.Attribute("Lang") ?? "";
+            var (lines, at) = EditorLines(i + 1, language, x, names, source.IntRefData);
             var text = (string?)x.Attribute("RefID") is { } id ? texts.GetValueOrDefault(id) : null;
-            return new OnlineNetwork(i + 1, (string?)x.Attribute("Lang") ?? "", x.ToString(System.Xml.Linq.SaveOptions.DisableFormatting))
+            return new OnlineNetwork(i + 1, language, x.ToString(System.Xml.Linq.SaveOptions.DisableFormatting))
             {
                 Title = string.IsNullOrWhiteSpace(text?.Title) ? null : text.Title,
                 Comment = string.IsNullOrWhiteSpace(text?.Comment) ? null : text.Comment,
+                Lines = lines, StatementLines = at,
             };
         }).ToList();
         var operands = source.Operands.ToDictionary(o => o.Key, o => new NetworkOperand(o.Value.Name, o.Value.Address?.Text,
             o.Value.Size.Bytes, o.Value.IsBool, o.Value.Constant));
-        return new OnlineBlockNetworks(ToPublic(source.Info), networks, operands);
+        if (!GraphMonitor.IsGraph(source)) return new OnlineBlockNetworks(ToPublic(source.Info, null), networks, operands);
+        var (steps, transitions) = new GraphMonitor(source).Evaluate(null);
+        return new OnlineBlockNetworks(ToPublic(source.Info, null), networks, operands) { Steps = ToPublic(steps), Transitions = ToPublic(transitions) };
+    }
+
+    /// <summary>The lines of an STL or SCL network and the line of each statement that gets a status.</summary>
+    private static (List<string>? Lines, List<int> StatementLines) EditorLines(int number, string language, System.Xml.Linq.XElement network,
+        Dictionary<string, string> names, System.Xml.Linq.XElement? intRef)
+    {
+        if (language.StartsWith("STL", StringComparison.Ordinal))
+        {
+            List<string> lines = [];
+            List<int> at = [];
+            foreach (string statement in Blocks.StlRenderer.EditorLines(network, names, intRef))
+            {
+                at.Add(lines.Count);
+                lines.AddRange(statement.Split('\n'));
+            }
+            return (lines, at);
+        }
+        if (network.Descendants().FirstOrDefault(e => e.Name.LocalName == "RootStatements") is not { } root) return (null, []);
+        return Blocks.SclRenderer.EditorLines(root, new SclNetwork(number, network).Statements.Select(s => s.Element!));
     }
 
     private async Task<(S7CommPlusClient Client, DebugInfoPrepared? Exact, PreparedGraph? Prepared)> PrepareMonitorAsync(string type, int number,
@@ -272,6 +315,9 @@ public sealed partial class S7CommPlusConnection
             // block without debug information
             var exact = await DebugInfoPipeline.PrepareAsync(client, Host, block, _dictionaries, options.Progress, ct, options.Instance)
                 .ConfigureAwait(false);
+            if (exact is { Jobs.Count: 0 })
+                throw new PlcOperationNotAllowedException(
+                    $"{block.Type}{block.Number}: the block has no measuring points, there is no program status to show.", Host);
             if (exact is not null) return (client, exact, null);
             var graph = await MonitorPipeline.PrepareGraphAsync(client, Host, block, _dictionaries, ct, options.Instance).ConfigureAwait(false);
             if (graph is null)

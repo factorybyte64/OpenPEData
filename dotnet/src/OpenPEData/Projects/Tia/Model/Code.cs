@@ -41,7 +41,8 @@ internal sealed partial class Code(ProjectModel model)
     public static readonly FrozenDictionary<string, (string Pre, string Att)> AttributeText = new Dictionary<string, (string Pre, string Att)>
     {
         ["LC"] = ("//", "TE"), ["BCL"] = ("", "TE"), ["SymVa"] = ("", "ODN"), ["SymPa"] = ("", "ODN"), ["Sub"] = ("", "ODN"),
-        ["SymLa"] = ("", "ODN"), ["Const"] = ("", "TE"),
+        ["SymLa"] = ("", "ODN"), ["Const"] = ("", "TE"), ["SymDB"] = ("", "ODN"),
+        ["NS"] = ("", "TE"), // a level of a namespace: Plant.Types.State#Run
     }.ToFrozenDictionary();
 
     readonly ProjectModel m = model;
@@ -57,7 +58,11 @@ internal sealed partial class Code(ProjectModel model)
     }
 
     /// <summary>(text, unknown tokens) of an &lt;SCLSource&gt; element.</summary>
-    public static (string Text, List<string> Unknown) SclText(XElement root)
+    public static (string Text, List<string> Unknown) SclText(XElement root) => SclText(root, out _);
+
+    /// <summary>(text, unknown tokens) of an &lt;SCLSource&gt; element; untrimmed: the text with its leading and trailing
+    /// line breaks, as a generated source writes it.</summary>
+    public static (string Text, List<string> Unknown) SclText(XElement root, out string untrimmed)
     {
         var o = new StringBuilder();
         var unknown = new HashSet<string>();
@@ -70,7 +75,8 @@ internal sealed partial class Code(ProjectModel model)
             else if (t == "BL")
                 o.Append(' ', (int)Math.Max(0, Py.ParseInt(Et.Get(el, "NumBLs", "1"))));
             else if (AttributeText.TryGetValue(t, out var pa))
-                o.Append(pa.Pre).Append(Py.Bool(Et.Get(el, pa.Att)) ? Et.Get(el, pa.Att) : t == "Const" ? Et.Get(el, "ODN", "") : "");
+                // a name the block could not resolve (inconsistent block) has no ODN, only its text TE
+                o.Append(pa.Pre).Append(Py.Bool(Et.Get(el, pa.Att)) ? Et.Get(el, pa.Att) : t == "Const" ? Et.Get(el, "ODN", "") : pa.Att == "ODN" ? Et.Get(el, "TE", "") : "");
             else if (t == "AdMod" && Et.Get(el, "SI") == "MoP")
                 o.Append(":P");
             else if (Operators.TryGetValue(t, out var op))
@@ -103,7 +109,8 @@ internal sealed partial class Code(ProjectModel model)
         if (rs is not null)
             foreach (var c in Et.Kids(rs))
                 Walk(c);
-        return (o.ToString().Trim('\n'), Py.Sorted(unknown));
+        untrimmed = o.ToString();
+        return (untrimmed.Trim('\n'), Py.Sorted(unknown));
     }
 
     /// <summary>How the SCL renderer treats a tag: text, attribute, container, special or null.</summary>
@@ -128,9 +135,13 @@ internal sealed partial class Code(ProjectModel model)
         ["GlobalAccess"] = "member of a data block (AOS/AO path: DB name, members), BAD@BIRID = interface info of the DB",
         ["LocalConstant"] = "constant of the block interface (LCD@MID, CB@V value)",
         ["GlobalConstant"] = "user constant of the tag table (CB@V value)",
+        ["NamedValue"] = "value of a named value data type (NVCD@NVT type, ID@N value)",
+        ["NamedValueType"] = "named value data type used by the block",
         ["LiteralConstant"] = "literal (CB@T type, CB@SV literal text, CB@V value)",
         ["Label"] = "jump label (ID@N, LD@LID; C@AK Jump | Definition)",
         ["Expression"] = "equation of a Calculate box (ED@SU, ED@CV)",
+        ["Ident"] = "name the block has not resolved yet (not compiled since import; ID@S scope)",
+        ["SimaticStorage"] = "member of a data block the block has not resolved yet (not compiled since import; AOS/AO path, SSD@S U)",
         ["Instruction"] = "instruction box (ID@N = name, INSTD, TPI/TP template parameters, LPI/LP pins, IUS/IU/TV template values)",
         ["FCBlock"] = "called/used FC",
         ["FBBlock"] = "called/used FB",
@@ -177,6 +188,8 @@ internal sealed partial class Code(ProjectModel model)
                 return;
             var rid = Py.ParseInt(Et.Get(idel, "RID") ?? throw new PyTypeError("int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"));
             var e = PyDict.Of("kind", t, "rid", rid, "scope", Et.Get(idel, "S"), "name", Unescape(Et.Get(idel, "N")), "uses", new PyDict());
+            if (t == "NamedValue" && Et.Get(First(el, "NVCD"), "NVT") is { Length: > 0 } namedType)
+                e["name"] = Unescape(namedType) + "#" + Py.Str(e["name"]);
             var uses = (PyDict)e["uses"]!;
             var cs = First(idel, "CS");
             foreach (var c in Et.Kids(cs).ToList())
@@ -197,7 +210,7 @@ internal sealed partial class Code(ProjectModel model)
                 e["slice"] = Et.Get(ssd, "AM");
                 e["section"] = Et.Get(ssd, "S");
                 e["memberId"] = Et.Get(ssd, "MID");
-                if (t is "InterfaceAccess" or "MultInstAccess" or "GlobalAccess" && aosL.Count > 0)
+                if (t is "InterfaceAccess" or "MultInstAccess" or "GlobalAccess" or "SimaticStorage" && aosL.Count > 0)
                     e["name"] = string.Join(".", ((List<object?>)e["path"]!).Select(x => (string)x!));
             }
             var cb = Et.Iter(el).FirstOrDefault(c => Et.Local(c) == "CB");
@@ -322,7 +335,7 @@ internal sealed partial class Code(ProjectModel model)
     {
         if (Py.Eq(x.Get("identKind"), "LiteralConstant") && Py.Bool(x.Get("constant")))
             return "const:" + (string?)((PyDict)x["constant"]!)["text"];
-        if (x.Get("identKind") is "LocalConstant" or "GlobalConstant")
+        if (x.Get("identKind") is "LocalConstant" or "GlobalConstant" or "NamedValue")
             return "const:" + (string?)x["name"];
         if (Py.Eq(x.Get("identKind"), "Label"))
             return "label:" + (string?)x["name"];
@@ -373,8 +386,10 @@ internal sealed partial class Code(ProjectModel model)
             }
             else if (Et.Local(root) == "SCLSource")
             {
-                var (scl, unknown) = SclText(root);
+                var (scl, unknown) = SclText(root, out var untrimmed);
                 n["scl"] = scl;
+                if (m.SourceDetails)
+                    n["_scl"] = untrimmed;
                 if (unknown.Count > 0)
                     n["unknownTokens"] = unknown.Cast<object?>().ToList();
             }
@@ -382,7 +397,7 @@ internal sealed partial class Code(ProjectModel model)
                 n.Update(FlgNet(root, rf, idents));
             else if (Et.Local(root) == "Statements")
             {
-                var (stl, unknown) = StlText(root, idents, rf);
+                var (stl, unknown) = StlText(root, idents, rf, (m.SourceFormat ?? p.Profile.Sources).StlBlankBeforeCommentSemicolon);
                 n["stl"] = stl;
                 if (unknown.Count > 0)
                     n["unknownTokens"] = unknown.Cast<object?>().ToList();
@@ -485,11 +500,13 @@ internal sealed partial class Code(ProjectModel model)
         {
             "InterfaceAccess" or "MultInstAccess" => "#" + text,
             "SimpleAccess" when Py.Bool(e["name"]) => "\"" + text + "\"",
-            "GlobalAccess" => string.Join(".", text.Split('.').Select((s, i) => i == 0 ? "\"" + s + "\"" : s)),
+            "GlobalAccess" or "SimaticStorage" => string.Join(".", text.Split('.').Select((s, i) => i == 0 ? "\"" + s + "\"" : s)),
             "LocalConstant" => "#" + text,
             "FCBlock" or "FBBlock" or "AufDBBlock" or "DepDBBlock" when !Py.Bool(e["name"]) =>
                 "%" + Py.Str(e.Get("blockType")) + Py.Str(e.Get("blockNumber")),
             "GlobalConstant" or "FCBlock" or "FBBlock" or "AufDBBlock" or "DepDBBlock" => "\"" + text + "\"",
+            // a global name the block has not resolved yet (not compiled since it was imported: Ident S="Global" IS="2")
+            "Ident" when Py.Eq(e.Get("scope"), "Global") && text.Length > 0 => "\"" + text + "\"",
             _ => text,
         };
     }
@@ -499,7 +516,7 @@ internal sealed partial class Code(ProjectModel model)
     /// (a "," token sticks to the operand before it), ";", "//comment". A CALL with parameters (CallInfo /
     /// ParaExpression FPNum = parameter of the called block's interface) is followed by the parameter list. The editor
     /// spacing (NumBLs) is not used.</summary>
-    public static (string Text, List<string> Unknown) StlText(XElement root, Idents idents, object? net = null)
+    public static (string Text, List<string> Unknown) StlText(XElement root, Idents idents, object? net = null, bool blankBeforeCommentSemicolon = true)
     {
         var lines = new List<string>();
         var unknown = new HashSet<string>();
@@ -600,7 +617,7 @@ internal sealed partial class Code(ProjectModel model)
             }
             var o = new StringBuilder(label is not null ? label + ":" : "").Append("      ");
             if (body.Length > 0)
-                o.Append(body).Append(call is { Count: > 0 } ? "" : comment is not null ? " ;" : ";");
+                o.Append(body).Append(call is { Count: > 0 } ? "" : comment is not null && blankBeforeCommentSemicolon ? " ;" : ";");
             if (comment is not null)
                 o.Append("//").Append(comment);
             lines.Add(o.ToString());

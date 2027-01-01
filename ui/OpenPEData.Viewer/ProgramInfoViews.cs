@@ -17,12 +17,20 @@ public static class ProgramInfoViews
         var blocks = TreeBuilder.Arr(plc["resources"]?["blocks"]).Select(BlockRow).ToList();
         return
         [
-            ($"Call structure ({TreeBuilder.Arr(plc["callStructure"]).Count()})", () => DetailViews.Grid(DetailViews.ToTable(calls), true)),
-            ($"Dependency structure ({deps.Count(r => r["Level"] == "0")})", () => DetailViews.Grid(DetailViews.ToTable(deps), true)),
-            ($"Assignment list ({assign.Count})", () => DetailViews.Grid(DetailViews.ToTable(assign), true)),
+            ($"Call structure ({TreeBuilder.Arr(plc["callStructure"]).Count()})", () => Linked(calls, "Call structure")),
+            ($"Dependency structure ({deps.Count(r => r["Level"] == "0")})", () => Linked(deps, "Dependency structure")),
+            ($"Assignment list ({assign.Count})", () => Linked(assign, "Tag")),
             ("Resources", () => DetailViews.Grid(DetailViews.ToTable(res), true)),
-            ($"Resources per block ({blocks.Count})", () => DetailViews.Grid(DetailViews.ToTable(blocks), true)),
+            ($"Resources per block ({blocks.Count})", () => Linked(blocks, "Name")),
         ];
+    }
+
+    /// <summary>A table whose rows stand for the block or tag named in a column.</summary>
+    private static UIElement Linked(List<Dictionary<string, string?>> rows, string column)
+    {
+        var table = DetailViews.ToTable(rows);
+        return ObjectLinks.WithRows(DetailViews.Grid(table, true), (item, _) => item is System.Data.DataRowView row && rows[table.Rows.IndexOf(row.Row)][column] is { } name
+            && name.Replace(" (DB)", "").Trim() is { Length: > 0 } text ? new ObjectLink("\"" + text + "\"") : null);
     }
 
     private static string? S(JsonNode? n) => n is JsonValue v ? Convert.ToString(v.GetValue<object>(), CultureInfo.InvariantCulture) : null;

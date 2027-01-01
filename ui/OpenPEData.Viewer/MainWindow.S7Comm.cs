@@ -28,34 +28,32 @@ public partial class MainWindow
         return (address, 102);
     }
 
-    private void SaveConnection(string address, string protocol)
+    private void SaveConnection(string address)
     {
         if (App.Batch) return;
         var changed = ViewerSettings.Current.Clone();
         changed.LastOnlineHost = address;
-        changed.LastOnlineProtocol = protocol;
         changed.Save();
     }
 
-    /// <summary>The nodes of a CPU connected over S7comm: status, program blocks in the order OB, FB, FC, DB, diagnostic buffer.</summary>
+    /// <summary>The nodes of a CPU connected over S7comm: the CPU with its status, station, program blocks in the order OB, FB, FC, DB, diagnostic buffer.</summary>
     internal static TreeNode BuildS7CommNode(string host, IReadOnlyList<S7CommBlock> blocks)
     {
-        var online = new TreeNode("Online", NodeKind.Online, null, host) { IsExpanded = true };
-        online.Add(new TreeNode("Status", NodeKind.OnlineStatus));
+        var online = new TreeNode(host, NodeKind.Online) { IsExpanded = true };
         online.Add(new TreeNode("Station", NodeKind.OnlineStation));
+        online.Add(new TreeNode("Online & diagnostics", NodeKind.OnlineDiagnostics));
         string[] order = ["OB", "FB", "FC", "DB"];
         var shown = blocks.Where(b => order.Contains(b.Type)).OrderBy(b => Array.IndexOf(order, b.Type)).ThenBy(b => b.Number).ToList();
         var folder = online.Add(new TreeNode("Program blocks", NodeKind.OnlineBlocks, null,
             shown.Count.ToString(CultureInfo.InvariantCulture)) { Tag = shown });
         foreach (var b in shown)
             folder.Add(new TreeNode(b.Type + b.Number.ToString(CultureInfo.InvariantCulture), NodeKind.OnlineBlock, null, b.Language) { Tag = b });
-        online.Add(new TreeNode("Diagnostic buffer", NodeKind.OnlineDiagnostics));
         return online;
     }
 
     private static bool WriteAllowed(S7CommOptions o) => o.AllowWrite || o.AllowStateChange || o.AllowDownload;
 
-    private async Task ConnectS7CommAsync(string address, string host, S7CommOptions options, string protocol)
+    private async Task ConnectS7CommAsync(string address, string host, S7CommOptions options)
     {
         ConnectButton.IsEnabled = false;
         SetBusy(true, $"Connecting to {address} …");
@@ -71,10 +69,10 @@ public partial class MainWindow
             _top.Add(_onlineNode);
             _onlineLog.Clear();
             OnlineLog($"Connected to {address} over S7comm, rack {plc.Rack}, slot {plc.Slot}, {blocks.Count} blocks");
-            ConnectText.Text = "Disconnect";
-            SaveConnection(address, protocol);
+            ShowOnline(address);
+            SaveConnection(address);
             SetBusy(false, $"Connected to {address}  ·  S7comm  ·  " + (WriteAllowed(options) ? "writing allowed" : "read-only"));
-            _onlineNode.Children[0].IsSelected = true;
+            _onlineNode.IsSelected = true;
             _ = FollowS7StateAsync(plc, address, _onlineCts.Token);
         }
         catch (Exception ex)
@@ -123,12 +121,15 @@ public partial class MainWindow
         var stop = cts.Token;
         switch (node.Kind)
         {
-            case NodeKind.Online or NodeKind.OnlineStatus:
+            case NodeKind.Online:
                 yield return ("CPU", () => FromCpu(async () =>
-                    OnlineViews.S7Status(await plc.GetStatusAsync(stop), _onlineNode?.Suffix ?? plc.Host,
-                        () => Refresh(node), () => Disconnect("Disconnected."), S7StateActions(plc, node))));
+                {
+                    var status = await plc.GetStatusAsync(stop);
+                    node.Suffix = status.StationName;
+                    return OnlineViews.S7Status(status, node.Name, () => Refresh(node), () => Disconnect("Disconnected."), S7StateActions(plc, node));
+                }));
                 yield return ("Values", () => OnlineViews.S7Values(addresses => plc.ReadValuesAsync(addresses, stop),
-                    (addresses, ct) => plc.WatchValuesAsync(addresses, TimeSpan.FromMilliseconds(500), ct)));
+                    (addresses, ct) => plc.WatchValuesAsync(addresses, TimeSpan.FromMilliseconds(500), ct), Activity));
                 if (S7MayWrite)
                     yield return ("Modify", () => OnlineViews.S7Modify(WriteS7Values));
                 yield return ("System status lists", () => OnlineViews.S7Szl((id, index) => plc.ReadSzlAsync(id, index, stop)));
@@ -165,7 +166,7 @@ public partial class MainWindow
                 break;
             }
             case NodeKind.OnlineBlocks when node.Tag is IReadOnlyList<S7CommBlock> blocks:
-                yield return ("Blocks", () => OnlineViews.S7Blocks(blocks, UploadS7CommProgram, S7BlockActions(node)));
+                yield return ("Blocks", () => OnlineViews.S7Blocks(blocks, UploadS7CommProgram, S7BlockActions(node), node));
                 yield return ("Compare", () => _s7CompareFolder is null && _step7Content is not { Programs.Count: > 0 }
                     ? OnlineViews.S7CompareStart(() => PickCompareFolder(node))
                     : FromCpu(async () =>
@@ -176,26 +177,16 @@ public partial class MainWindow
                     }));
                 break;
             case NodeKind.OnlineBlock when node.Tag is S7CommBlock block:
+                // one view: the interface, the networks with the names and comments of the open STEP 7 project, and the program status
                 if (block.Type is "OB" or "FB" or "FC")
-                {
-                    // the code of the CPU with the names, titles and comments of the open STEP 7 project
-                    yield return ("Networks", () => FromCpu(async () =>
-                    {
-                        var online = await plc.ReadBlockAsync(block.Type, block.Number, stop);
-                        if (online.IsKnowHowProtected) return OnlineViews.S7Statements(online, Step7Views.Mnemonics);
-                        var shown = OfflineBlock(block.Type, block.Number)?.WithOnlineCode(online) ?? Step7Block.FromMc7(online);
-                        return shown.Sequence is { } sequence ? Step7Views.Sequencer(sequence) : Step7Views.Networks(shown);
-                    }));
-                }
+                    yield return ("Program", () => S7ProgramStatus(plc, block));
                 if (block.Type == "DB")
                     yield return ("Values", () => FromCpu(async () =>
                         OnlineViews.S7DbValues(block.Number, await plc.ReadDataBlockAsync(block.Number, stop), OfflineBlock("DB", block.Number), () => Refresh(node),
-                            token => plc.ReadDataBlockAsync(block.Number, token))));
+                            token => plc.ReadDataBlockAsync(block.Number, token), Activity)));
                 if (block.Type == "DB" && SequenceOf(block.Number) is { } graph)
                     yield return ("Sequence", () => FromCpu(async () => OnlineViews.S7Sequence(graph.Block,
                         graph.Sequence.StateOf(graph.Instance.ValuesOf(await plc.ReadDataBlockAsync(block.Number, stop))), () => Refresh(node))));
-                if (block.Type is "OB" or "FB" or "FC")
-                    yield return ("Program status", () => S7ProgramStatus(plc, block));
                 yield return ("Block info", () => FromCpu(async () => OnlineViews.S7BlockInfo(await plc.GetBlockInfoAsync(block.Type, block.Number, stop), S7BlockInfoActions(block))));
                 if (block.Type is "OB" or "FB" or "FC" && OfflineStatements(block.Type, block.Number) is { } offline)
                     yield return ("Compare", () => FromCpu(async () =>
@@ -213,12 +204,15 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Program status of an S7-300/400 code block as in the statement list editor: RLO, STA, ACCU 1 and ACCU 2
-    /// after each statement that ran in the last cycle. Started and stopped with the button; it also ends when the tab is
-    /// left or the connection is closed.</summary>
+    /// <summary>The running program status of an S7-300/400 CPU.</summary>
+    private CancellationTokenSource? _s7Status;
+
+    /// <summary>Program status of an S7-300/400 code block as in the statement list editor: RLO, STA, accumulators and
+    /// registers after each statement that ran in the last cycle. Started and stopped with the button; it also ends when the editor
+    /// or the connection is closed, or when another block is monitored: these CPUs run one status at a time.</summary>
     private UIElement S7ProgramStatus(S7CommConnection plc, S7CommBlock block)
     {
-        var start = new Button { Content = "Start monitoring", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left };
+        var start = new Button { Content = MonitorCaption(false), Padding = new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Left };
         _monitorStart = start;
         var note = new TextBlock
         {
@@ -226,12 +220,12 @@ public partial class MainWindow
             Foreground = (Brush)FindResource("Muted"),
             Text = "Reads the status of each statement in the running program; nothing in the CPU is changed.",
         };
-        var text = new TextBox
+        var text = ObjectLinks.WithCode(new TextBox
         {
             IsReadOnly = true, BorderThickness = new Thickness(0), Padding = new Thickness(8), FontFamily = new FontFamily("Cascadia Mono, Consolas"),
             FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, AcceptsReturn = true,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        }, new CodeLanguage(Statements: true, Step7: true, German: Step7Views.Mnemonics == Mc7Mnemonics.German));
         var bar = new DockPanel { Margin = new Thickness(10, 8, 10, 8) };
         DockPanel.SetDock(start, Dock.Left);
         bar.Children.Add(start);
@@ -256,8 +250,9 @@ public partial class MainWindow
             bar.Children.Add(e);
         }
         bar.Children.Add(note);
-        var diagrams = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var diagrams = new ZoomScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var content = new ContentControl { Content = text };
+        bar.Children.Insert(0, ZoomScrollViewer.CreateBox(content));
         // as STEP 7 does: a warning when the block in the CPU is not the one of the open project
         var warning = new TextBlock
         {
@@ -269,36 +264,89 @@ public partial class MainWindow
         panel.Children.Add(bar);
         DockPanel.SetDock(warning, Dock.Top);
         panel.Children.Add(warning);
-        panel.Children.Add(content);
+        var body = new ContentControl { Content = content };
+        panel.Children.Add(body);
 
         Mc7Block? code = null;
         Step7Block? networks = null;
+        Step7Sequence? sequence = null;
         S7CommBlockStatus? latest = null;
         string? last = null;
         void Show(S7CommBlockStatus? status)
         {
             if (code is null) return;
             var kind = view.SelectedItem as string;
-            var words = status?.Lines.GroupBy(l => l.Address).ToDictionary(g => g.Key, g => g.Last().StatusWord);
-            var key = kind + ":" + (words is null ? "" : string.Join(",", words.Select(w => w.Key + "=" + w.Value)))
-                + (kind == "STL" ? OnlineViews.S7StatusText(code, Step7Views.Mnemonics, status) : "");
-            if (key == last) return;
-            last = key;
-            if (kind == "STL" || networks is null)
+            if (status is null)
             {
-                int line = text.GetFirstVisibleLineIndex();
-                text.Text = OnlineViews.S7StatusText(code, Step7Views.Mnemonics, status);
-                if (line > 0) text.ScrollToLine(line);
-                content.Content = text;
+                // the block as in the editor, before the program status is started
+                last = null;
+                if (networks is null) content.Content = OnlineViews.S7Statements(code, Step7Views.Mnemonics);
+                else if (kind == "GRAPH" && sequence is not null) content.Content = Step7Views.Sequencer(sequence);
+                else
+                {
+                    diagrams.Content = Step7Views.DiagramList(networks, Kind(kind), null);
+                    content.Content = diagrams;
+                }
                 return;
             }
-            diagrams.Content = Step7Views.DiagramList(networks, kind == "LAD" ? Step7DiagramKind.Ladder : Step7DiagramKind.FunctionBlock,
-                status?.Lines.GroupBy(l => l.Address).ToDictionary(g => g.Key, g => g.Last()) ?? new Dictionary<int, S7CommStatusLine>());
+            if (networks is null) return;
+            var key = kind + ":" + string.Join(",", status.Lines);
+            if (key == last) return;
+            last = key;
+            diagrams.Content = Step7Views.DiagramList(networks, Kind(kind), status.Lines.GroupBy(l => l.Address).ToDictionary(g => g.Key, g => g.Last()));
             content.Content = diagrams;
         }
+        static Step7DiagramKind? Kind(string? language) => language switch { "LAD" => Step7DiagramKind.Ladder, "FBD" => Step7DiagramKind.FunctionBlock, _ => null };
+        // further columns can need further registers: the status is then started again with them
+        CancellationTokenSource? job = null;
+        S7CommStatusRegisters registers = default;
+        StatusColumns.Step7.Attach(diagrams, () =>
+        {
+            last = null;
+            if (latest is not null) Show(latest);
+            if (StatusColumns.Step7.Registers != registers) job?.Cancel();
+        });
         view.SelectionChanged += (_, _) => Show(latest);
+        async Task Load()
+        {
+            if (code is not null) return;
+            var read = await plc.ReadBlockAsync(block.Type, block.Number, _onlineCts?.Token ?? CancellationToken.None);
+            if (code is not null) return;
+            code = read;
+            var project = OfflineBlock(block.Type, block.Number);
+            networks = code.IsKnowHowProtected ? null : project?.WithOnlineCode(code) ?? Step7Block.FromMc7(code);
+            var compared = project is null ? null : Mc7Compare.Compare([Mc7BlockStamp.Of(code)], [project.ToStamp()]).FirstOrDefault();
+            // the chart is only in the project: it is that of the CPU when the block is the same
+            sequence = networks?.Sequence ?? (networks is not null && compared?.State == Mc7CompareState.Same ? project?.Sequence : null);
+            if (compared is { State: Mc7CompareState.Different } r)
+            {
+                warning.Text = $"The block in the CPU differs from the one in the open project ({string.Join(", ", r.Differences)}): the block in the CPU is shown.";
+                warning.Visibility = Visibility.Visible;
+            }
+            if (sequence is not null) view.Items.Insert(0, "GRAPH");
+            view.SelectedItem = networks is null ? "STL" : sequence is not null ? "GRAPH" : Step7Views.DefaultView(networks);
+            // the CPU does not keep the names of the interface, the project does
+            var declared = networks is null ? [] : Step7Views.Sections(networks);
+            if (declared.Count == 0 && networks is not null && project is not null) declared = Step7Views.Sections(project);
+            if (declared.Count > 0)
+            {
+                body.Content = null;
+                body.Content = BlockView.WithInterface(declared, content, block.Type, null, step7: true);
+            }
+            Show(null);
+        }
+        async void Open()
+        {
+            text.Text = "Reading from the CPU …";
+            _onlineRequests++;
+            try { await Load(); }
+            catch (OperationCanceledException) { /* disconnected */ }
+            catch (Exception ex) { text.Text = ex.Message; }
+            finally { _onlineRequests--; }
+        }
+        Open();
         CancellationTokenSource? own = null;
-        panel.Unloaded += (_, _) => own?.Cancel();
+        var hint = note.Text;
         start.Click += async (_, _) =>
         {
             if (own != null)
@@ -311,44 +359,56 @@ public partial class MainWindow
                 note.Text = "The call environment is a list of blocks (for example FC123, FB10) or of data blocks (for example DI 2 or DB 7, DI 3).";
                 return;
             }
-            _monitorCts?.Cancel();
-            own = _monitorCts = CancellationTokenSource.CreateLinkedTokenSource(_onlineCts?.Token ?? CancellationToken.None);
+            _s7Status?.Cancel();
+            own = _s7Status = CancellationTokenSource.CreateLinkedTokenSource(_onlineCts?.Token ?? CancellationToken.None);
             var mine = own;
-            start.Content = "Stop monitoring";
+            Activity.Start(mine);
+            start.Content = MonitorCaption(true);
             note.Text = "Preparing …";
+            var chart = false;
             try
             {
-                if (code is null)
-                {
-                    code = await plc.ReadBlockAsync(block.Type, block.Number, mine.Token);
-                    networks = code.IsKnowHowProtected ? null : OfflineBlock(block.Type, block.Number)?.WithOnlineCode(code) ?? Step7Block.FromMc7(code);
-                    if (OfflineBlock(block.Type, block.Number) is { } offline &&
-                        Mc7Compare.Compare([Mc7BlockStamp.Of(code)], [offline.ToStamp()]).FirstOrDefault() is { State: Mc7CompareState.Different } r)
-                    {
-                        warning.Text = $"The block in the CPU differs from the one in the open project ({string.Join(", ", r.Differences)}): the status is shown for the block in the CPU.";
-                        warning.Visibility = Visibility.Visible;
-                        OnlineLog($"Program status of {block.Type}{block.Number}: online and offline differ");
-                    }
-                }
+                await Load();
+                chart = view.SelectedItem as string == "GRAPH";
+                if (view.SelectedItem as string == "GRAPH") view.SelectedItem = "STL";   // the status is that of the statements
                 latest = null;
                 Show(null);
                 OnlineLog($"Program status of {block.Type}{block.Number} started" + (environment is null ? "" : $" ({environment})"));
                 call.IsEnabled = false;
                 int cycles = 0;
-                await foreach (var status in plc.MonitorBlockAsync(block.Type, block.Number, interval: TimeSpan.FromMilliseconds(250), environment: environment, cancellationToken: mine.Token))
+                while (true)
                 {
-                    cycles++;
-                    latest = status;
-                    Show(status);
-                    note.Text = status.Lines.Count == 0
-                        ? environment is null
-                            ? "No status information: the block is not executed at the moment."
-                            : "No status information: the block is not executed in this call environment at the moment."
-                        : $"Cycle {cycles}, {DateTime.Now:HH:mm:ss.fff}";
+                    using var run = CancellationTokenSource.CreateLinkedTokenSource(mine.Token);
+                    (job, registers) = (run, StatusColumns.Step7.Registers);
+                    try
+                    {
+                        await foreach (var status in plc.MonitorBlockAsync(block.Type, block.Number, registers: registers, interval: TimeSpan.FromMilliseconds(250), environment: environment, cancellationToken: run.Token))
+                        {
+                            cycles++;
+                            latest = status;
+                            if (panel.IsLoaded) Show(status);   // behind another editor nothing is drawn
+                            if (status.Lines.Count == 0) Activity.Idle(mine);
+                            else Activity.Step(mine);
+                            note.Text = status.Lines.Count == 0
+                                ? environment is null
+                                    ? "No status information: the block is not executed at the moment."
+                                    : "No status information: the block is not executed in this call environment at the moment."
+                                : $"Cycle {cycles}, {DateTime.Now:HH:mm:ss.fff}";
+                        }
+                        if (mine.IsCancellationRequested || !run.IsCancellationRequested) break;
+                    }
+                    catch (OperationCanceledException) when (run.IsCancellationRequested && !mine.IsCancellationRequested)
+                    {
+                    }
+                    finally { job = null; }
                 }
             }
             catch (OperationCanceledException) when (mine.IsCancellationRequested)
             {
+            }
+            catch (ObjectDisposedException)
+            {
+                // the connection was closed while the status was read
             }
             catch (Exception ex) when (ex is PlcConnectionException or PlcOperationNotSupportedException)
             {
@@ -357,12 +417,17 @@ public partial class MainWindow
             }
             finally
             {
-                if (ReferenceEquals(_monitorCts, mine)) _monitorCts = null;
+                Activity.Stop(mine);
+                if (ReferenceEquals(_s7Status, mine)) _s7Status = null;
                 mine.Dispose();
                 own = null;
                 call.IsEnabled = true;
-                start.Content = "Start monitoring";
-                if (note.Text.StartsWith("Cycle", StringComparison.Ordinal) || note.Text.StartsWith("No status", StringComparison.Ordinal)) note.Text = "Stopped.";
+                start.Content = MonitorCaption(false);
+                if (note.Text.StartsWith("Cycle", StringComparison.Ordinal) || note.Text.StartsWith("No status", StringComparison.Ordinal)) note.Text = hint;
+                // without monitoring the program is shown without status
+                latest = null;
+                if (chart) view.SelectedItem = "GRAPH";
+                Show(null);
                 OnlineLog($"Program status of {block.Type}{block.Number} stopped");
             }
         };

@@ -31,6 +31,9 @@ internal sealed partial class S7CommPlusClient : IDisposable
     public byte[] GetOmsExporterSecret() =>
         _bcClient?.OmsExporterSecret ?? throw new InvalidOperationException("TLS not established.");
 
+    /// <summary>The certificate of the CPU for the secure communication, DER encoded; null without TLS.</summary>
+    public byte[]? ServerCertificate => _bcClient?.ServerCertificate;
+
     /// <summary>Server session id assigned by <see cref="CreateSessionAsync"/>.</summary>
     public uint SessionId { get; private set; }
     public uint SessionId2 { get; private set; }
@@ -426,7 +429,7 @@ internal sealed partial class S7CommPlusClient : IDisposable
                     num?.Scalar is null ? (int)(o.RelationId & 0xFFFF) : Convert.ToInt32(num.Scalar),
                     name?.Scalar as string ?? "",
                     o.RelationId, o.ClassId,
-                    comment?.Items is { } ci ? string.Join(" | ", ci.OfType<string>().Where(t => t.Length > 0)) : comment?.Scalar as string));
+                    comment?.Items is { } ci ? string.Join(" | ", ci.OfType<string>().Where(t => t.Length > 0)) : comment?.Scalar as string) { Comments = Blocks.Export.BlockModel.Texts(comment) });
             }
             foreach (var c in o.Children) Walk(c);
         }

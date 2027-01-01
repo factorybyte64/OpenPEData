@@ -227,11 +227,12 @@ internal sealed class GraphMonitor
         return _layout = b.Build();
     }
 
-    public (List<GraphStepStatus> Steps, List<GraphTransitionStatus> Transitions) Evaluate(WatchSample sample)
+    /// <summary>The steps and transitions; without a sample their structure only, every state unknown.</summary>
+    public (List<GraphStepStatus> Steps, List<GraphTransitionStatus> Transitions) Evaluate(WatchSample? sample)
     {
-        if (_layout is null) throw new InvalidOperationException("BuildJob first");
+        if (sample is not null && _layout is null) throw new InvalidOperationException("BuildJob first");
         var vals = new Dictionary<(string, object), OperandValue>();
-        foreach (var v in sample.Operands)
+        foreach (var v in sample?.Operands ?? [])
             if (v.Slot.Tag is ValueTuple<string, int> k) vals[(k.Item1, k.Item2)] = v;
             else if (v.Slot.Tag is ValueTuple<string, string> r) vals[(r.Item1, r.Item2)] = v;
         OperandValue? Get(string kind, object key) => vals.TryGetValue((kind, key), out var v) ? v : null;

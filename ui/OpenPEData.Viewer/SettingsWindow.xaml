@@ -85,8 +85,8 @@
         <Border DockPanel.Dock="Bottom" Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,10">
             <DockPanel LastChildFill="False">
                 <TextBlock x:Name="FooterHint" DockPanel.Dock="Left" VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="12"/>
-                <Button DockPanel.Dock="Right" Padding="16,5" Margin="8,0,0,0" MinWidth="80" IsCancel="True">Cancel</Button>
-                <Button DockPanel.Dock="Right" Padding="16,5" MinWidth="80" IsDefault="True" Click="OnOk">OK</Button>
+                <Button DockPanel.Dock="Right" Padding="16,0" Margin="8,0,0,0" MinWidth="80" IsCancel="True">Cancel</Button>
+                <Button DockPanel.Dock="Right" Padding="16,0" MinWidth="80" IsDefault="True" Click="OnOk">OK</Button>
             </DockPanel>
         </Border>
 
@@ -98,11 +98,11 @@
 
         <!-- pages -->
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18,24,12">
-            <Grid>
+            <StackPanel>
                 <!-- General -->
                 <StackPanel x:Name="PageGeneral">
                     <TextBlock Style="{StaticResource PageTitle}" Text="General"/>
-                    <TextBlock Style="{StaticResource PageIntro}" Text="Start behavior of the viewer."/>
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Start, screen preview and CSV files."/>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <CheckBox x:Name="ReopenBox" Content="Open the last project at startup"/>
@@ -114,8 +114,6 @@
 
                 <!-- Display -->
                 <StackPanel x:Name="PageDisplay" Visibility="Collapsed">
-                    <TextBlock Style="{StaticResource PageTitle}" Text="Display"/>
-                    <TextBlock Style="{StaticResource PageIntro}" Text="How screens are drawn in the preview."/>
                     <TextBlock Style="{StaticResource GroupTitle}" Text="Screen preview"/>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
@@ -127,8 +125,7 @@
 
                 <!-- Export -->
                 <StackPanel x:Name="PageExport" Visibility="Collapsed">
-                    <TextBlock Style="{StaticResource PageTitle}" Text="Export"/>
-                    <TextBlock Style="{StaticResource PageIntro}" Text="Format of the CSV files that the lists and the view &quot;Export&quot; write."/>
+                    <TextBlock Style="{StaticResource GroupTitle}" Text="CSV files"/>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <DockPanel>
@@ -145,17 +142,10 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Changelog -->
-                <StackPanel x:Name="PageChangelog" Visibility="Collapsed">
-                    <TextBlock Style="{StaticResource PageTitle}" Text="Changelog"/>
-                    <TextBlock Style="{StaticResource PageIntro}" Text="Changes of every version, newest first. The list is part of the viewer and needs no connection."/>
-                    <StackPanel x:Name="ChangelogList"/>
-                </StackPanel>
-
                 <!-- Online -->
                 <StackPanel x:Name="PageOnline" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="Online"/>
-                    <TextBlock Style="{StaticResource PageIntro}" Text="Connection to a CPU (&quot;Connect to CPU&quot;). Without the permissions below the viewer only reads from the CPU."/>
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Connection to a CPU (&quot;Go online&quot;). Without the permissions below the viewer only reads from the CPU."/>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <DockPanel>
@@ -177,9 +167,11 @@
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                 </StackPanel>
-                                <TextBox x:Name="OnlineTimeoutBox" Width="60" Padding="4,3" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
+                                <TextBox x:Name="OnlineTimeoutBox" Width="60" Padding="4,0" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
                                 <TextBlock Text="seconds per request" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{StaticResource Muted}"/>
                             </DockPanel>
+                            <CheckBox x:Name="TimesUtcBox" Margin="0,12,0,0" Content="Show times in UTC"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Diagnostic buffer and alarms of S7-1200 and S7-1500 CPUs. Off: local time."/>
                         </StackPanel>
                     </Border>
                     <TextBlock Style="{StaticResource GroupTitle}" Text="Writing to S7-300/400 CPUs"/>
@@ -209,8 +201,14 @@
                         </StackPanel>
                     </Border>
                     <TextBlock x:Name="UpdateHint" Style="{StaticResource Hint}" Margin="2,4,0,0"/>
-                    <Button HorizontalAlignment="Left" Padding="14,5" Margin="0,14,0,0" Click="OnShowUpdates"
+                    <Button HorizontalAlignment="Left" Padding="14,0" Margin="0,14,0,0" Click="OnShowUpdates"
                             Content="Show versions and install…" ToolTip="Install any version (update or downgrade)"/>
+                </StackPanel>
+
+                <!-- Changelog -->
+                <StackPanel x:Name="PageChangelog" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource GroupTitle}" Margin="2,20,0,6" Text="Changes of every version"/>
+                    <StackPanel x:Name="ChangelogList"/>
                 </StackPanel>
 
                 <!-- About -->
@@ -240,13 +238,13 @@
                         </Grid>
                     </Border>
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button Padding="14,5" Click="OnOpenFolder" Content="Open settings folder"/>
-                        <Button Padding="14,5" Margin="8,0,0,0" Click="OnOpenProjectPage" Content="Project page on GitHub"/>
+                        <Button Padding="14,0" Click="OnOpenFolder" Content="Open settings folder"/>
+                        <Button Padding="14,0" Margin="8,0,0,0" Click="OnOpenProjectPage" Content="Project page on GitHub"/>
                     </StackPanel>
                     <TextBlock Style="{StaticResource GroupTitle}" Margin="2,16,0,6" Text="License texts"/>
                     <TabControl x:Name="LicenseTabs" Height="300" Background="White"/>
                 </StackPanel>
-            </Grid>
+            </StackPanel>
         </ScrollViewer>
     </DockPanel>
 </Window>

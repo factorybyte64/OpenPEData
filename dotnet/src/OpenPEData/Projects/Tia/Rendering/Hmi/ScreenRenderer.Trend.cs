@@ -29,7 +29,7 @@ internal static partial class ScreenRenderer
         if (x1 - x0 < 60) (x0, x1) = (pad, iw - pad);
         var legend = p["Legend"] as JsonObject;
         var trends = areas.SelectMany(a => Parts(a, function ? "FunctionTrends" : "Trends")).Where(Visible).ToList();
-        if (legend is not null && Visible(legend) && trends.Count > 0 && y1 - (top + 46) > 40)
+        if (legend is not null && Visible(legend) && trends.Count > 0 && y1 - (top + 46) > (ControlsV211 ? 0 : 40))
         {
             Legend(c, legend, trends, x0, top, x1 - x0);
             y0 = top + 46;
@@ -42,7 +42,7 @@ internal static partial class ScreenRenderer
         for (var i = 0; i < areas.Count; i++)
         {
             var ah = free * weights[i] / weights.Sum();
-            TrendArea(c, areas[i], function, x0, y, x1 - x0, ah);
+            TrendArea(c, areas[i], function, x0, y, x1 - x0, ah, p["ShowRuler"]?.GetValueKind() != System.Text.Json.JsonValueKind.False);
             y += ah + spacing;
         }
     }
@@ -92,7 +92,7 @@ internal static partial class ScreenRenderer
     private static IEnumerable<JsonObject> Parts(JsonObject o, string key) => (o[key] as JsonArray)?.OfType<JsonObject>() ?? [];
 
     /// <summary>One trend area: axes outside the plot rectangle, grid inside, axis lines in AxisColor.</summary>
-    private static void TrendArea(Canvas c, JsonObject area, bool function, double x, double y, double w, double h)
+    private static void TrendArea(Canvas c, JsonObject area, bool function, double x, double y, double w, double h, bool showRuler)
     {
         var left = Parts(area, "LeftValueAxes").Where(Visible).ToList();
         var right = Parts(area, "RightValueAxes").Where(Visible).ToList();
@@ -105,8 +105,10 @@ internal static partial class ScreenRenderer
         double AxisWidth(JsonObject a) => Math.Max(15 + 3 * FontSize(a), Math.Ceiling(MeasureText(ValueLabels(a).OrderByDescending(s => s.Length).FirstOrDefault() ?? "100", a["LabelFont"] as JsonObject).Width) + 10);
         double AxisHeight(JsonObject a) => 13 + (function ? 1 : 2) * Math.Ceiling(MeasureText("0", a["LabelFont"] as JsonObject).Height);
         var half = (left.FirstOrDefault() ?? right.FirstOrDefault()) is { } fa ? Math.Ceiling(MeasureText("0", fa["LabelFont"] as JsonObject).Height / 2) : 0;
-        double pl = x + left.Sum(AxisWidth), pr = x + w - right.Sum(AxisWidth);
-        double pt = y + Math.Max(half, topAxes.Sum(AxisHeight)), pb = y + h - bottomAxes.Sum(AxisHeight) - (bottomAxes.Count > 0 ? 2 : 0);
+        // V21.1: one pixel to the right, the bottom one (time axis) or two pixels (value axis) higher
+        var v211 = ControlsV211;
+        double pl = x + left.Sum(AxisWidth) + (v211 ? 1 : 0), pr = x + w - right.Sum(AxisWidth) + (v211 ? 1 : 0);
+        double pt = y + Math.Max(half, topAxes.Sum(AxisHeight)), pb = y + h - bottomAxes.Sum(AxisHeight) - (bottomAxes.Count > 0 ? 2 : 0) - (v211 ? function ? 2 : 1 : 0);
         if (pr - pl < 10 || pb - pt < 10) return;
         var plot = new Layout.Shapes.Rectangle { Width = pr - pl, Height = pb - pt, Fill = Brush(JsonValues.Str(area["BackColor"])) ?? Brushes.White };
         Canvas.SetLeft(plot, pl);
@@ -131,7 +133,7 @@ internal static partial class ScreenRenderer
             var (div, sub) = function ? Divisions(ha) : (1, 1);
             var stops = function
                 ? Enumerable.Range(0, div * sub + 1).Select(i => ((double)i / (div * sub), i % sub == 0)).ToList()
-                : TimeTicks(ha).Select(t => (t.Pos, true)).ToList();
+                : TimeTicks(ha, pr - pl).Select(t => (t.Pos, true)).ToList();
             foreach (var (f, isMajor) in stops)
             {
                 if (!grid.Contains(isMajor ? "VerticalMajor" : "VerticalMinor")) continue;
@@ -163,6 +165,7 @@ internal static partial class ScreenRenderer
             HorizontalAxis(c, a, function, pl, pr, ay, false);
             ay -= AxisHeight(a);
         }
+        if (v211 && showRuler) RulerV211(c, area, function, bottomAxes.FirstOrDefault() ?? topAxes.FirstOrDefault(), pl, pr, pt, pb);
     }
 
     private static (int Div, int Sub) Divisions(JsonObject axis) =>
@@ -191,16 +194,29 @@ internal static partial class ScreenRenderer
         var tick = Brush(JsonValues.Str(a["TickColor"])) ?? Brushes.Black;
         var color = Brush(JsonValues.Str(a["LabelColor"])) ?? Brushes.DimGray;
         var lastTop = double.PositiveInfinity;
+        // V21.1: no labels at the ends of the axis; the first and the last one in between stay, one that would touch
+        // its neighbour (seen from the top) is left out
+        var v211 = ControlsV211 && labels.Count > 3;
+        var shown = new HashSet<int>();
+        if (v211)
+        {
+            var room = Math.Floor(MeasureText("0", a["LabelFont"] as JsonObject).Height);
+            double At(int i) => (bottom - top) * i / (labels.Count - 1);
+            var last = labels.Count - 2;
+            shown.Add(last);
+            for (var i = last - 1; i >= 1; i--)
+                if (i == 1 || At(last) - At(i) >= room && At(i) - At(1) >= room) shown.Add(last = i);
+        }
         for (var i = 0; i < labels.Count; i++)
         {
             var ty = bottom - (bottom - top) * i / (labels.Count - 1);
             if (Shows(a, "Ticks"))
                 Line(c, leftSide ? x - 4 : x, leftSide ? x : x + 4, ty, null, tick);
-            if (!Shows(a, "Labels")) continue;
+            if (!Shows(a, "Labels") || v211 && !shown.Contains(i)) continue;
             var sz = MeasureText(labels[i], a["LabelFont"] as JsonObject);
             // labels that would overlap the previous one are left out (dense axes in small areas)
             var ly = ty - sz.Height / 2;
-            if (ly + sz.Height > lastTop) continue;
+            if (!v211 && ly + sz.Height > lastTop) continue;
             lastTop = ly;
             var tb = Label(labels[i], a["LabelFont"] as JsonObject, color);
             Canvas.SetLeft(tb, leftSide ? x - 6 - sz.Width : x + 6);
@@ -217,7 +233,7 @@ internal static partial class ScreenRenderer
         var values = valueAxis ? ValueLabels(a) : [];
         var stops = valueAxis
             ? [.. values.Select((s, i) => ((double)i / Math.Max(1, values.Count - 1), s))]
-            : TimeTicks(a);
+            : TimeTicks(a, right - left);
         var tick = Brush(JsonValues.Str(a["TickColor"])) ?? Brushes.Black;
         var color = Brush(JsonValues.Str(a["LabelColor"])) ?? Brushes.DimGray;
         var font = a["LabelFont"] as JsonObject;
@@ -233,6 +249,8 @@ internal static partial class ScreenRenderer
             // reach into the right margin, as "100" in the runtime). Time labels (date and time on two lines) scroll
             // with the time and are clipped at the ends of the axis.
             var lx = tx - sz.Width / 2;
+            // V21.1: the labels at the ends of a value axis stay within it
+            if (valueAxis && ControlsV211) lx = Math.Max(left, Math.Min(right - sz.Width, lx));
             if (valueAxis && lx < lastRight + 4) continue;
             lastRight = lx + sz.Width;
             var tb = Label(text, font, color);
@@ -251,10 +269,7 @@ internal static partial class ScreenRenderer
         }
     }
 
-    /// <summary>Ticks of a time axis as (position 0..1, label): a range of TimeRangeFactor × TimeRangeBase ending at
-    /// 00:00:00 today, a tick every third of the range rounded to a whole step (runtime: 20 s at 1 minute), labelled
-    /// with date and time in two lines in the US format of the runtime language en-US.</summary>
-    private static List<(double Pos, string Text)> TimeTicks(JsonObject a)
+    private static TimeSpan TimeRange(JsonObject a)
     {
         var factor = Num(a["TimeRangeFactor"]) ?? 1;
         var span = JsonValues.Str(a["TimeRangeBase"]) switch
@@ -262,9 +277,23 @@ internal static partial class ScreenRenderer
             "Millisecond" => TimeSpan.FromMilliseconds(factor), "Second" => TimeSpan.FromSeconds(factor),
             "Hour" => TimeSpan.FromHours(factor), "Day" => TimeSpan.FromDays(factor), _ => TimeSpan.FromMinutes(factor),
         };
-        if (span <= TimeSpan.Zero) span = TimeSpan.FromMinutes(1);
+        return span <= TimeSpan.Zero ? TimeSpan.FromMinutes(1) : span;
+    }
+
+    /// <summary>Ticks of a time axis as (position 0..1, label): a range of TimeRangeFactor × TimeRangeBase ending at
+    /// 00:00:00 today, a tick every third of the range rounded to a whole step (runtime: 20 s at 1 minute), labelled
+    /// with date and time in two lines in the US format of the runtime language en-US.</summary>
+    private static List<(double Pos, string Text)> TimeTicks(JsonObject a, double width)
+    {
+        var span = TimeRange(a);
         double[] steps = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
         var step = steps.FirstOrDefault(s => s >= span.TotalSeconds / 3 - 1e-9, 86400);
+        // V21.1: as many ticks as labels have room (runtime 2026-12-30: 10 s at 577 px, 30 s at 188 px for 1 minute)
+        if (ControlsV211 && width > 0)
+        {
+            var room = MeasureText("12/30/2026", a["LabelFont"] as JsonObject).Width * 1.4;
+            step = steps.FirstOrDefault(s => width * s / span.TotalSeconds >= room, 86400);
+        }
         var end = DateTime.Today;
         var us = CultureInfo.GetCultureInfo("en-US");
         var fmt = step < 1 ? "h:mm:ss.fff tt" : "h:mm:ss tt";
@@ -287,7 +316,8 @@ internal static partial class ScreenRenderer
         var fore = Brush(JsonValues.Str(legend["ForeColor"])) ?? Brushes.Black;
         var font = legend["Font"] as JsonObject;
         var head = font?.DeepClone() as JsonObject ?? new JsonObject();
-        head["Size"] = 10;
+        // a floating point number: ApplyFont reads no other
+        head["Size"] = ControlsV211 ? 9.0 : 10.0;
         var title = Label("Legend:", head, new SolidColorBrush(Color.FromRgb(0x91, 0x92, 0x99)));
         var hs = MeasureText("Legend:", head);
         Canvas.SetLeft(title, x);

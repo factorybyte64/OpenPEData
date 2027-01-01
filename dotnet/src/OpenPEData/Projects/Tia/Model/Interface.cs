@@ -14,6 +14,7 @@ internal sealed class Interface
     public static readonly ImmutableArray<string> SectionOrder = ["Input", "Output", "InOut", "Static", "Temp", "Constant", "Return"];
 
     readonly ProjectModel m;
+    readonly string owner;
     readonly Project p;
     readonly Dictionary<long, string?> types;
     public readonly string? Root;
@@ -64,7 +65,9 @@ internal sealed class Interface
             return d;
         foreach (var v in Et.Iter(el))
             if (Et.Local(v) == "V")
-                d[Et.Get(v, "p")] = Et.Get(v, "v");
+                // a named value has its name beside the number: Display="_.Color#Red"
+                d[Et.Get(v, "p")] = Et.Get(v, "CK") == "NamedValue" && Et.Get(v, "Display") is { Length: > 0 } named
+                    ? NamedValues.WithoutRoot(named) : Et.Get(v, "v");
         return d;
     }
 
@@ -86,6 +89,7 @@ internal sealed class Interface
     public Interface(ProjectModel model, string owner, object? scope, string? root = null)
     {
         m = model;
+        this.owner = owner;
         p = model.P;
         types = model.ElementaryTypes(scope);
         // system and library blocks (PID_Compact, High_Speed_Counter, F-blocks, ...) link their interface root by
@@ -122,6 +126,17 @@ internal sealed class Interface
         return MembersOf(root, "", true);
     }
 
+    const string ReferenceTo = "REF_TO ";
+
+    /// <summary>The interface of the PLC data type a reference points to (REF_TO "UDT_Motor", sample 035). The type is not
+    /// one of the parts of the block (its SubPartIndex is 0), so it is found by its name in the PLC.</summary>
+    string? ReferencedType(string type)
+    {
+        var name = type[ReferenceTo.Length..].Trim('"');
+        return m.Rel1(owner, "Target") is { } plc && m.Sources(plc, "Target").FirstOrDefault(k => p.Name(k) == name && Py.Eq(p.Attr(k, "IGeneralBlockSourceData", "BlockType"), "UDT")) is { } udt
+            ? m.Rel1(udt, "CurrentInterface") : null;
+    }
+
     string? TypeOf(XElement el)
     {
         if (!string.IsNullOrEmpty(Et.Get(el, "Type")))
@@ -131,7 +146,11 @@ internal sealed class Interface
         {
             if ((rid & 0xFFFF) == 0)
                 return "Void";
-            return types.TryGetValue(rid & 0xFFFF, out var n) ? n : $"RID 0x{rid:X8}";
+            var name = types.TryGetValue(rid & 0xFFFF, out var n) ? n : $"RID 0x{rid:X8}";
+            if (name == "ANY")
+                name = "Any"; // as TIA Portal writes the parameter type
+            // REF_TO (sample 039, ref1 : REF_TO Int = RID 0x02200005)
+            return (rid & 0x00200000) != 0 && name is not null && !name.StartsWith(ReferenceTo, StringComparison.Ordinal) ? ReferenceTo + name : name;
         }
         if (rid >> 24 is 0x91 or 0x92 or 0x93 or 0x94)
             return "Struct"; // anonymous Struct: 0x92 in a DB, 0x91 in a UDT, 0x93 in an FB (sample 059), 0x94 in an FC (sample 073)
@@ -171,6 +190,10 @@ internal sealed class Interface
         if (sections.Count == 0)
             return MembersOf(sub, path + ":", false, subparts, baseOff, retain);
         var outl = new List<object?>();
+        // a technology object as parameter of an instruction: the members of the base type come first, as in SectionsOf
+        foreach (var el in Et.Kids(sub).Where(e => Et.Local(e) == "Member" && Et.Get(e, "Name") == "Base" && !IsSection(e)))
+            if (PartAt(subparts, Et.Get(el, "SubPartIndex")) is { } bp && p.IsA(bp, "InterfaceVersionRootData"))
+                outl.AddRange(SubMembers(bp, path + ":" + Et.Get(el, "ID"), baseOff, retain));
         foreach (var name in new[] { "Input", "Output", "InOut", "Static" })
         {
             foreach (var el in sections)
@@ -282,9 +305,9 @@ internal sealed class Interface
         {
             if (Et.Local(el) != "Member")
                 continue;
-            // hidden system member (MFlags bits 0..2 clear): ST, RU of IEC_TIMER, internal statics of PID_Compact (also in
+            // hidden system member (MFlags bit 2 clear): ST, RU of IEC_TIMER, internal statics of PID_Compact (also in
             // its instance DB, sample 066); user settings never clear all three bits
-            if (Et.Get(el, "MFlags") is { } mf && (Py.ParseInt(mf) & 7) == 0)
+            if (Et.Get(el, "MFlags") is { } mf && (Py.ParseInt(mf) & 4) == 0)
                 continue;
             if (Et.Get(el, "AtMemberID") is not null)
                 continue; // AT view over another member (e.g. FC1_4_Req of MB_CLIENT): not shown by Openness (sample 066)
@@ -308,7 +331,8 @@ internal sealed class Interface
             if (KeepPath)
                 mem["_path"] = path;
             var kids = MembersOf(el, path + ":", own, parts, off, ret);
-            var part = kids.Count == 0 ? PartAt(parts, Et.Get(el, "SubPartIndex")) : null;
+            var part = kids.Count > 0 ? null
+                : mem["dataType"] is string type && type.StartsWith(ReferenceTo, StringComparison.Ordinal) ? ReferencedType(type) : PartAt(parts, Et.Get(el, "SubPartIndex"));
             if (m.SourceDetails)
                 SourceDetails(mem, el, part);
             if (part is not null)
@@ -348,9 +372,6 @@ internal sealed class Interface
         if (Et.Get(el, "Remanence") is { } rem)
             mem["_remanence"] = rem;
         var rid = Py.ParseHex(Et.Get(el, "RID", "0")!);
-        // REF_TO (sample 039, ref1 : REF_TO Int = RID 0x02200005); the structure output shows only the referenced type
-        if (rid >> 24 == 0x02 && (rid & 0x00200000) != 0 && mem["dataType"] is string dt && !dt.StartsWith("REF_TO ", StringComparison.Ordinal))
-            mem["dataType"] = "REF_TO " + dt;
         if (part is null || !p.IsA(part, "InterfaceVersionRootData") || string.IsNullOrEmpty(Et.Get(el, "Type")))
             return;
         if (rid >> 24 != 0x02 || p.Name(part) is not { } rn || !rn.StartsWith("_BIVE:", StringComparison.Ordinal))

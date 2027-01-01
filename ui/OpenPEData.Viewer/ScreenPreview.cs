@@ -11,8 +11,11 @@ namespace OpenPEData.Viewer;
 /// the viewer and the PNG export.</summary>
 public static class ScreenPreview
 {
-    /// <summary>Called when the switch "Like runtime" of a preview changes (the main window draws the screen again).</summary>
-    public static Action? RuntimeVisibilityChanged { get; set; }
+    /// <summary>Called when a switch or the language of a preview changes (the main window draws the screen again).</summary>
+    public static Action? ViewChanged { get; set; }
+
+    /// <summary>The runtime languages of the HMI devices of the project.</summary>
+    public static IReadOnlyList<string> Languages { get; set; } = [];
 
     /// <summary>Sets <see cref="ScreenRenderer.InScreenWindows"/> and keeps the choice in the viewer settings.</summary>
     public static void SetInScreenWindows(bool on)
@@ -77,13 +80,13 @@ public static class ScreenPreview
         runtime.Click += (_, _) =>
         {
             ScreenRenderer.RuntimeVisibility = runtime.IsChecked == true;
-            RuntimeVisibilityChanged?.Invoke();
+            ViewChanged?.Invoke();
         };
         var export = new Button
         {
             Content = "Export PNG…",
             ToolTip = "Save the screen at its original size (1 screen pixel = 1 image pixel) as PNG",
-            Padding = new Thickness(10, 3, 10, 3),
+            Padding = new Thickness(10, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
         export.Click += (_, _) => ExportPng(screen, list);
@@ -103,9 +106,25 @@ public static class ScreenPreview
             inWindow.Click += (_, _) =>
             {
                 SetInScreenWindows(inWindow.IsChecked == true);
-                RuntimeVisibilityChanged?.Invoke();
+                ViewChanged?.Invoke();
             };
             tools.Children.Add(inWindow);
+        }
+        if (Languages.Count > 1)
+        {
+            var language = new ComboBox
+            {
+                ItemsSource = Languages, SelectedItem = ScreenRenderer.Language, MinWidth = 80, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 16, 0), ToolTip = "Runtime language of the texts. A text that is missing in this language is shown as the default text.",
+            };
+            language.SelectionChanged += (_, _) =>
+            {
+                if (language.SelectedItem is not string chosen || chosen == ScreenRenderer.Language) return;
+                ScreenRenderer.Language = chosen;
+                ViewChanged?.Invoke();
+            };
+            tools.Children.Add(new TextBlock { Text = "Language", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+            tools.Children.Add(language);
         }
         tools.Children.Add(export);
         var panel = new DockPanel { LastChildFill = true };

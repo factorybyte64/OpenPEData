@@ -14,18 +14,22 @@ namespace OpenPEData.Viewer;
 internal static class ScenePainter
 {
     /// <summary>The drawing as an element of exactly its size; the tooltip names the screen item under the mouse.</summary>
-    public static FrameworkElement Element(SceneDrawing drawing) => new Host(drawing);
+    /// <param name="code">The drawing shows a program, whose names can be clicked; null: a screen, whose items can.</param>
+    public static FrameworkElement Element(SceneDrawing drawing, CodeLanguage? code = null) => new Host(drawing, code);
 
-    private sealed class Host : FrameworkElement
+    private sealed class Host : FrameworkElement, IObjectLinks
     {
+        private readonly CodeLanguage? _code;
+        private List<ObjectLinks.DrawnText>? _texts;
         private readonly SceneDrawing _drawing;
         private readonly Visual _visual;
         private readonly ToolTip _tip = new();
         private SceneGroup? _hit;
 
-        public Host(SceneDrawing drawing)
+        public Host(SceneDrawing drawing, CodeLanguage? code)
         {
             _drawing = drawing;
+            _code = code;
             _visual = Visual(drawing);
             (Width, Height) = (drawing.Width, drawing.Height);
             AddVisualChild(_visual);
@@ -35,6 +39,39 @@ internal static class ScenePainter
         protected override int VisualChildrenCount => 1;
 
         protected override Visual GetVisualChild(int index) => _visual;
+
+        public ObjectLink? LinkAt(Point point)
+        {
+            if (_code is null) return ItemAt(_drawing.Root, point.X, point.Y) is { } item ? new ObjectLink("") { Item = item } : null;
+            return ObjectLinks.At(_texts ??= ObjectLinks.TextsOf(_drawing), point, _code) is var (name, _) ? new ObjectLink(name.Text) { German = _code.German, IsCall = name.Access == Access.Call } : null;
+        }
+
+        /// <summary>The topmost item of the screen at a point; not the parts it is drawn with or what a screen window shows.</summary>
+        private static string? ItemAt(SceneGroup group, double x, double y)
+        {
+            if (group.Transform is { } m)
+            {
+                if (m.Invert() is not { } inverse) return null;
+                (x, y) = inverse.Apply(x, y);
+            }
+            // the title starts with the name of the item
+            if (group.Area is { } area && (group.Name ?? group.Title?.Split('\n')[0]) is { Length: > 0 } name) return area.Contains(x, y) ? name : null;
+            for (var i = group.Children.Count - 1; i >= 0; i--)
+                if (group.Children[i] is SceneGroup child && ItemAt(child, x, y) is { } item) return item;
+            return null;
+        }
+
+        // below the drawing: the object selected
+        protected override void OnRender(DrawingContext dc)
+        {
+            if (_code is null || ObjectLinks.Selected is not { } selected) return;
+            foreach (var text in _texts ??= ObjectLinks.TextsOf(_drawing))
+                foreach (var name in CodeReferences.Read(text.Text, _code).Where(r => r.Text == selected))
+                {
+                    var per = text.Area.Width / text.Text.Length;
+                    dc.DrawRectangle(ObjectLinks.Mark, null, new Rect(text.Area.X + name.Start * per - 1, text.Area.Y, name.Text.Length * per + 2, text.Area.Height));
+                }
+        }
 
         // the whole area takes the mouse, also where nothing is drawn
         protected override HitTestResult HitTestCore(PointHitTestParameters p) => new PointHitTestResult(this, p.HitPoint);

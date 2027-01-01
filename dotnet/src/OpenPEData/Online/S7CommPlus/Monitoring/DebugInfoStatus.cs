@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using OpenPEData.Online.S7CommPlus.Blocks;
 
 
 namespace OpenPEData.Online.S7CommPlus.Monitoring;
@@ -21,6 +22,7 @@ internal static class DebugInfoStatus
         ILookup<int, SclStatement>? scl = null;
         try { scl = NetworkStatusText.SclStatements(src).ToLookup(x => x.Network, x => x.Statement); }
         catch { /* statements only for SCL text */ }
+        Dictionary<string, string>? names = null;
         var result = new List<NetworkStatus>();
         for (int i = 0; i < src.Networks.Count; i++)
         {
@@ -33,6 +35,12 @@ internal static class DebugInfoStatus
             var flg = net.Elements().FirstOrDefault(e => e.Name.LocalName == "FlgNet");
             if (flg is not null)
                 result.Add(new NetworkStatus(i + 1, lang, executed, 0, Elements(flg, byUid, src), Array.Empty<StatementStatus>()));
+            else if (lang.StartsWith("STL", StringComparison.Ordinal))
+            {
+                names ??= Blocks.ReferenceNames.Parse(src.IntRefData);
+                var lines = Lines(net, byUid, names, src.IntRefData, out bool any);
+                result.Add(new NetworkStatus(i + 1, lang, vals.Count == 0 ? null : any, 0, lines, Array.Empty<StatementStatus>()));
+            }
             else
                 result.Add(new NetworkStatus(i + 1, lang, executed, 0, Array.Empty<ElementStatus>(),
                     scl is null ? Array.Empty<StatementStatus>() : Statements(scl[i + 1], byUid, src)));
@@ -47,6 +55,47 @@ internal static class DebugInfoStatus
         // a Real shows with single precision, like TIA (0.07, not 0.07000000029802322)
         : v.TypeName == "Real" && double.TryParse(v.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d)
             ? ((float)d).ToString(System.Globalization.CultureInfo.InvariantCulture) : v.Text;
+
+    /// <summary>One element per STL statement: the RLO and the value of its operand (keys RLO_INFO and
+    /// OPERAND_INFO), and the additional value of the statement (EXTRA_INFO).</summary>
+    private static List<ElementStatus> Lines(XElement net, Dictionary<string, List<ElementValue>> byUid, Dictionary<string, string> names, XElement? intRef, out bool any)
+    {
+        var statements = net.Elements().FirstOrDefault(e => e.Name.LocalName == "Statements")?.Elements().Where(e => e.Name.LocalName == "Statement").ToList() ?? [];
+        var text = Blocks.StlRenderer.EditorLines(net, names, intRef);
+        static XElement? Child(XElement e, string name) => e.Elements().FirstOrDefault(c => c.Name.LocalName == name);
+        string Instruction(int i) => (string?)Child(statements[i], "Token")?.Attribute("DispName") ?? "";
+        List<ElementValue> Own(int i) => byUid.GetValueOrDefault((string?)statements[i].Attribute("UId") ?? "") ?? [];
+        // A constant has a value whether its statement ran or not: the statement ran when the next one did, or for a jump
+        // the one before it.
+        bool? Ran(int i, int step = 0)
+        {
+            if (i < 0 || i >= statements.Count) return null;
+            var recorded = Own(i).Where(v => v.Source is not ("const" or "IConstant")).ToList();
+            if (recorded.Count > 0) return recorded.Any(v => v.Valid);
+            bool jump = Instruction(i) is ['J', ..] or ['B', 'E', ..] or "LOOP";
+            if (step == 0) step = jump ? -1 : 1;
+            if (step > 0 ? jump : Child(statements[i], "Label") is not null) return null;
+            if (step < 0 && i > 0 && Instruction(i - 1) is "JU" or "BE" or "BEU" or "JL") return null;
+            return Ran(i + step, step);
+        }
+        any = false;
+        var list = new List<ElementStatus>();
+        for (int i = 0; i < statements.Count; i++)
+        {
+            var own = Own(i);
+            bool ran = own.Count > 0 && Ran(i) != false;
+            any |= ran && own.Any(v => v.Valid);
+            var rlo = own.FirstOrDefault(v => v.Key == "RLO_INFO");
+            var ops = new List<(string, string, string)>();
+            if (ran && own.FirstOrDefault(v => v.Key == "OPERAND_INFO") is { Valid: true } value)
+                ops.Add(("operand", names.GetValueOrDefault((string?)Child(statements[i], "OpdAccess")?.Attribute("RefId") ?? "") ?? "", Text(value)));
+            if (ran && own.FirstOrDefault(v => v.Key.StartsWith("EXTRA_INFO", StringComparison.Ordinal)) is { Valid: true } extra)
+                ops.Add(("extra", "", Text(extra)));
+            list.Add(new ElementStatus((string?)statements[i].Attribute("UId") ?? "", Instruction(i), text[i].Split('\n')[0], null,
+                ran && rlo is { Valid: true } ? rlo.Bool : null, ops));
+        }
+        return list;
+    }
 
     private static List<ElementStatus> Elements(XElement flg, Dictionary<string, List<ElementValue>> byUid, BlockSource src)
     {

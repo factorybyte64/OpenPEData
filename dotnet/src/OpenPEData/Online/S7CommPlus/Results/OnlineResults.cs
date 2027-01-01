@@ -36,7 +36,17 @@ public sealed record OnlineBlockSource(OnlineBlock Block, string? Source, string
 /// <param name="DataType">Data type, e.g. "Int".</param>
 /// <param name="Address">Absolute address of a PLC tag, e.g. "%M10.0"; null for a data block variable.</param>
 /// <param name="Value">Value as text, or null if it was not read.</param>
-public sealed record OnlineVariable(string Name, string DataType, string? Address, string? Value);
+public sealed record OnlineVariable(string Name, string DataType, string? Address, string? Value)
+{
+    /// <summary>Key of a PLC tag in its tag table.</summary>
+    internal string? Key { get; init; }
+
+    /// <summary>Tag table of a PLC tag; null when it is not known.</summary>
+    internal string? Table { get; init; }
+
+    /// <summary>Comment of a PLC tag; null when it has none.</summary>
+    internal string? Comment { get; init; }
+}
 
 /// <summary>The values of a data block.</summary>
 /// <param name="Block">The data block.</param>

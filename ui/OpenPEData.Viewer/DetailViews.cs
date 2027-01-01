@@ -13,7 +13,6 @@ namespace OpenPEData.Viewer;
 /// <summary>Builds the detail tabs for a tree node. Tab contents are created when the tab is first shown.</summary>
 public static class DetailViews
 {
-    private const int MaxJsonChars = 3_000_000;
     private static readonly JsonSerializerOptions JsonOut = new()
     {
         WriteIndented = true,
@@ -27,10 +26,11 @@ public static class DetailViews
     {
         var tabs = new List<(string, Func<UIElement>)>();
         var data = node.Data;
+        if (node.Kind == NodeKind.Network && node.Tag is JsonNode project) return NetworkView.Tabs(node, project);
         var folder = node.Kind is NodeKind.Folder or NodeKind.BlocksFolder or NodeKind.TagsFolder or NodeKind.TypesFolder
             or NodeKind.ScreensFolder or NodeKind.Libraries or NodeKind.Project;
         if (node.Children.Count > 0 && (folder || data is not JsonObject))
-            tabs.Add(($"Content ({node.Children.Count})", () => Grid(ChildrenTable(node), true)));
+            tabs.Add(($"Content ({node.Children.Count})", () => Children(node)));
         if (data is not JsonObject obj)
         {
             if (tabs.Count == 0)
@@ -40,17 +40,22 @@ public static class DetailViews
         // folders share the data object of their PLC/HMI; repeating it there would only confuse
         if (folder && node.Kind != NodeKind.Project && node.Kind != NodeKind.Libraries) return tabs;
 
-        var props = Properties(obj, node.ListsInTree);
-        if (props.Rows.Count > 0) tabs.Add(("Properties", () => Grid(props, false)));
+        var props = node.Kind == NodeKind.HwItem ? PropertyView.Hardware(obj, TreeBuilder.HiddenParts(obj))
+            : PropertyView.Rows(obj, node.Kind == NodeKind.Hardware ? ["parameters"] : [.. node.ListsInTree, .. SpecialLists, "simaticml", "code"]);
+        if (props.Count > 0) tabs.Add(("Properties", () => PropertyView.View(props)));
 
-        if (obj["interface"] is JsonArray iface && iface.Count > 0)
-            tabs.Add(("Interface", () => Grid(InterfaceTable(iface), true)));
+        if (obj["networks"] is JsonArray nets && nets.Count > 0)
+        {
+            tabs.Insert(0, ("Program", () => BlockView.Create(obj)));
+            if (nets.Any(n => n?["graphRole"] != null))
+                tabs.Insert(1, ("Conditions", () => new NetworkDiagrams(ProjectNetworks.Read(obj).Networks, numbered: false).View));
+        }
+        else if (obj["interface"] is JsonArray iface && iface.Count > 0)
+            tabs.Add(("Interface", () => StructureTable.View(StructureTable.Sections(iface))));
         if (obj["members"] is JsonArray members && members.Count > 0)
-            tabs.Add(($"Elements ({members.Count})", () => Grid(MembersTable(members), true)));
+            tabs.Add(($"Elements ({members.Count})", () => StructureTable.View(StructureTable.Elements(members), "UDT")));
         if (obj["code"] is JsonValue cv && cv.TryGetValue<string>(out var code) && code.Length > 0)
             tabs.Add(("Code", () => Text(code, mono: true)));
-        if (obj["networks"] is JsonArray nets && nets.Count > 0)
-            tabs.Add(($"Networks ({nets.Count})", () => Text(NetworksText(nets), mono: true)));
         if (obj["simaticml"] is JsonArray sml && sml.Any(x => x is not null))
             tabs.Add(("SimaticML", () => Text(string.Join("\n\n", sml.Select((x, i) => x is null ? null
                 : $"<!-- Network {i + 1} -->\n{TreeBuilder.Str(x)}").Where(x => x is not null)), mono: true)));
@@ -70,37 +75,79 @@ public static class DetailViews
             if (path.Length == 0) continue;
             var top = path.Split('.')[0];
             // objects shown as their own tree nodes (project: network, umac, plcAlarms ...) also skip their nested lists
-            if (node.ListsInTree.Contains(top) || (!path.Contains('.') && SpecialLists.Contains(top))) continue;
+            if ((node.ListsInTree.Contains(top)) || (!path.Contains('.') && SpecialLists.Contains(top))) continue;
             var a = arr;
-            tabs.Add(($"{Label(path)} ({a.Count})", () => Grid(ListTable(a), true)));
+            if (path == "items" && (node.Kind == NodeKind.Screen || node.Kind == NodeKind.LibVersion) || path == "content.items")
+            {
+                var screen = path == "items" ? obj : (JsonObject)obj["content"]!;
+                tabs.Add(($"Screen items ({a.Count})", () => ScreenItems.View(screen)));
+                continue;
+            }
+            tabs.Add(($"{Label(path)} ({a.Count})", () => LinkOf(node, path) is { } link
+                ? Linked(Grid(ListTable(a), true), [.. a], link, o => TreeBuilder.Str(o["name"]) is { Length: > 0 } name ? name : TreeBuilder.Str(o["address"])) : Grid(ListTable(a), true)));
         }
 
-        tabs.AddRange(CrossRefTabs(node, obj));
-
-        tabs.Add(("JSON", () =>
-        {
-            var s = obj.ToJsonString(JsonOut);
-            if (s.Length > MaxJsonChars)
-                s = s[..MaxJsonChars] + $"\n\n… truncated ({s.Length:N0} characters in total). Child nodes show their data individually.";
-            return Text(s, mono: true);
-        }));
+        if (tabs.Count == 0)
+            tabs.Add(node.Children.Count > 0 ? ($"Content ({node.Children.Count})", () => Children(node)) : ("Info", () => Text("No data for this node.")));
         return tabs;
     }
 
     // ---------- tables ----------
 
-    private static DataTable ChildrenTable(TreeNode node)
+    /// <summary>Opens an object of the tree from a table; set by the main window.</summary>
+    public static Action<TreeNode>? Open { get; set; }
+
+    /// <summary>The children of a node as a table; a double click opens the child.</summary>
+    private static UIElement Children(TreeNode node)
     {
-        var rows = node.Children.Select(c =>
+        var children = node.Children.ToList();
+        var table = ToTable(ChildRows(children));
+        return OpenOnDoubleClick(Grid(table, true), row => children[table.Rows.IndexOf(row)]);
+    }
+
+    /// <summary>Blocks with address, type and language; other objects with the note of the tree.</summary>
+    internal static List<Dictionary<string, string?>> ChildRows(IReadOnlyList<TreeNode> children)
+    {
+        var blocks = children.Any(c => c.Kind == NodeKind.Block);
+        return children.Select(c =>
         {
-            var d = new Dictionary<string, string?> { ["Name"] = c.Name, ["Info"] = c.Suffix };
-            if (c.Data is JsonObject o)
-                foreach (var k in new[] { "type", "number", "language", "dataType", "address", "group" })
-                    if (o[k] is JsonValue v) d[k] = Scalar(v);
+            var d = new Dictionary<string, string?> { ["Name"] = c.Name, [blocks ? "Address" : "Info"] = c.Suffix };
+            if (c.Data is JsonObject o && c.Kind != NodeKind.BlocksFolder)
+                foreach (var k in new[] { "type", "language", "dataType", "address", "group" })
+                    if (o[k] is JsonValue v) d[k] = k switch { "type" => BlockType(Scalar(v)), "language" => Language(Scalar(v)), _ => Scalar(v) };
             return d;
         }).ToList();
-        return ToTable(rows);
     }
+
+    internal static string? BlockType(string? type) => type switch
+    {
+        "GlobalDB" => "Global DB", "InstanceDB" => "Instance DB", "ArrayDB" => "Array DB", "TechnologyDB" => "Technology object", "TypedDB" => "DB of a data type", _ => type,
+    };
+
+    internal static string? Language(string? language) => language == "GRAPH_PLUS" ? "GRAPH" : language;
+
+    /// <summary>Opens the object of a row with a double click (not on column headers and scroll bars).</summary>
+    internal static UIElement OpenOnDoubleClick(UIElement element, Func<DataRow, TreeNode?> target) =>
+        ObjectLinks.WithRows(element, (item, _) => item is DataRowView row && target(row.Row) is { } node ? new ObjectLink("", node) : null);
+
+    /// <summary>A table whose rows stand for the objects of a list, named by <paramref name="link"/>; <paramref name="name"/>: how a place in the object names a row.</summary>
+    internal static UIElement Linked(UIElement element, IReadOnlyList<JsonNode?> objects, Func<JsonNode, string?> link, Func<JsonNode, string?> name)
+    {
+        if (element is not DataGrid { ItemsSource: DataView view } grid) return element;
+        ObjectLinks.WithRows(grid, (item, _) => item is DataRowView row && objects[view.Table!.Rows.IndexOf(row.Row)] is { } o && link(o) is { Length: > 0 } text ? new ObjectLink(text) : null);
+        return ObjectLinks.WithPlaces(grid, at => at.Item is { } wanted && objects.ToList().FindIndex(o => o is not null && name(o) is { Length: > 0 } own
+                && (own.Equals(wanted, StringComparison.OrdinalIgnoreCase) || wanted.StartsWith(own + ".", StringComparison.OrdinalIgnoreCase) || wanted.StartsWith(own + "[", StringComparison.OrdinalIgnoreCase))) is >= 0 and var index
+            && ObjectLinks.ShowRow(grid, view.Cast<DataRowView>().FirstOrDefault(r => r.Row == view.Table!.Rows[index])));
+    }
+
+    /// <summary>What the rows of a list of a node name in the program; null: nothing.</summary>
+    private static Func<JsonNode, string?>? LinkOf(TreeNode node, string path) => (node.Kind, path) switch
+    {
+        (NodeKind.TagTable or NodeKind.AllTags, "tags") => t => TreeBuilder.Str(t["name"]) is { } name ? "\"" + name + "\"" : null,
+        (NodeKind.WatchTable, "entries") => e => TreeBuilder.Str(e["name"]) is { Length: > 0 } name ? name : TreeBuilder.Str(e["address"]),
+        (NodeKind.Alarms, "discreteAlarms" or "analogAlarms") => a => TreeBuilder.Str(a["triggerTag"]) is { Length: > 0 } tag ? "\"" + tag + "\"" : null,
+        _ => null,
+    };
 
     /// <summary>Tab titles for the list properties of the parser JSON.</summary>
     public static readonly Dictionary<string, string> Labels = new()
@@ -128,138 +175,14 @@ public static class DetailViews
         ["dataLogs"] = "Data logs", ["alarmLogs"] = "Alarm logs", ["auditTrails"] = "Audit trails",
         ["loggingTags"] = "Logging tags", ["runtimeSettings"] = "Runtime settings",
         ["runtimeLanguages"] = "Runtime languages", ["functions"] = "Functions", ["graphicLists"] = "Graphic lists",
-        ["opcUaAlarmTypes"] = "OPC UA alarm types", ["nodes"] = "Nodes",
+        ["opcUaAlarmTypes"] = "OPC UA alarm types", ["parameterSets"] = "Parameter sets",
+        ["functionKeys"] = "Function keys", ["nodes"] = "Nodes",
     };
 
     /// <summary>Tab title of a (possibly dotted) list path, e.g. "interface.tags" = "Interface: Tags".</summary>
     private static string Label(string path) =>
         Labels.TryGetValue(path, out var l) ? l
             : string.Join(": ", path.Split('.').Where(s => s != "content").DefaultIfEmpty("content").Select(s => Labels.TryGetValue(s, out var w) ? w : Caption(s)));
-
-    /// <summary>XRef.db content once the parser run --xref is done; null before and for projects without XRef.db.</summary>
-    public static JsonObject? CrossRefs { get; set; }
-
-    /// <summary>Content of a cross reference tab while <see cref="CrossRefs"/> is null (run pending or failed, or no
-    /// XRef.db); set by the main window, which starts the parser run --xref on first use.</summary>
-    public static Func<TreeNode, UIElement>? CrossRefsPending { get; set; }
-
-    /// <summary>"Used by" / "Uses" for blocks, PLC data types and screens, "Usages" for tag tables,
-    /// taken from <see cref="CrossRefs"/> by object name within the PLC or HMI software.</summary>
-    private static IEnumerable<(string, Func<UIElement>)> CrossRefTabs(TreeNode node, JsonObject obj)
-    {
-        if (node.Kind is not (NodeKind.Block or NodeKind.PlcType or NodeKind.Screen or NodeKind.TagTable or NodeKind.AllTags)) yield break;
-        var objectTabs = node.Kind is NodeKind.Block or NodeKind.PlcType or NodeKind.Screen;
-        if (CrossRefs?["references"] is not JsonArray refs)
-        {
-            if (CrossRefsPending is not { } pending) yield break;
-            foreach (var h in objectTabs ? ["Used by", "Uses"] : new[] { "Usages" })
-                yield return (h, () => pending(node));
-            yield break;
-        }
-        static (string, Func<UIElement>) Tab(string header, List<Dictionary<string, string?>> rows)
-        {
-            var merged = Merge(rows);
-            return ($"{header} ({merged.Count})",
-                () => merged.Count == 0 ? Text("No entries in XRef.db.") : Grid(ToTable(merged), true));
-        }
-        // scope = the PLC or HMI software the object belongs to
-        var scopeNode = node.Parent;
-        while (scopeNode != null && scopeNode.Kind is not (NodeKind.Plc or NodeKind.Hmi)) scopeNode = scopeNode.Parent;
-        var scope = TreeBuilder.Str(scopeNode?.Data?["name"]);
-        bool SameScope(JsonNode r) => scope == null || TreeBuilder.Str(r["scope"]) == scope;
-
-        Dictionary<string, string?> Row(JsonNode r, string otherSide)
-        {
-            var o = otherSide == "user" ? "used" : "user";
-            return new Dictionary<string, string?>
-            {
-                [otherSide == "user" ? "Used by" : "Uses"] = TreeBuilder.Str(r[otherSide]),
-                ["Kind"] = TreeBuilder.Str(r[otherSide + "Kind"]),
-                ["Member-ID"] = Scalar(r[otherSide + "Member"]),
-                ["Own element"] = TreeBuilder.Str(r[o + "Kind"]) + (r[o + "Member"] is JsonValue m ? " #" + Scalar(m) : ""),
-                ["Count"] = Scalar(r["count"]),
-                ["Usage"] = Scalar(r["usage"]),
-                ["Flags"] = Scalar(r["flags"]),
-            };
-        }
-
-        if (objectTabs)
-        {
-            var name = TreeBuilder.Str(obj["name"]);
-            if (name == null) yield break;
-            var by = refs.OfType<JsonNode>().Where(r => SameScope(r) && TreeBuilder.Str(r["used"]) == name
-                                                       && TreeBuilder.Str(r["user"]) != name).Select(r => Row(r, "user")).ToList();
-            var uses = refs.OfType<JsonNode>().Where(r => SameScope(r) && TreeBuilder.Str(r["user"]) == name
-                                                         && TreeBuilder.Str(r["used"]) != name).Select(r => Row(r, "used")).ToList();
-            yield return Tab("Used by", by);
-            yield return Tab("Uses", uses);
-            yield break;
-        }
-
-        // tag table: every use of one of its tags
-        var tags = Arr(obj["tags"]).Select(t => TreeBuilder.Str(t["name"])).Where(n => n != null).ToHashSet();
-        var rows = refs.OfType<JsonNode>()
-            .Where(r => SameScope(r) && TreeBuilder.Str(r["usedKind"]) is "Tag" or "HmiTagData" && tags.Contains(TreeBuilder.Str(r["used"])))
-            .Select(r => new Dictionary<string, string?>
-            {
-                ["Tag"] = TreeBuilder.Str(r["used"]),
-                ["Used by"] = TreeBuilder.Str(r["user"]),
-                ["Kind"] = TreeBuilder.Str(r["userKind"]),
-                ["Count"] = Scalar(r["count"]),
-                ["Usage"] = Scalar(r["usage"]),
-                ["Flags"] = Scalar(r["flags"]),
-            })
-            .OrderBy(d => d["Tag"], StringComparer.OrdinalIgnoreCase).ToList();
-        yield return Tab("Usages", rows);
-    }
-
-    /// <summary>Rows that differ only in their count (XRef groups by member ids not shown here) become one row.</summary>
-    private static List<Dictionary<string, string?>> Merge(List<Dictionary<string, string?>> rows) =>
-        rows.GroupBy(r => string.Join("\u0001", r.Where(kv => kv.Key != "Count").Select(kv => kv.Value)))
-            .Select(g =>
-            {
-                var r = new Dictionary<string, string?>(g.First());
-                r["Count"] = g.Sum(x => int.TryParse(x["Count"], out var n) ? n : 0).ToString(CultureInfo.InvariantCulture);
-                return r;
-            })
-            .ToList();
-
-    private static DataTable Properties(JsonObject obj, HashSet<string> listsInTree)
-    {
-        var t = new DataTable();
-        t.Columns.Add("Property");
-        t.Columns.Add("Value");
-        void Walk(JsonObject o, string prefix)
-        {
-            foreach (var (k, v) in o)
-            {
-                var key = prefix + k;
-                switch (v)
-                {
-                    case JsonObject sub when sub.Count == 0 || (prefix.Length == 0 && listsInTree.Contains(k)):
-                        break;
-                    case JsonObject sub:
-                        Walk(sub, key + ".");
-                        break;
-                    case JsonArray { Count: 0 }:
-                        break;
-                    case JsonArray a when a.All(x => x is null or JsonValue):
-                        t.Rows.Add(key, string.Join(", ", a.Select(Scalar)));
-                        break;
-                    case JsonArray a when prefix.Length == 0 && (listsInTree.Contains(k) || SpecialLists.Contains(k) || a.Any(x => x is JsonObject)):
-                        break;
-                    case JsonArray a:
-                        t.Rows.Add(key, $"[{a.Count} entries]");
-                        break;
-                    default:
-                        t.Rows.Add(key, Scalar(v));
-                        break;
-                }
-            }
-        }
-        Walk(obj, "");
-        return t;
-    }
 
     /// <summary>Arrays of objects in the object and its nested dictionaries (depth ≤ 2), with dotted paths.</summary>
     private static IEnumerable<(string, JsonArray)> ObjectLists(JsonObject o, string prefix, int depth)
@@ -277,49 +200,17 @@ public static class DetailViews
     private static DataTable ListTable(JsonArray arr)
     {
         var rows = arr.Select(x => x is JsonObject o ? Flatten(o) : new Dictionary<string, string?> { ["Value"] = Scalar(x) }).ToList();
+        // identifiers, bytes and names of catalog files are for the project file only
+        foreach (var key in rows.SelectMany(r => r.Keys).Distinct().ToList())
+        {
+            var values = rows.Select(r => r.GetValueOrDefault(key)).Where(v => !string.IsNullOrEmpty(v)).ToList();
+            if (PropertyView.IsInternalKey(key) || values.Count > 0 && values.All(PropertyView.IsInternal))
+                foreach (var row in rows) row.Remove(key);
+        }
         return ToTable(rows);
     }
 
-    private static DataTable InterfaceTable(JsonArray sections)
-    {
-        var rows = new List<Dictionary<string, string?>>();
-        foreach (var sec in Arr(sections))
-            foreach (var r in MemberRows(Arr(sec["members"]), 0, ""))
-            {
-                var d = new Dictionary<string, string?> { ["Section"] = TreeBuilder.Str(sec["section"]) };
-                foreach (var kv in r) d[kv.Key] = kv.Value;
-                rows.Add(d);
-            }
-        return ToTable(DropFlatPath(rows));
-    }
-
-    private static DataTable MembersTable(JsonArray members) => ToTable(DropFlatPath(MemberRows(Arr(members), 0, "").ToList()));
-
-    /// <summary>The path column only helps when there are nested members.</summary>
-    private static List<Dictionary<string, string?>> DropFlatPath(List<Dictionary<string, string?>> rows)
-    {
-        if (rows.All(r => !(r.GetValueOrDefault("Path") ?? "").Contains('.')))
-            foreach (var r in rows) r.Remove("Path");
-        return rows;
-    }
-
-    /// <summary>Struct/UDT members flattened: name indented by depth, plus the full path.</summary>
-    private static IEnumerable<Dictionary<string, string?>> MemberRows(IEnumerable<JsonNode> members, int depth, string path)
-    {
-        foreach (var m in members)
-        {
-            if (m is not JsonObject o) continue;
-            var name = TreeBuilder.Str(o["name"]) ?? "";
-            var full = path.Length == 0 ? name : path + "." + name;
-            var flat = Flatten(o, skip: "members");
-            var row = new Dictionary<string, string?> { ["name"] = new string(' ', depth * 4) + name, ["Path"] = full };
-            foreach (var kv in flat) if (kv.Key != "name") row[kv.Key] = kv.Value;
-            yield return row;
-            foreach (var c in MemberRows(Arr(o["members"]), depth + 1, full)) yield return c;
-        }
-    }
-
-    private static Dictionary<string, string?> Flatten(JsonObject o, string? skip = null)
+    internal static Dictionary<string, string?> Flatten(JsonObject o, string? skip = null)
     {
         var d = new Dictionary<string, string?>();
         void Walk(JsonObject x, string prefix)
@@ -386,6 +277,35 @@ public static class DetailViews
 
     // ---------- controls ----------
 
+    /// <summary>A column that only says yes or no (start values stay as they are written).</summary>
+    internal static bool IsFlag(string column, IEnumerable<string?> values)
+    {
+        if (column.Contains("value", StringComparison.OrdinalIgnoreCase)) return false;
+        var any = false;
+        foreach (var v in values)
+        {
+            if (string.IsNullOrEmpty(v)) continue;
+            if (v is not ("true" or "false")) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    /// <summary>Shows a check mark for "true" and nothing for "false".</summary>
+    internal static void ShowAsCheck(DataGridTextColumn column)
+    {
+        if (column.Binding is System.Windows.Data.Binding binding) binding.Converter = new CheckMark();
+        var style = new Style(typeof(TextBlock));
+        style.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center));
+        column.ElementStyle = style;
+    }
+
+    private sealed class CheckMark : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value as string == "true" ? "✓" : "";
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+    }
+
     internal static UIElement Grid(DataTable table, bool captions)
     {
         var g = new DataGrid
@@ -411,8 +331,18 @@ public static class DetailViews
             var col = table.Columns[e.PropertyName];
             if (col == null) return;
             if (captions || col.Caption != col.ColumnName) e.Column.Header = captions ? Caption(col.Caption) : col.Caption;
+            if (table.Rows.Count > 0 && table.Rows.Cast<DataRow>().Select(row => row[col] as string).Where(v => v is not null).ToList() is { Count: > 0 } all && all.All(PropertyView.IsColor))
+            {
+                e.Column = new DataGridTemplateColumn { Header = e.Column.Header, CellTemplate = PropertyView.Swatch(col.ColumnName), SortMemberPath = col.ColumnName, ClipboardContentBinding = new System.Windows.Data.Binding(col.ColumnName) };
+                return;
+            }
             if (e.Column is DataGridTextColumn tc)
             {
+                if (IsFlag(col.Caption, table.Rows.Cast<DataRow>().Select(row => row[col] as string)))
+                {
+                    ShowAsCheck(tc);
+                    return;
+                }
                 tc.MaxWidth = 600;
                 var style = new Style(typeof(TextBlock));
                 style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
@@ -453,7 +383,7 @@ public static class DetailViews
         return culture == null ? text : $"{text} ({culture})";
     }
 
-    private static UIElement Text(string text, bool mono = false) => new TextBox
+    internal static UIElement Text(string text, bool mono = false) => new TextBox
     {
         Text = text,
         IsReadOnly = true,
@@ -467,63 +397,8 @@ public static class DetailViews
         AcceptsReturn = true,
     };
 
-    // ---------- code ----------
-
-    private static string Texts(JsonNode? n) =>
+    internal static string Texts(JsonNode? n) =>
         n is JsonObject o ? string.Join("; ", o.Select(kv => $"{kv.Key}: {Scalar(kv.Value)}")) : "";
-
-    /// <summary>Same layout as TextTree.NetworkLines of OpenPEData.dll (text output of the CLI).</summary>
-    private static string NetworksText(JsonArray nets)
-    {
-        var sb = new StringBuilder();
-        foreach (var n in Arr(nets))
-        {
-            sb.Append($"Network {Scalar(n["index"])} [{Scalar(n["language"])}]");
-            var title = Texts(n["title"]);
-            if (title.Length > 0) sb.Append("  ").Append(title);
-            sb.AppendLine();
-            var comment = Texts(n["comment"]);
-            if (comment.Length > 0) sb.AppendLine("  // " + comment);
-            if (n["error"] != null) sb.AppendLine($"  ({Scalar(n["error"])})");
-            var scl = TreeBuilder.Str(n["scl"]) ?? TreeBuilder.Str(n["stl"]);
-            if (!string.IsNullOrEmpty(scl))
-                foreach (var line in scl.Replace("\r\n", "\n").Split('\n'))
-                    sb.AppendLine("  | " + line);
-            var parts = Arr(n["parts"]).ToList();
-            if (parts.Count > 0)
-            {
-                sb.AppendLine("  parts:");
-                foreach (var p in parts)
-                {
-                    var kind = TreeBuilder.Str(p["kind"]);
-                    var label = kind == "part" ? TreeBuilder.Str(p["name"]) : kind == "operand" || p["operand"] != null
-                        ? TreeBuilder.Str(p["operand"]) ?? TreeBuilder.Str(p["name"]) : TreeBuilder.Str(p["name"]);
-                    var extra = p is JsonObject po
-                        ? string.Join(" ", po.Where(kv => kv.Key is not ("kind" or "name") && kv.Value is JsonValue)
-                            .Select(kv => $"{kv.Key}={Scalar(kv.Value)}"))
-                        : "";
-                    sb.AppendLine($"    {kind,-8} {label}  {extra}");
-                }
-                foreach (var w in Arr(n["wires"]))
-                {
-                    var ends = Arr(w["ends"]).Select(End);
-                    sb.AppendLine($"  wire {Scalar(w["uid"])}: {string.Join(" -- ", ends)}");
-                }
-            }
-            sb.AppendLine();
-        }
-        return sb.ToString();
-    }
-
-    private static string End(JsonNode e)
-    {
-        if (e["powerrail"]?.GetValue<bool>() == true) return "Powerrail";
-        if (e["open"]?.GetValue<bool>() == true) return "open";
-        if (e["operand"] != null) return Scalar(e["operand"]) ?? "";
-        return $"{Scalar(e["name"])}#{Scalar(e["part"])}.{Scalar(e["pin"])}";
-    }
-
-    // ---------- screen preview ----------
 
     // ---------- helpers ----------
 

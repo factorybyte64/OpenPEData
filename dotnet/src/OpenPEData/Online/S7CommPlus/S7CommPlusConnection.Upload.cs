@@ -74,6 +74,7 @@ public sealed partial class S7CommPlusConnection
                         await File.WriteAllTextAsync(Path.Combine(folder, sf), ExternalSourceWriter.Write(model), bom, ct).ConfigureAwait(false);
                         file = sf;
                     }
+                    if (model.HasOtherValues && !model.IsGraph) note = "start values below array elements are not part of the declaration";
                     Directory.CreateDirectory(Path.Combine(folder, "sd"));
                     try
                     {
@@ -84,7 +85,7 @@ public sealed partial class S7CommPlusConnection
                     }
                     catch (NotSupportedException ex)
                     {
-                        note = "no document for the import: " + ex.Message;
+                        note += (note.Length > 0 ? "; " : "") + "no document for the import: " + ex.Message;
                     }
                     if (src.Source is not null)
                     {
@@ -146,7 +147,7 @@ public sealed partial class S7CommPlusConnection
             {
                 var tags = await TagReader.ReadAsync(_client, true, ct).ConfigureAwait(false);
                 var lines = new List<string> { "Address;Name;Type;Value" };
-                lines.AddRange(tags.OrderBy(t => "IQM".IndexOf(t.Area[0])).ThenBy(t => t.SortKey).Select(t => $"{t.Address};{t.Name};{t.TypeName};{t.Value}"));
+                lines.AddRange(tags.OrderBy(t => "IQMTC".IndexOf(t.Area[0])).ThenBy(t => t.SortKey).Select(t => $"{t.Address};{t.Name};{t.TypeName};{t.Value}"));
                 await File.WriteAllLinesAsync(Path.Combine(folder, "PLC-tags.csv"), lines, plain, ct).ConfigureAwait(false);
                 index.AppendLine();
                 index.AppendLine($"PLC tags: {tags.Count} in `PLC-tags.csv`.");

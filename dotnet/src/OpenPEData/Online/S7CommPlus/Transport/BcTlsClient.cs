@@ -21,13 +21,16 @@ internal sealed class BcTlsClient : DefaultTlsClient
     /// </summary>
     public byte[]? OmsExporterSecret { get; private set; }
 
+    /// <summary>The certificate the CPU presents for the secure communication, DER encoded.</summary>
+    public byte[]? ServerCertificate { get; private set; }
+
     public BcTlsClient() : base(new BcTlsCrypto())
     {
     }
 
     protected override ProtocolVersion[] GetSupportedVersions() => new[] { ProtocolVersion.TLSv13 };
 
-    public override TlsAuthentication GetAuthentication() => new TrustAllAuthentication();
+    public override TlsAuthentication GetAuthentication() => new TrustAllAuthentication(this);
 
     public override void NotifyHandshakeComplete()
     {
@@ -38,9 +41,10 @@ internal sealed class BcTlsClient : DefaultTlsClient
     }
 
     /// <summary>Trust the server certificate unconditionally (CPU presents a self-signed cert).</summary>
-    private sealed class TrustAllAuthentication : TlsAuthentication
+    private sealed class TrustAllAuthentication(BcTlsClient client) : TlsAuthentication
     {
-        public void NotifyServerCertificate(TlsServerCertificate serverCertificate) { /* accept */ }
+        public void NotifyServerCertificate(TlsServerCertificate serverCertificate) =>
+            client.ServerCertificate = serverCertificate.Certificate is { IsEmpty: false } chain ? chain.GetCertificateAt(0).GetEncoded() : null;
 
         public TlsCredentials GetClientCredentials(CertificateRequest certificateRequest) => null!; // no client cert
     }

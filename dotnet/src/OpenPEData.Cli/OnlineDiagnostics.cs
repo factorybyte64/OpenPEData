@@ -203,7 +203,7 @@ static class OnlineDiagnostics
     {
         string text = (a.FormattedText(2, lcid) ?? "").Replace("\r", "").Split('\n')[0].Trim();
         string where = (a.FormattedText(2, lcid) ?? "").Replace("\r", "").Split('\n').Skip(1).Select(s => s.Trim()).FirstOrDefault(s => s.Length > 0) ?? "";
-        Console.WriteLine($"  {(a.ComingUtc is { } t ? Local(t) : "?")}  {text}  ({where})");
+        Console.WriteLine($"  {(a.ComingUtc is { } t ? Local(t) : "?")}  {text}{(where.Length > 0 ? $"  ({where})" : "")}");
         if (!verbose) return;
         if (a.FormattedText(1, lcid) is { Length: > 0 } info) Console.WriteLine($"      {info}");
         Console.WriteLine($"      alarm id 0x{a.AlarmId:X}, {(a.EventId is ushort ev ? $"event 16#{ev:X4}, " : "")}priority {a.Priority}, languages {string.Join(",", a.Languages.Select(l => "0x" + l.ToString("X4")))}");

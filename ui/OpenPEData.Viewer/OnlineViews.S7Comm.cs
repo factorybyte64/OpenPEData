@@ -72,7 +72,7 @@ internal static partial class OnlineViews
         var panel = new StackPanel();
         if (actions is { Count: > 0 }) panel.Children.Add(ActionBar("Change the CPU:", actions));
         panel.Children.Add(grid);
-        panel.Children.Add(Bar(("Refresh", refresh), ("Disconnect", disconnect)));
+        panel.Children.Add(Bar(("Refresh", refresh), ("Go offline", disconnect)));
         return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
@@ -83,7 +83,7 @@ internal static partial class OnlineViews
         }).ToList();
 
     public static UIElement S7Blocks(IReadOnlyList<S7CommBlock> blocks, Action upload,
-        IReadOnlyList<(string Text, Action Click)>? actions = null)
+        IReadOnlyList<(string Text, Action Click)>? actions = null, TreeNode? folder = null)
     {
         var panel = new DockPanel();
         if (actions is { Count: > 0 })
@@ -100,7 +100,8 @@ internal static partial class OnlineViews
         });
         DockPanel.SetDock(bar, Dock.Top);
         panel.Children.Add(bar);
-        panel.Children.Add(Table(S7BlockRows(blocks), "The CPU holds no blocks."));
+        var table = Table(S7BlockRows(blocks), "The CPU holds no blocks.");
+        panel.Children.Add(folder is null ? table : Opening(table, folder));
         return panel;
     }
 
@@ -115,10 +116,10 @@ internal static partial class OnlineViews
 
     /// <summary>Values by address: absolute addresses with an optional format, e.g. MW10 DB1.DBD4:REAL "DB2.DBB0:STRING[20]".</summary>
     public static UIElement S7Values(Func<IReadOnlyList<string>, Task<IReadOnlyList<S7CommValue>>> read,
-        Func<IReadOnlyList<string>, CancellationToken, IAsyncEnumerable<IReadOnlyList<S7CommValue>>> watch)
+        Func<IReadOnlyList<string>, CancellationToken, IAsyncEnumerable<IReadOnlyList<S7CommValue>>> watch, MonitorActivity activity)
     {
         var panel = new DockPanel();
-        var input = new TextBox { Text = _s7Addresses, Padding = new Thickness(4, 3, 4, 3), MinWidth = 420, VerticalContentAlignment = VerticalAlignment.Center };
+        var input = new TextBox { Text = _s7Addresses, Padding = new Thickness(4, 0, 4, 0), MinWidth = 420, VerticalContentAlignment = VerticalAlignment.Center };
         var result = new ContentControl { Content = Message("Addresses separated by blanks, e.g. MW10 DB1.DBD4:REAL IW2:INT T5 C3 DB2.DBB0:STRING[20]. Formats: BOOL, BYTE, WORD, DWORD, INT, UINT, DINT, REAL, CHAR, S5TIME, TIME, DATE, TOD, DT, STRING[n].") };
         async void Read()
         {
@@ -148,15 +149,17 @@ internal static partial class OnlineViews
             _s7Addresses = input.Text.Trim();
             var addresses = _s7Addresses.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (addresses.Length == 0) return;
-            watching = new CancellationTokenSource();
+            using var own = watching = new CancellationTokenSource();
             watchButton.Content = "Stop";
             result.Content = Message("Reading from the CPU …");
             try
             {
-                // stops when the tab is left
-                result.Unloaded += (_, _) => watching?.Cancel();
-                await foreach (var values in watch(addresses, watching.Token))
+                activity.Start(own);
+                await foreach (var values in watch(addresses, own.Token))
+                {
+                    activity.Step(own);
                     result.Content = Table(S7ValueRows(values), "No values.");
+                }
             }
             catch (OperationCanceledException)
             {
@@ -167,6 +170,7 @@ internal static partial class OnlineViews
             }
             finally
             {
+                activity.Stop(own);
                 watching = null;
                 watchButton.Content = "Watch";
             }
@@ -184,8 +188,8 @@ internal static partial class OnlineViews
     public static UIElement S7Szl(Func<int, int, Task<S7CommSzl>> read)
     {
         var panel = new DockPanel();
-        var id = new TextBox { Text = "0011", Width = 70, Padding = new Thickness(4, 3, 4, 3), Margin = new Thickness(0, 0, 6, 0) };
-        var index = new TextBox { Text = "0000", Width = 70, Padding = new Thickness(4, 3, 4, 3), Margin = new Thickness(0, 0, 8, 0) };
+        var id = new TextBox { Text = "0011", Width = 70, Padding = new Thickness(4, 0, 4, 0), Margin = new Thickness(0, 0, 6, 0) };
+        var index = new TextBox { Text = "0000", Width = 70, Padding = new Thickness(4, 0, 4, 0), Margin = new Thickness(0, 0, 8, 0) };
         var result = new ContentControl { Content = Message("ID and index in hex, e.g. 0011 0000 (identification), 0424 0000 (operating state), 0019 0000 (LEDs), 00A0 0000 (diagnostic buffer).") };
         async void Read()
         {
@@ -308,7 +312,7 @@ internal static partial class OnlineViews
         });
         foreach (var (text, click) in actions)
         {
-            var b = new Button { Content = text, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 4) };
+            var b = new Button { Content = text, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 8, 4) };
             b.Click += (_, _) => click();
             bar.Children.Add(b);
         }
@@ -332,7 +336,7 @@ internal static partial class OnlineViews
     public static UIElement S7Modify(Func<IReadOnlyDictionary<string, string>, Task<IReadOnlyList<S7CommWriteResult>?>> write)
     {
         var panel = new DockPanel();
-        var input = new TextBox { Text = _s7Modify, Padding = new Thickness(4, 3, 4, 3), MinWidth = 420, VerticalContentAlignment = VerticalAlignment.Center };
+        var input = new TextBox { Text = _s7Modify, Padding = new Thickness(4, 0, 4, 0), MinWidth = 420, VerticalContentAlignment = VerticalAlignment.Center };
         var result = new ContentControl { Content = Message("Address=value separated by blanks, e.g. MW10:INT=5 M1.0=TRUE DB1.DBD4:REAL=1.5 QB0=16#0F \"DB2.DBB0:STRING[20]='text'\". Each address is read before and after writing.") };
         async void Write()
         {
@@ -412,53 +416,17 @@ internal static partial class OnlineViews
         return text.ToString();
     }
 
-    /// <summary>The statement list of a block with the program status of the last cycle: RLO, STA, ACCU 1 and ACCU 2 after
-    /// each statement that ran; statements that did not run stay without values.</summary>
-    internal static string S7StatusText(Mc7Block block, Mc7Mnemonics mnemonics, S7CommBlockStatus? status)
-    {
-        var statements = block.Decode();
-        var after = status?.Lines.GroupBy(l => l.Address).ToDictionary(g => g.Key, g => g.Last()) ?? [];
-        var ends = new List<int>();
-        var end = 0;
-        foreach (var length in block.NetworkLengths) ends.Add(end += length);
-        var text = new StringBuilder();
-        text.Append(' ', 9).Append("Statement".PadRight(36)).Append("RLO  STA  ACCU 1        ACCU 2").AppendLine().AppendLine();
-        text.Append("Network 1").AppendLine();
-        var network = 0;
-        foreach (var s in statements)
-        {
-            while (network < ends.Count - 1 && s.Offset >= ends[network])
-            {
-                network++;
-                text.AppendLine().Append("Network ").Append(network + 1).AppendLine();
-            }
-            var label = s.Label.Length > 0 ? s.Label + ":" : "";
-            text.Append(S7StatusLine("  " + label.PadRight(7) + s.ToString(mnemonics), s, after)).AppendLine();
-        }
-        return text.ToString();
-    }
-
-    /// <summary>A statement with RLO, STA, ACCU 1 and ACCU 2 after it, where it ran in the cycle shown.</summary>
-    internal static string S7StatusLine(string line, Mc7Statement statement, IReadOnlyDictionary<int, S7CommStatusLine> after)
-    {
-        if (after.TryGetValue(statement.Offset, out var l))
-            line = line.PadRight(45) + (l.Rlo ? " 1   " : " 0   ") + (l.Sta ? " 1   " : " 0   ") +
-                (l.Accumulator1 is { } a1 ? "16#" + a1.ToString("X8", CultureInfo.InvariantCulture) : "").PadRight(14) +
-                (l.Accumulator2 is { } a2 ? "16#" + a2.ToString("X8", CultureInfo.InvariantCulture) : "");
-        return line.TrimEnd();
-    }
-
     public static UIElement S7Statements(Mc7Block block, Mc7Mnemonics mnemonics)
     {
         var text = S7StatementText(block, mnemonics);
         if (text.Length == 0)
             return Message(block.IsKnowHowProtected ? "The block is know-how protected." : $"{block.Type}{block.Number} holds no statements.");
-        return new TextBox
+        return ObjectLinks.WithCode(new TextBox
         {
             Text = text, IsReadOnly = true, BorderThickness = new Thickness(0), Padding = new Thickness(8),
             FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, AcceptsReturn = true,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        }, new CodeLanguage(Statements: true, Step7: true, German: mnemonics == Mc7Mnemonics.German));
     }
 
     internal static List<Dictionary<string, string?>> S7DiagnosticRows(IReadOnlyList<S7CommDiagnosticEntry> entries) =>
@@ -582,9 +550,9 @@ internal static partial class OnlineViews
     }
 
     /// <summary>The values of a data block with Refresh and Watch: watching reads the block every 500 ms and shows when
-    /// each value last changed; it stops when the tab is left.</summary>
+    /// each value last changed; it stops with the button or when the editor is closed.</summary>
     private static UIElement S7DbWatch(int number, IReadOnlyList<OpenPEData.Projects.Step7.Step7DataValue> first,
-        OpenPEData.Projects.Step7.Step7Block offline, Action refresh, Func<CancellationToken, Task<byte[]>> readAgain, string note)
+        OpenPEData.Projects.Step7.Step7Block offline, Action refresh, Func<CancellationToken, Task<byte[]>> readAgain, string note, MonitorActivity activity)
     {
         var panel = new DockPanel();
         var bar = Bar(("Refresh", refresh), ("Watch", () => { }));
@@ -593,7 +561,6 @@ internal static partial class OnlineViews
         bar.Children.Add(state);
         var result = new ContentControl { Content = Table(S7DbValueRows(first), $"DB{number} has no variables.") };
         CancellationTokenSource? watching = null;
-        result.Unloaded += (_, _) => watching?.Cancel();
         watchButton.Click += async (_, _) =>
         {
             if (watching is { } running)
@@ -601,15 +568,17 @@ internal static partial class OnlineViews
                 running.Cancel();
                 return;
             }
-            watching = new CancellationTokenSource();
+            using var own = watching = new CancellationTokenSource();
             watchButton.Content = "Stop";
+            activity.Start(own);
             var changed = new Dictionary<string, DateTime>(StringComparer.Ordinal);
             var last = first.ToDictionary(v => v.Address + " " + v.Name, v => v.ActualValue, StringComparer.Ordinal);
             try
             {
                 while (true)
                 {
-                    var values = offline.ValuesOf(await readAgain(watching.Token));
+                    var values = offline.ValuesOf(await readAgain(own.Token));
+                    activity.Step(own);
                     var now = DateTime.Now;
                     foreach (var v in values)
                     {
@@ -620,7 +589,7 @@ internal static partial class OnlineViews
                     }
                     result.Content = Table(S7DbWatchRows(values, changed), $"DB{number} has no variables.");
                     state.Text = $"{note}  ·  watching, read {now:HH:mm:ss}";
-                    await Task.Delay(500, watching.Token);
+                    await Task.Delay(500, own.Token);
                 }
             }
             catch (OperationCanceledException)
@@ -632,6 +601,7 @@ internal static partial class OnlineViews
             }
             finally
             {
+                activity.Stop(own);
                 watching = null;
                 watchButton.Content = "Watch";
                 state.Text = note;
@@ -678,15 +648,15 @@ internal static partial class OnlineViews
     /// <summary>The current data of a data block: along the declaration of the offline block when a STEP 7 project holds
     /// it, else as bytes.</summary>
     public static UIElement S7DbValues(int number, byte[] data, OpenPEData.Projects.Step7.Step7Block? offline, Action refresh,
-        Func<CancellationToken, Task<byte[]>>? readAgain = null)
+        Func<CancellationToken, Task<byte[]>>? readAgain = null, MonitorActivity? activity = null)
     {
         if (offline is not null)
         {
             var values = offline.ValuesOf(data);
             var note = Count(values.Count, "value") + "  ·  declaration from the open STEP 7 project";
-            if (readAgain is null)
+            if (readAgain is null || activity is null)
                 return WithBar(Table(S7DbValueRows(values), $"DB{number} has no variables."), refresh, note);
-            return S7DbWatch(number, values, offline, refresh, readAgain, note);
+            return S7DbWatch(number, values, offline, refresh, readAgain, note, activity);
         }
         var rows = data.Chunk(16).Select((c, i) => new Dictionary<string, string?>
         {

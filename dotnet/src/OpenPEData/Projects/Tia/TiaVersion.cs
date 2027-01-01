@@ -5,7 +5,8 @@ using System.Text.RegularExpressions;
 namespace OpenPEData.Projects.Tia;
 
 /// <summary>Version of TIA Portal that wrote a project or library, e.g. V21 = (21, 0). Detected from the file name
-/// extension of the project file or archive (.ap21, .zap21, .al21, .zal21), which TIA Portal numbers by version.</summary>
+/// extension of the project file or archive (.ap21, .zap21, .al21, .zal21), which TIA Portal numbers by version; V21.1
+/// writes its minor version as well (.ap21_1).</summary>
 public readonly record struct TiaVersion(int Major, int Minor = 0) : IComparable<TiaVersion>
 {
     /// <summary>TIA Portal V21.</summary>
@@ -19,7 +20,7 @@ public readonly record struct TiaVersion(int Major, int Minor = 0) : IComparable
 
     public int CompareTo(TiaVersion other) => Major != other.Major ? Major.CompareTo(other.Major) : Minor.CompareTo(other.Minor);
 
-    /// <summary>"V21", or "V21.1" for an update with its own format.</summary>
+    /// <summary>"V21", or "V21.1" for a version with a minor number.</summary>
     public override string ToString() => Minor == 0 ? $"V{Major}" : $"V{Major}.{Minor}";
 }
 
@@ -40,7 +41,7 @@ public enum TiaProjectKind
 /// <param name="IsArchive">True for a .zapNN/.zalNN archive, false for a folder or a file in one.</param>
 public sealed record TiaProjectInfo(string Path, TiaVersion? Version, TiaProjectKind Kind, bool IsArchive)
 {
-    static readonly Regex Extension = new(@"\.(?:(?<zip>z?)(?<kind>ap|al)|(?<kind>amc|als))(?<version>[0-9]{2})\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex Extension = new(@"\.(?:(?<zip>z?)(?<kind>ap|al)|(?<kind>amc|als))" + Format.ProjectFiles.VersionNumber + @"\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     const string Plf = "System/PEData.plf";
 
@@ -82,7 +83,8 @@ public sealed record TiaProjectInfo(string Path, TiaVersion? Version, TiaProject
         return m is null ? new TiaProjectInfo(path, null, TiaProjectKind.Project, false) : new TiaProjectInfo(path, VersionOf(m), KindOf(m), false);
     }
 
-    static TiaVersion VersionOf(Match m) => new(int.Parse(m.Groups["version"].Value, CultureInfo.InvariantCulture));
+    static TiaVersion VersionOf(Match m) => new(int.Parse(m.Groups["major"].Value, CultureInfo.InvariantCulture),
+        m.Groups["minor"].Success ? int.Parse(m.Groups["minor"].Value, CultureInfo.InvariantCulture) : 0);
 
     static TiaProjectKind KindOf(Match m) => m.Groups["kind"].Value.Equals("al", StringComparison.OrdinalIgnoreCase) ? TiaProjectKind.GlobalLibrary : TiaProjectKind.Project;
 }

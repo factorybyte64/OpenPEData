@@ -439,6 +439,12 @@ internal sealed record OperandValue(WatchOperandSlot Slot, byte[] Raw, byte Stat
 /// <summary>One decoded sample of a watch job.</summary>
 internal sealed record WatchSample(byte[] Raw, IReadOnlyList<TriggerState> Triggers, IReadOnlyList<OperandValue> Operands)
 {
+    /// <summary>
+    /// False for a result the CPU delivers before the job has recorded: everything after the echo is zero. It says
+    /// nothing about the block. A recorded result without a point that was reached has a header that is not zero.
+    /// </summary>
+    public static bool IsRecorded(ReadOnlySpan<byte> blob) => blob.Length > 8 && blob[8..].ContainsAnyExcept((byte)0);
+
     public static WatchSample Parse(WatchJobLayout layout, byte[] blob)
     {
         if (blob.Length < layout.ResultSize)

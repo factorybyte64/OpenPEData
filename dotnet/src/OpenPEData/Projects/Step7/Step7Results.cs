@@ -186,22 +186,26 @@ public sealed class Step7Block
             text.Append('\n');
             foreach (var s in network.Lines)
             {
-                var label = s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ";
-                var statement = s.ToString(mnemonics);
-                if (s.Operation.Length == 0)
-                    statement = statement.Length > 0 ? "      " + statement : "";
-                else if (statement.IndexOf(' ') is > 0 and var space)
-                    statement = statement[..space].PadRight(6) + statement[(space + 1)..];
-                text.Append(label).Append(statement);
-                if (s.Comment.Length > 0 || statement.Length == 0)
-                    text.Append(statement.Length > 0 ? "  //" : "//").Append(s.Comment);
-                text.Append('\n');
+                text.Append(Line(s, mnemonics)).Append('\n');
                 foreach (var parameter in s.Parameters)
                     text.Append("            ").Append(parameter).Append('\n');
             }
         }
         return text.ToString();
     }
+
+    /// <summary>A statement as a line of the editor: label, operation, operand and comment in columns.</summary>
+    internal static string Line(Mc7Statement s, Mc7Mnemonics mnemonics)
+    {
+        var label = s.Label.Length > 0 ? (s.Label + ":").PadRight(6) : "      ";
+        var statement = s.ToString(mnemonics);
+        if (s.Operation.Length == 0)
+            statement = statement.Length > 0 ? "      " + statement : "";
+        else if (statement.IndexOf(' ') is > 0 and var space)
+            statement = statement[..space].PadRight(6) + statement[(space + 1)..];
+        return label + statement + (s.Comment.Length > 0 || statement.Length == 0 ? (statement.Length > 0 ? "  //" : "//") + s.Comment : "");
+    }
+
     /// <summary>The declaration in sections: IN, OUT, IN_OUT, STAT, TEMP. A data block or data type has the one
     /// section STAT.</summary>
     public IReadOnlyList<Step7InterfaceSection> Interface { get; internal init; } = [];

@@ -2,6 +2,7 @@
 #pragma warning disable CS8600, CS8602
 using System.Text;
 using System.Xml.Linq;
+using OpenPEData.Internal.SimaticMl;
 using OpenPEData.Projects.Tia.Runtime;
 
 namespace OpenPEData.Projects.Tia.Model;
@@ -18,6 +19,10 @@ internal sealed record SourceItem(string Plc, string Folder, string Name, string
 internal sealed class SourceExport
 {
     const string Nl = "\r\n";
+
+    /// <summary>The elements are written in the canonical SimaticML dialect and moved into the one of the target version.</summary>
+    static readonly SimaticMlDialect Dialect = SimaticMlDialect.Canonical;
+
     public const string BlocksFolder = "Program blocks";
     public const string TypesFolder = "PLC data types";
     public const string TagsFolder = "PLC tags";
@@ -30,21 +35,27 @@ internal sealed class SourceExport
 
     readonly ProjectModel m;
     readonly string? culture;
+    readonly SimaticMlDialect target;
 
-    SourceExport(ProjectModel model)
+    SourceExport(ProjectModel model, SimaticMlDialect target)
     {
         m = model;
+        this.target = target;
         var proj = m.P.OfType("ProjectData").FirstOrDefault();
         culture = m.ProjectLanguages(proj)?.Get("editing") as string;
     }
 
     /// <summary>All sources of all PLCs of the project, in the order PLC, blocks (type, number, name), data types.</summary>
-    public static List<SourceItem> Make(ProjectModel model, CancellationToken ct)
+    /// <param name="target">SimaticML dialect of the .xml documents</param>
+    /// <param name="format">text format of the .awl sources</param>
+    public static List<SourceItem> Make(ProjectModel model, SimaticMlDialect target, Format.SourceFormat format, CancellationToken ct)
     {
-        var x = new SourceExport(model);
+        var x = new SourceExport(model, target);
         var outl = new List<SourceItem>();
         var keep = model.SourceDetails;
+        var keepFormat = model.SourceFormat;
         model.SourceDetails = true;
+        model.SourceFormat = format;
         try
         {
             foreach (var plc in x.PlcKeys())
@@ -63,11 +74,14 @@ internal sealed class SourceExport
                     ct.ThrowIfCancellationRequested();
                     outl.Add(x.Type(plcName, t));
                 }
+                foreach (PyDict t in NamedValues.Of(model, plc))
+                    outl.Add(NamedValueType(plcName, t));
             }
         }
         finally
         {
             model.SourceDetails = keep;
+            model.SourceFormat = keepFormat;
         }
         return outl;
     }
@@ -96,9 +110,12 @@ internal sealed class SourceExport
         if (b.Get("error") is { } err)
             notes.Add("block not fully readable: " + Py.Str(err));
         var group = Py.Str(b.Get("group") ?? "");
-        // TIA generates no source for know-how protected blocks nor for the system blocks it adds itself (System
-        // blocks/Program resources: R_TRIG, MOVE_BLK_VARIANT, ...)
-        string? skip = IsSystem(group) ? "system block" : Py.Bool(b.Get("knowHowProtected")) ? "know-how protected" : null;
+        // TIA generates no source for know-how protected code blocks nor for the system blocks it adds itself (System
+        // blocks/Program resources: R_TRIG, MOVE_BLK_VARIANT, ...); a data block it always writes, protected or not
+        // ProDiag FBs and OBs: TIA Portal neither exports nor imports them (sample 056 in V18)
+        string? skip = IsSystem(group) ? "system block"
+            : Py.Bool(b.Get("knowHowProtected")) && !b.ContainsKey("members") ? "know-how protected"
+            : lang is "ProDiag" or "ProDiag_OB" && !b.ContainsKey("members") ? "ProDiag block (no source in TIA Portal)" : null;
         if (skip is not null)
             return new SourceItem(plc, Path(BlocksFolder, b.Get("group")), name, "", type, lang, "", notes, skip);
         if (b.ContainsKey("members"))
@@ -138,15 +155,34 @@ internal sealed class SourceExport
         if (IsSystem(Py.Str(t.Get("group") ?? "")))
             return new SourceItem(plc, Path(TypesFolder, t.Get("group")), Py.Str(t["name"]), "", "UDT", null, "", notes, "system data type");
         var sb = new StringBuilder();
+        var space = t.Get("namespace") as string;
+        if (space is not null)
+            sb.Append("NAMESPACE ").Append(space).Append(Nl);
         sb.Append("TYPE ").Append(Quote(Py.Str(t["name"]))).Append(Nl);
         Title(sb, key);
         Header(sb, key, false);
         sb.Append("   STRUCT").Append(Nl);
         Members(sb, (List<object?>)t["members"]!, 6, notes, inline: true);
         sb.Append("   END_STRUCT;").Append(Nl).Append(Nl);
-        sb.Append("END_TYPE").Append(Nl).Append(Nl);
+        sb.Append("END_TYPE").Append(Nl);
+        if (space is not null)
+            sb.Append("END_NAMESPACE").Append(Nl);
+        sb.Append(Nl);
         return new SourceItem(plc, Path(TypesFolder, t.Get("group")), Py.Str(t["name"]), ".udt", "UDT", null, sb.ToString(), notes);
     }
+
+    /// <summary>A named value data type: its text as TIA Portal keeps it in the project.</summary>
+    static SourceItem NamedValueType(string plc, PyDict t)
+    {
+        var text = t.Get("text") as string;
+        return new SourceItem(plc, Path(TypesFolder, t.Get("group")), Py.Str(t["name"]), text is null ? "" : NamedValues.Extension, "NamedValueType", null,
+            text ?? "", [], text is null ? "text not in the project" : null);
+    }
+
+    /// <summary>Publication of an object of a software unit, null outside of units.</summary>
+    string? Published(string key) =>
+        m.P.Attr(key, "IUnitElementAttributes", "ElementAccess") is string access && m.Rel1(key, "SWObjectData_IUnitElementAttributes_BaseUnitData") is { } unit && m.P.IsA(unit, "UnitData")
+            ? $"Published := '{(access == "Public" ? "TRUE" : "FALSE")}'" : null;
 
     static string Quote(string name) => "\"" + name + "\"";
 
@@ -181,16 +217,50 @@ internal sealed class SourceExport
             sb.Append("TITLE = ").Append(t).Append(Nl);
     }
 
-    /// <summary>Attribute line (code blocks and data blocks), AUTHOR/FAMILY/NAME, VERSION and the block comment.</summary>
-    void Header(StringBuilder sb, string key, bool access)
+    /// <summary>The instruction of an instance DB of a system FB (R_TRIG, TSEND_C): its name and library version "1.0"
+    /// from the interface it uses ("_BIVE:R_TRIG_1500/1.0.4/..."); null for an instance DB of a user FB.</summary>
+    (string Name, string Version)? InstructionOf(string db, string fb)
     {
-        if (access)
+        var root = m.Rel1(db, "CurrentInterface");
+        if (root is null)
+            return null;
+        foreach (var l in m.P.Links(root, "UsedParts"))
+            if (m.P.Name(l.Key) is { } n && n.StartsWith("_BIVE:", StringComparison.Ordinal) && n.Split('/') is { Length: >= 3 } v
+                && v[1].Split('.') is { Length: >= 2 } ver && ver.All(x => x.Length > 0 && x.All(char.IsAsciiDigit)))
+                return (Py.Eq(m.P.Attr(db, "IGeneralDataBlockSourceData", "OfType"), "SFB") ? SfbInstruction(fb) : fb, ver[0] + "." + ver[1]);
+        return null;
+    }
+
+    /// <summary>The instruction name TIA writes for an instance DB of a system FB block (SFB): the block name without "_SFB"
+    /// (GET_SFB = GET, RDREC_SFB = RDREC), T_DISCON = TDISCON (sample 066).</summary>
+    static string SfbInstruction(string sfb) => sfb switch
+    {
+        "T_DISCON" => "TDISCON",
+        _ when sfb.EndsWith("_SFB", StringComparison.Ordinal) => sfb[..^4],
+        _ => sfb,
+    };
+
+    /// <summary>Attribute line (code blocks and data blocks), AUTHOR/FAMILY/NAME, VERSION and the block comment. An instance DB
+    /// of a system FB names the instruction and its library version first, one attribute per line.</summary>
+    void Header(StringBuilder sb, string key, bool access, (string Name, string Version)? instruction = null)
+    {
+        if (access && instruction is { } ins)
+        {
+            sb.Append("{InstructionName := '").Append(ins.Name).Append("';").Append(Nl)
+                .Append(" LibVersion := '").Append(ins.Version).Append("';").Append(Nl)
+                .Append(" S7_Optimized_Access := '").Append(m.IsStandard(key) ? "FALSE" : "TRUE").Append("' }").Append(Nl);
+        }
+        else if (access)
         {
             var attrs = new List<string> { $"S7_Optimized_Access := '{(m.IsStandard(key) ? "FALSE" : "TRUE")}'" };
             if (PassRegisters(key))
                 attrs.Add("S7_Pass_Registers := 'TRUE'");
+            if (Published(key) is { } published)
+                attrs.Add(published);
             sb.Append("{ ").Append(string.Join(" ; ", attrs)).Append(" }").Append(Nl);
         }
+        else if (Published(key) is { } published)
+            sb.Append("{ ").Append(published).Append(" }").Append(Nl);
         var h = m.P.Sets(key).SetOrNull("IPlcHeaderData");
         foreach (var (attr, word) in new[] { ("HeaderAuthor", "AUTHOR"), ("HeaderFamily", "FAMILY"), ("HeaderName", "NAME") })
             if (h?.Get(attr) is string v && v.Length > 0)
@@ -264,10 +334,12 @@ internal sealed class SourceExport
             {
                 if (!Body(n, "scl", notes))
                     continue;
-                sb.Append('\t').Append(Nl);
-                foreach (var line in Py.Str(n["scl"]).Replace("\r\n", "\n").Split('\n'))
+                // the statements as stored, with their leading and trailing line breaks; an empty body writes no line
+                var text = (n.Get("_scl") as string ?? "\n" + Py.Str(n["scl"]) + "\n").Replace("\r\n", "\n");
+                if (text.Length == 0)
+                    continue;
+                foreach (var line in text.Split('\n'))
                     sb.Append('\t').Append(line).Append(Nl);
-                sb.Append('\t').Append(Nl);
             }
         }
         else
@@ -329,13 +401,29 @@ internal sealed class SourceExport
                     runs.Add((r, []));
                 runs[^1].Members.Add(mem);
             }
+            // the parts of one section follow each other without a blank line
             foreach (var (retain, ms) in runs)
             {
                 sb.Append("   ").Append(kw).Append(retain ? " RETAIN" : " ").Append(Nl);
                 Members(sb, ms, 6, notes, inline: true);
-                sb.Append("   END_VAR").Append(Nl).Append(Nl);
+                sb.Append("   END_VAR").Append(Nl);
             }
+            sb.Append(Nl);
         }
+    }
+
+    bool InNamespace(string key) => m.P.Attr(key, "INamespaceElementAttributes", "HasNamespace") is true;
+
+    HashSet<string>? namespaced;
+
+    /// <summary>A data type as the sources write it: named value types without the root of the namespaces, types of a namespace without quotes.</summary>
+    string SourceType(string dt)
+    {
+        var element = ElementType(dt);
+        if (element.StartsWith(NamedValues.Root, StringComparison.Ordinal))
+            return dt[..^element.Length] + NamedValues.WithoutRoot(element);
+        namespaced ??= m.P.OfType("DataTypeData").Where(InNamespace).Select(k => Quote(m.P.Name(k) ?? "")).ToHashSet();
+        return namespaced.Contains(element) ? dt[..^element.Length] + element[1..^1] : dt;
     }
 
     static bool IsStruct(string dt) => dt == "Struct" || dt.EndsWith(" of Struct", StringComparison.Ordinal);
@@ -351,19 +439,19 @@ internal sealed class SourceExport
     /// <summary>Words a local name cannot be written as without quotes (TIA: Syntax error "counter" is invalid).</summary>
     static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     {
-        "AND", "OR", "XOR", "NOT", "MOD", "IF", "THEN", "ELSE", "ELSIF", "END_IF", "CASE", "OF", "END_CASE", "FOR", "TO", "BY",
-        "DO", "END_FOR", "WHILE", "END_WHILE", "REPEAT", "UNTIL", "END_REPEAT", "EXIT", "CONTINUE", "RETURN", "GOTO",
+        "AND", "OR", "XOR", "NOT", "MOD", "IF", "THEN", "ELSE", "ELSIF", "END_IF", "CASE", "OF", "END_CASE", "FOR", "TO",
+        "DO", "END_FOR", "WHILE", "END_WHILE", "REPEAT", "UNTIL", "END_REPEAT", "EXIT", "CONTINUE", "GOTO",
         "REGION", "END_REGION", "VAR", "VAR_INPUT", "VAR_OUTPUT", "VAR_IN_OUT", "VAR_TEMP", "VAR_STAT", "END_VAR", "CONSTANT",
         "RETAIN", "NON_RETAIN", "BEGIN", "FUNCTION", "END_FUNCTION", "FUNCTION_BLOCK", "END_FUNCTION_BLOCK",
         "ORGANIZATION_BLOCK", "END_ORGANIZATION_BLOCK", "DATA_BLOCK", "END_DATA_BLOCK", "TYPE", "END_TYPE", "STRUCT",
         "END_STRUCT", "ARRAY", "TRUE", "FALSE", "NULL", "REF_TO", "REF", "AT", "BOOL", "BYTE", "WORD", "DWORD", "LWORD",
         "SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "REAL", "LREAL", "TIME", "LTIME", "S5TIME", "DATE",
-        "TOD", "LTOD", "TIME_OF_DAY", "LTIME_OF_DAY", "DT", "LDT", "DTL", "DATE_AND_TIME", "CHAR", "WCHAR", "STRING",
+        "TOD", "TIME_OF_DAY", "LTIME_OF_DAY", "DT", "DATE_AND_TIME", "CHAR", "WCHAR", "STRING",
         "WSTRING", "VARIANT", "VOID", "COUNTER", "TIMER", "POINTER", "ANY", "BLOCK_DB", "BLOCK_FB", "BLOCK_FC", "BLOCK_SDB",
         "BLOCK_SFB", "BLOCK_SFC", "DB_ANY", "DB_WWW", "DB_DYN", "EVENT_ANY", "EVENT_ATT", "EVENT_HWINT", "AOM_IDENT",
         "HW_ANY", "HW_IO", "HW_DEVICE", "HW_SUBMODULE", "OB_ANY", "OB_ATT", "OB_CYCLIC", "OB_DELAY", "OB_TOD", "OB_PCYCLE",
         "OB_HWINT", "OB_DIAG", "OB_TIMEERROR", "OB_STARTUP", "PORT", "RTM", "PIP", "CONN_ANY", "CONN_PRG", "CONN_OUC",
-        "CONN_R_ID", "REMOTE", "ERRORSTRUCT", "IEC_TIMER", "IEC_COUNTER",
+        "CONN_R_ID", "REMOTE", "ERRORSTRUCT", "IEC_TIMER", "IEC_COUNTER", "NAME",
     };
 
     /// <summary>A local name as the source writes it: in quotes when it is a reserved word or no plain identifier.</summary>
@@ -371,6 +459,22 @@ internal sealed class SourceExport
     {
         var plain = name.Length > 0 && (char.IsAsciiLetter(name[0]) || name[0] == '_') && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
         return plain && !Reserved.Contains(name) ? name : "\"" + name.Replace("\"", "$\"") + "\"";
+    }
+
+    /// <summary>SecondaryType of an OB from its stored subtype and number ("OB.ProgramCycle"); technology OBs are stored with the type
+    /// of their technology ("SMC.Servo.V1.0") and named by their event class in the export (samples 036, 068, 072).</summary>
+    static string ObType(string? subtype, string number)
+    {
+        // an OB of an S7-300/400 CPU is stored as "OB": its event class follows from its number (samples 071, 300)
+        if (subtype is null or "OB")
+            return int.TryParse(number, out var n) && n is >= 30 and <= 38 ? "CyclicInterrupt"
+                : n is >= 100 and <= 102 ? "Startup" : "ProgramCycle";
+        var st = subtype.StartsWith("OB.", StringComparison.Ordinal) ? subtype[3..] : subtype;
+        if (st.StartsWith("SMC.Servo.", StringComparison.Ordinal))
+            return "MCServo";
+        if (st.StartsWith("SMC.Ipo.", StringComparison.Ordinal))
+            return "MCInterpolator";
+        return st;
     }
 
     /// <summary>Attributes in braces after the member name: system instruction instance, HMI/OPC UA access, setpoint.</summary>
@@ -397,13 +501,22 @@ internal sealed class SourceExport
         return mem.ContainsKey("_lib") ? " {" + string.Join("; ", a) + "}" : " { " + string.Join("; ", a) + "}";
     }
 
-    /// <summary>Declaration lines. inline: start values of elementary members go after ":=" (code blocks, data types and
-    /// global DBs); array element start values cannot be written there and are reported.</summary>
-    void Members(StringBuilder sb, List<object?> members, int indent, List<string> notes, bool inline, string path = "")
+    /// <summary>Declaration lines. inline: start values of elementary members go after ":=" (code blocks and data types;
+    /// a data block has them in its BEGIN part); array element start values cannot be written there and are reported.</summary>
+    void Members(StringBuilder sb, List<object?> members, int indent, List<string> notes, bool inline, string path = "", object? flags = null)
     {
         var pad = new string(' ', indent);
-        foreach (PyDict mem in members)
+        foreach (PyDict mem0 in members)
         {
+            // the members of an array of Struct have the access flags of the array
+            var mem = mem0;
+            if (flags is not null && !mem0.ContainsKey("_mflags"))
+            {
+                mem = new PyDict();
+                foreach (var (k, v) in mem0)
+                    mem[k] = v;
+                mem["_mflags"] = flags;
+            }
             var name = Py.Str(mem["name"]);
             var dt = Py.Str(mem["dataType"]);
             var comment = OneLine(Text(mem.Get("comment") as PyDict ?? new PyDict()));
@@ -412,11 +525,11 @@ internal sealed class SourceExport
             if (IsStruct(dt) && mem.Get("members") is List<object?> kids)
             {
                 sb.Append(dt).Append(cmt).Append(Nl);
-                Members(sb, kids, indent + 3, notes, inline, path + name + ".");
+                Members(sb, kids, indent + 3, notes, inline, path + name + ".", dt.StartsWith("Array[", StringComparison.Ordinal) ? mem.Get("_mflags") ?? flags : flags);
                 sb.Append(pad).Append("END_STRUCT;").Append(Nl);
                 continue;
             }
-            sb.Append(dt);
+            sb.Append(SourceType(dt));
             if (inline && mem.Get("startValue") is { } sv)
                 sb.Append(" := ").Append(Py.Str(sv));
             sb.Append(';').Append(cmt).Append(Nl);
@@ -432,19 +545,19 @@ internal sealed class SourceExport
         var type = Py.Str(b["type"]);
         sb.Append("DATA_BLOCK ").Append(Quote(Py.Str(b["name"]))).Append(Nl);
         Title(sb, key);
-        Header(sb, key, true);
+        var instruction = type == "InstanceDB" ? InstructionOf(key, Py.Str(b.Get("instanceOf"))) : null;
+        Header(sb, key, true, instruction);
         var optimized = !m.IsStandard(key);
         var nonRetain = Py.Eq(m.P.Attr(key, "IExpandoInformationData", "NonRetain"), true);
         var members = ((List<object?>)b["members"]!).Cast<PyDict>().ToList();
-        var anyRetain = optimized && members.Any(x => Py.Bool(x.Get("retain")));
         var assign = new List<string>();
         if (type is "InstanceDB" or "TypedDB" or "TechnologyDB")
         {
-            sb.Append(optimized ? (anyRetain ? "" : "NON_RETAIN" + Nl) : nonRetain ? "NON_RETAIN" + Nl : "");
+            sb.Append(nonRetain ? "NON_RETAIN" + Nl : "");
             var of = Py.Str(b.Get("instanceOf"));
-            var system = type == "TechnologyDB" || !m.P.OfType("CodeBlockData").Concat(m.P.OfType("DataTypeData"))
+            var system = type == "TechnologyDB" || instruction is not null || !m.P.OfType("CodeBlockData").Concat(m.P.OfType("DataTypeData"))
                 .Any(k => m.P.Name(k) == of);
-            sb.Append(system ? of : Quote(of)).Append(Nl);
+            sb.Append(instruction is { } ins ? ins.Name : system ? of : Quote(of)).Append(Nl);
             var vals = type == "InstanceDB" ? Sections(b).Where(s => Py.Eq(s["section"], "Input") || Py.Eq(s["section"], "Output")
                 || Py.Eq(s["section"], "InOut") || Py.Eq(s["section"], "Static")).SelectMany(s => ((List<object?>)s["members"]!).Cast<PyDict>())
                 : type == "TypedDB" ? members : [];
@@ -453,18 +566,18 @@ internal sealed class SourceExport
         }
         else
         {
-            if (!optimized)
-                sb.Append(nonRetain ? "NON_RETAIN" + Nl : "");
-            else if (!anyRetain)
-                sb.Append("NON_RETAIN" + Nl);
+            sb.Append(nonRetain ? "NON_RETAIN" + Nl : "");
             if (type == "ArrayDB" && members.Count == 1)
             {
-                sb.Append(Py.Str(members[0]["dataType"])).Append(Nl).Append(Nl);
+                // an array DB: its type, then BEGIN with the element values (indented by four), no blank lines
+                sb.Append(Py.Str(members[0]["dataType"])).Append(';').Append(Nl).Append("BEGIN").Append(Nl);
                 if (members[0].Get("elementStartValues") is PyDict ev)
-                    foreach (var (ix, v) in ev)
-                        assign.Add($"THIS[{Py.Str(ix)}] := {Py.Str(v)};");
+                    foreach (var (ix, v) in ElementOrder(ev))
+                        sb.Append("    THIS[").Append(Py.Str(ix)).Append("] := ").Append(Py.Str(v)).Append(';').Append(Nl);
+                sb.Append("END_DATA_BLOCK").Append(Nl).Append(Nl);
+                return sb.ToString();
             }
-            else if (anyRetain)
+            else if (optimized)
             {
                 var runs = new List<(bool Retain, List<object?> Members)>();
                 foreach (var mem in members)
@@ -477,7 +590,7 @@ internal sealed class SourceExport
                 foreach (var (retain, ms) in runs)
                 {
                     sb.Append("   VAR").Append(retain ? " RETAIN" : " ").Append(Nl);
-                    Members(sb, ms, 6, [], inline: true);
+                    Members(sb, ms, 6, [], inline: false);
                     sb.Append("   END_VAR").Append(Nl);
                 }
                 sb.Append(Nl);
@@ -485,11 +598,12 @@ internal sealed class SourceExport
             else
             {
                 sb.Append("   STRUCT ").Append(Nl);
-                Members(sb, members.Cast<object?>().ToList(), 6, [], inline: true);
+                Members(sb, members.Cast<object?>().ToList(), 6, [], inline: false);
                 sb.Append("   END_STRUCT;").Append(Nl).Append(Nl);
             }
+            // TIA Portal writes every start value of a global DB in the BEGIN part, none in the declaration
             foreach (var mem in members)
-                Assignments(assign, mem, "", own: false);
+                Assignments(assign, mem, "", own: true);
         }
         sb.Append(Nl).Append("BEGIN").Append(Nl);
         foreach (var a in assign)
@@ -498,31 +612,73 @@ internal sealed class SourceExport
         return sb.ToString();
     }
 
-    /// <summary>Value assignments of the BEGIN part. own (instance and typed DBs): every start value of the DB that is not
-    /// the default of the FB or type. Otherwise (global DB): what the declaration cannot hold, i.e. array element values and
-    /// values below members of a named type (UDT, FB, system type).</summary>
-    static void Assignments(List<string> outl, PyDict mem, string prefix, bool own, bool inNamed = false)
+    /// <summary>Value assignments of the BEGIN part. own (instance, typed and global DBs): every start value of the DB that
+    /// is not the default of the FB or type. Otherwise: only values below members of a named type (UDT, FB, system type).
+    /// The index of an element value stands at the array it belongs to: "aStruct[1].x", "data.innerArr[1].Arr[2]".</summary>
+    static void Assignments(List<string> outl, PyDict mem, string prefix, bool own, bool inNamed = false) =>
+        Assignments(outl, mem, [], prefix, own, inNamed);
+
+    static void Assignments(List<string> outl, PyDict mem, List<(string Name, int Dims)> path, string prefix, bool own, bool inNamed)
     {
-        var name = prefix + Ident(Py.Str(mem["name"]));
         var dt = Py.Str(mem["dataType"]);
+        var here = new List<(string Name, int Dims)>(path) { (Ident(Py.Str(mem["name"])), Dims(dt)) };
         var kids = mem.Get("members") as List<object?>;
         if (own || inNamed)
         {
             if (mem.Get("startValue") is { } sv && kids is null && !Py.Eq(sv, mem.Get("defaultValue")))
-                outl.Add($"{name} := {Py.Str(sv)};");
+                outl.Add($"{prefix}{Indexed(here, "")} := {Py.Str(sv)};");
         }
         if (mem.Get("elementStartValues") is PyDict ev)
         {
             var def = mem.Get("defaultElementStartValues") as PyDict;
-            foreach (var (ix, v) in ev)
+            // in element order: the project keeps them in the order they were set (V18: "2" before "-2")
+            foreach (var (ix, v) in ElementOrder(ev))
                 if (!own || def is null || !Py.Eq(def.Get(ix), v))
-                    outl.Add($"{name}[{Py.Str(ix)}] := {Py.Str(v)};");
+                    outl.Add($"{prefix}{Indexed(here, Py.Str(ix))} := {Py.Str(v)};");
         }
         if (kids is null)
             return;
         var named = !IsStruct(dt) && !dt.StartsWith("Array[", StringComparison.Ordinal);
         foreach (PyDict k in kids)
-            Assignments(outl, k, name + ".", own, inNamed || named);
+            Assignments(outl, k, here, prefix, own, inNamed || named);
+    }
+
+    /// <summary>Element values sorted by their index ("-2" before "2", "0,1" before "1,0"); unchanged when an index is not
+    /// numeric.</summary>
+    static IEnumerable<KeyValuePair<object?, object?>> ElementOrder(PyDict ev)
+    {
+        var items = ev.ToList();
+        var keys = items.Select(kv => Py.Str(kv.Key).Split(',').Select(x => long.TryParse(x.Trim(), out var n) ? n : (long?)null).ToArray()).ToList();
+        if (keys.Any(k => k.Any(n => n is null)))
+            return items;
+        return items.Select((kv, i) => (kv, k: keys[i])).OrderBy(x => x.k, Comparer<long?[]>.Create((a, b) =>
+        {
+            for (var j = 0; j < Math.Min(a.Length, b.Length); j++)
+                if (a[j]!.Value.CompareTo(b[j]!.Value) is var c and not 0)
+                    return c;
+            return a.Length.CompareTo(b.Length);
+        })).Select(x => x.kv);
+    }
+
+    /// <summary>Dimensions of an array type ("Array[0..1, 0..2] of Int" = 2), 0 for other types.</summary>
+    static int Dims(string dt) =>
+        dt.StartsWith("Array[", StringComparison.Ordinal) && dt.IndexOf(']') is var e and > 0 ? dt[6..e].Count(c => c == ',') + 1 : 0;
+
+    /// <summary>The member path with the indices given out to its arrays, outermost first; the rest goes to the last
+    /// member.</summary>
+    static string Indexed(List<(string Name, int Dims)> path, string index)
+    {
+        var ix = index.Length > 0 ? index.Split(',').Select(x => x.Trim()).ToList() : [];
+        var used = 0;
+        var parts = new List<string>();
+        for (var i = 0; i < path.Count; i++)
+        {
+            var (name, dims) = path[i];
+            var take = i == path.Count - 1 ? ix.Count - used : Math.Min(dims, ix.Count - used);
+            parts.Add(take > 0 ? $"{name}[{string.Join(",", ix.Skip(used).Take(take))}]" : name);
+            used += take;
+        }
+        return string.Join(".", parts);
     }
 
     // --- PLC tag tables as SimaticML ---------------------------------------------------------------
@@ -582,17 +738,17 @@ internal sealed class SourceExport
         return new SourceItem(plc, Path(TagsFolder, t.Get("group")), Py.Str(t["name"]), ".xml", "TagTable", null, XmlDoc(table), []);
     }
 
-    static string XmlDoc(XElement body)
+    string XmlDoc(XElement body)
     {
         var doc = new XDocument(new XDeclaration("1.0", "utf-8", null),
-            new XElement("Document", new XElement("Engineering", new XAttribute("version", "V21")), body));
+            target.Document(target.From(body)));
         var sw = new Utf8Writer();
         doc.Save(sw);
         return sw.ToString().Replace("\r\n", "\n").Replace("\n", Nl) + Nl;
     }
 
     // --- LAD / FBD / GRAPH as SimaticML -----------------------------------------------------------
-    static readonly XNamespace IfNs = "http://www.siemens.com/automation/Openness/SW/Interface/v5";
+    static readonly XNamespace IfNs = Dialect.InterfaceNs;
 
     string SimaticMl(PyDict b, string key, List<string> notes)
     {
@@ -630,31 +786,62 @@ internal sealed class SourceExport
             "FC" => ["Input", "Output", "InOut", "Temp", "Constant", "Return"],
             _ => ["Input", "Temp", "Constant"],
         };
+        var isGraph = lang.StartsWith("GRAPH", StringComparison.Ordinal);
+        // a GRAPH FB derives from GRAPH_BASE: its members (OFF_SQ_BASE) are stored with the static ones, the document has
+        // them in a section "Base" of their own (sample 074 in V18 and V21)
+        static bool IsBase(PyDict mem) => Py.Str(mem["name"]).EndsWith("_BASE", StringComparison.Ordinal);
+        if (isGraph && type == "FB")
+        {
+            var baseStatic = new XElement(IfNs + "Section", new XAttribute("Name", "Static"));
+            if (secs.FirstOrDefault(x => Py.Eq(x["section"], "Static"))?["members"] is List<object?> st)
+                foreach (PyDict mem in st.Cast<PyDict>().Where(IsBase))
+                    baseStatic.Add(new XElement(IfNs + "Member", new XAttribute("Name", Py.Str(mem["name"])), new XAttribute("Datatype", Py.Str(mem["dataType"]))));
+            sections.Add(new XElement(IfNs + "Section", new XAttribute("Name", "Base"),
+                new XElement(IfNs + "Sections", new XAttribute("Datatype", "GRAPH_BASE"), new XAttribute("Version", "1.0"),
+                    new XElement(IfNs + "Section", new XAttribute("Name", "Input")), new XElement(IfNs + "Section", new XAttribute("Name", "Output")),
+                    new XElement(IfNs + "Section", new XAttribute("Name", "InOut")), baseStatic)));
+        }
         foreach (var s in order)
         {
+            // an OB without start information (S7-300/400: it is in Temp; LookAhead) has no Input section; the import
+            // refuses an empty one (samples 071, 072)
+            if (type == "OB" && s == "Input" && !secs.Any(x => Py.Eq(x["section"], "Input")))
+                continue;
             var sec = new XElement(IfNs + "Section", new XAttribute("Name", s));
             if (secs.FirstOrDefault(x => Py.Eq(x["section"], s))?["members"] is List<object?> ms)
-                foreach (PyDict mem in ms)
+                foreach (PyDict mem in ms.Cast<PyDict>().Where(x => !(isGraph && s == "Static" && IsBase(x))))
                     sec.Add(XmlMember(mem, s is not ("Temp" or "Constant"), s == "Static", type == "OB" && s == "Input",
-                        type == "FB" && m.IsStandard(key) && s is "Input" or "Output" or "InOut" or "Static"));
+                        type == "FB" && m.IsStandard(key) && s is "Input" or "Output" or "InOut" or "Static",
+                        isGraph && GraphParameters.Contains(Py.Str(mem["name"])),
+                        isGraph && s == "Static" && target.GraphStepCommentsInformative && IsGraphStep(Py.Str(mem["dataType"]))));
             else if (s == "Return")
                 sec.Add(new XElement(IfNs + "Member", new XAttribute("Name", "Ret_Val"), new XAttribute("Datatype", "Void")));
             sections.Add(sec);
         }
         var attrs = new XElement("AttributeList");
-        attrs.Add(new XElement("AutoNumber", "false"));
-        foreach (var a in new[] { "HeaderAuthor", "HeaderFamily", "HeaderName", "HeaderVersion" })
-            attrs.Add(new XElement(a, h?.Get(a) as string ?? (a == "HeaderVersion" ? "0.1" : "")));
+        var obType = type == "OB" ? ObType(m.P.Attr(key, "ICoreAttributes", "Subtype") as string, Py.Str(b.Get("number"))) : "";
+        // a technology OB and an OB of an S7-300/400 CPU have a fixed number and memory layout: the export names neither,
+        // the import refuses them (samples 072, 300)
+        var motion = obType is "MCServo" or "MCInterpolator" or "LookAhead";
+        var technology = motion
+            || type == "OB" && m.P.Attr(key, "ICoreAttributes", "Subtype") is null or "OB";
+        if (!technology)
+            attrs.Add(new XElement("AutoNumber", "false"));
+        if (!motion || target.MotionObHeader)
+            foreach (var a in new[] { "HeaderAuthor", "HeaderFamily", "HeaderName", "HeaderVersion" })
+                attrs.Add(new XElement(a, h?.Get(a) as string ?? (a == "HeaderVersion" ? "0.1" : "")));
         attrs.Add(new XElement("Interface", sections));
-        attrs.Add(new XElement("MemoryLayout", m.IsStandard(key) ? "Standard" : "Optimized"));
+        // a GRAPH block has no memory layout of its own (the export names none, the import refuses it)
+        if (!lang.StartsWith("GRAPH", StringComparison.Ordinal) && !technology)
+            attrs.Add(new XElement("MemoryLayout", m.IsStandard(key) ? "Standard" : "Optimized"));
         attrs.Add(new XElement("Name", Py.Str(b["name"])));
-        attrs.Add(new XElement("Namespace"));
+        if (target.BlockNamespace)
+            attrs.Add(new XElement("Namespace"));
         attrs.Add(new XElement("Number", Py.Str(b.Get("number"))));
         attrs.Add(new XElement("ProgrammingLanguage", lang.StartsWith("GRAPH", StringComparison.Ordinal) ? "GRAPH" : lang));
         // OB event class (ICoreAttributes.Subtype "OB.ProgramCycle" -> ProgramCycle); the import needs it
         if (type == "OB")
-            attrs.Add(new XElement("SecondaryType", m.P.Attr(key, "ICoreAttributes", "Subtype") is string st && st.StartsWith("OB.", StringComparison.Ordinal)
-                ? st[3..] : "ProgramCycle"));
+            attrs.Add(new XElement("SecondaryType", obType));
         var block = new XElement("SW.Blocks." + type, new XAttribute("ID", Id()), attrs);
         var objs = new XElement("ObjectList");
         var ck = m.Rel1(key, "BlockComment");
@@ -673,6 +860,10 @@ internal sealed class SourceExport
                 notes.Add($"network {Py.Str(n?["index"])}: language {Py.Str(n?.Get("language"))} is not exported as SimaticML, left out");
                 continue;
             }
+            // a rung without elements (power rail and open branch only): the export writes an empty network, the import
+            // refuses the rung (sample L23)
+            if (x.Name.LocalName == "FlgNet" && !x.Elements().Any(e => e.Name.LocalName is "Parts" or "Labels" && e.HasElements))
+                x = new XElement("Dummy");
             if (x.Name.LocalName != "Dummy")
                 x = ForImport(x);
             var cu = new XElement("SW.Blocks.CompileUnit", new XAttribute("ID", Id()), new XAttribute("CompositionName", "CompileUnits"),
@@ -706,9 +897,27 @@ internal sealed class SourceExport
         public override Encoding Encoding => new UTF8Encoding(false);
     }
 
-    static XElement XmlMember(PyDict mem, bool attributes, bool setpoint, bool informative, bool setInIdb = false)
+    /// <summary>Block parameters and static members TIA Portal gives a GRAPH FB; their comments and start values (also those
+    /// of their members) are fixed, and the import takes them only marked Informative, as the export writes them (sample
+    /// 074 in V18 and V21).</summary>
+    static readonly HashSet<string> GraphParameters = new(StringComparer.Ordinal)
+    {
+        "OFF_SQ", "INIT_SQ", "ACK_EF", "REG_EF", "ACK_S", "REG_S", "HALT_SQ", "HALT_TM", "ZERO_OP", "EN_IL", "EN_SV", "EN_ACKREQ",
+        "EN_SSKIP", "DISP_SACT", "DISP_EF", "DISP_TRAN", "S_PREV", "S_NEXT", "SW_AUTO", "SW_TAP", "SW_TOP", "SW_MAN", "S_SEL",
+        "S_ON", "S_OFF", "T_PREV", "T_NEXT", "T_PUSH", "RT_DATA", "S_DISPLAY", "T_DISPIDX",
+    };
+
+    /// <summary>Data type of a step or transition instance of a GRAPH FB (G7_StepPlus_V6, G7_TransitionPlus_V6, G7_Step ...).</summary>
+    static bool IsGraphStep(string dataType) =>
+        dataType.StartsWith("G7_Step", StringComparison.Ordinal) || dataType.StartsWith("G7_Transition", StringComparison.Ordinal);
+
+    static XElement XmlMember(PyDict mem, bool attributes, bool setpoint, bool informative, bool setInIdb = false, bool fixedTexts = false,
+        bool fixedComment = false)
     {
         var e = new XElement(IfNs + "Member", new XAttribute("Name", Py.Str(mem["name"])), new XAttribute("Datatype", Py.Str(mem["dataType"])));
+        // instance of a system type (TON_TIME, G7_StepPlus_V6 ...): its version, as the export names it
+        if (mem.Get("_lib") is string lib)
+            e.Add(new XAttribute("Version", lib));
         if (informative)
             e.Add(new XAttribute("Informative", "true")); // OB start information (Initial_Call, Remanence, ...)
         if (mem.Get("_remanence") is string rem && rem != "NonRetain")
@@ -735,15 +944,30 @@ internal sealed class SourceExport
         if (al.HasElements)
             e.Add(al);
         if (mem.Get("comment") is PyDict { Count: > 0 } c)
-            e.Add(new XElement(IfNs + "Comment", c.Select(kv => new XElement(IfNs + "MultiLanguageText", new XAttribute("Lang", Py.Str(kv.Key)), Py.Str(kv.Value)))));
+            e.Add(new XElement(IfNs + "Comment", fixedTexts || fixedComment ? new XAttribute("Informative", "true") : null,
+                c.Select(kv => new XElement(IfNs + "MultiLanguageText", new XAttribute("Lang", Py.Str(kv.Key)), Py.Str(kv.Value)))));
         if (IsStruct(Py.Str(mem["dataType"])) && mem.Get("members") is List<object?> kids)
             foreach (PyDict k in kids)
-                e.Add(XmlMember(k, attributes, setpoint, false));
+                e.Add(XmlMember(k, attributes, setpoint, false, false, fixedTexts));
         if (mem.Get("elementStartValues") is PyDict ev)
             foreach (var (ix, v) in ev)
-                e.Add(new XElement(IfNs + "Subelement", new XAttribute("Path", Py.Str(ix)), new XElement(IfNs + "StartValue", Py.Str(v))));
+                e.Add(new XElement(IfNs + "Subelement", new XAttribute("Path", Py.Str(ix)), StartValue(mem, Py.Str(v))));
         if (mem.Get("startValue") is { } sv)
-            e.Add(new XElement(IfNs + "StartValue", Py.Str(sv)));
+        {
+            var start = StartValue(mem, Py.Str(sv));
+            if (fixedTexts)
+                start.Add(new XAttribute("Informative", "true"));
+            e.Add(start);
+        }
         return e;
+    }
+
+    /// <summary>A start value; a named value is written as the name of a constant.</summary>
+    static XElement StartValue(PyDict mem, string value)
+    {
+        var type = ElementType(Py.Str(mem["dataType"]));
+        return type.StartsWith(NamedValues.Root, StringComparison.Ordinal) && value.StartsWith(NamedValues.WithoutRoot(type) + "#", StringComparison.Ordinal)
+            ? new XElement(IfNs + "StartValue", new XAttribute("ConstantName", NamedValues.Root + value))
+            : new XElement(IfNs + "StartValue", value);
     }
 }

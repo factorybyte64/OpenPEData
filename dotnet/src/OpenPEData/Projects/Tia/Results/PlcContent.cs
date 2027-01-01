@@ -16,6 +16,7 @@ public sealed class PlcSoftware : TiaContentObject
         Blocks = List(j, "blocks", b => new PlcBlock(b));
         TagTables = List(j, "tagTables", t => new PlcTagTable(t));
         DataTypes = List(j, "types", t => new PlcDataType(t));
+        NamedValueTypes = List(j, "namedValueTypes", t => new PlcNamedValueType(t));
     }
 
     /// <summary>The device the PLC belongs to.</summary>
@@ -41,6 +42,9 @@ public sealed class PlcSoftware : TiaContentObject
 
     /// <summary>PLC data types (UDTs).</summary>
     public IReadOnlyList<PlcDataType> DataTypes { get; }
+
+    /// <summary>Named value data types of the software units.</summary>
+    public IReadOnlyList<PlcNamedValueType> NamedValueTypes { get; }
 
     /// <summary>All PLC tags of all tag tables.</summary>
     public IEnumerable<PlcTag> Tags => TagTables.SelectMany(t => t.Tags);
@@ -168,17 +172,64 @@ public sealed class PlcDataType : TiaContentObject
     {
         Name = StrOrEmpty(j, "name");
         Group = StrOrEmpty(j, "group");
+        Namespace = StrOrEmpty(j, "namespace");
         Members = List(j, "members", m => new PlcMember(m));
     }
 
-    /// <summary>Type name.</summary>
+    /// <summary>Type name without the namespace.</summary>
     public string Name { get; }
+
+    /// <summary>Namespace, e.g. "Plant.Types"; "" without one.</summary>
+    public string Namespace { get; }
 
     /// <summary>Path of the group, "" at the top level.</summary>
     public string Group { get; }
 
     /// <summary>The members (first level; nested members are in each member's JSON).</summary>
     public IReadOnlyList<PlcMember> Members { get; }
+
+    /// <inheritdoc/>
+    public override string ToString() => Name;
+}
+
+/// <summary>A named value data type of a software unit (.nvt).</summary>
+public sealed class PlcNamedValueType : TiaContentObject
+{
+    internal PlcNamedValueType(JsonObject j) : base(j)
+    {
+        Name = StrOrEmpty(j, "name");
+        Group = StrOrEmpty(j, "group");
+        Unit = Str(j, "unit");
+        Namespace = StrOrEmpty(j, "namespace");
+        DataType = Str(j, "dataType");
+        DefaultValue = Str(j, "defaultValue");
+        Values = Objects(j, "values").Select(v => new KeyValuePair<string, string>(StrOrEmpty(v, "name"), StrOrEmpty(v, "value"))).ToList();
+        Text = Str(j, "text");
+    }
+
+    /// <summary>Type name without the namespace.</summary>
+    public string Name { get; }
+
+    /// <summary>Path of the group, "" at the top level.</summary>
+    public string Group { get; }
+
+    /// <summary>Name of the software unit.</summary>
+    public string? Unit { get; }
+
+    /// <summary>Namespace, e.g. "Plant.Types"; "" without one.</summary>
+    public string Namespace { get; }
+
+    /// <summary>Data type of the values, e.g. "INT".</summary>
+    public string? DataType { get; }
+
+    /// <summary>Default value as written in the text, null if none is set.</summary>
+    public string? DefaultValue { get; }
+
+    /// <summary>The names and their values as written in the text, e.g. "RUN" and "16#1".</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> Values { get; }
+
+    /// <summary>The text of the type; null when the project does not contain it.</summary>
+    public string? Text { get; }
 
     /// <inheritdoc/>
     public override string ToString() => Name;

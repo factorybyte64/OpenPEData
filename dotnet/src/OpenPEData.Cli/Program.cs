@@ -8,9 +8,9 @@ namespace OpenPEData.Cli;
 public static class Program
 {
     const string Usage = """
-        OpenPEData - reads a TIA Portal project (V19, V20, V21) without TIA Portal and a STEP 7 V5 project without STEP 7.
+        OpenPEData - reads a TIA Portal project (V16 to V21.1) without TIA Portal and a STEP 7 V5 project without STEP 7.
 
-        Usage: OpenPEData <project folder | .ap21 | .amc21 | .als21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder>] [--screens=<folder>] [--comm] [--state]
+        Usage: OpenPEData <project folder | .ap21 | .amc21 | .als21 | .zap21> [--json] [--keys] [--verify] [--xref] [--proginfo] [--simaticml] [--sources=<folder> [--target=Vnn]] [--screens=<folder>] [--comm] [--state]
                OpenPEData online <host> <command> ...   connects to a CPU; "OpenPEData online" lists the commands
           --json     JSON output (default: indented text tree)
           --keys     include record keys (typeLo:typeHi:oid) in the JSON output
@@ -20,12 +20,17 @@ public static class Program
           --simaticml LAD/FBD networks of every code block as SimaticML <FlgNet> of the Openness export (always JSON:
                      block name -> one XML text per network, null for networks in other languages)
           --sources=<folder> write every block and PLC data type as a source file into the folder, as TIA "Generate source
-                     from blocks": .scl, .awl, .db, .udt; LAD/FBD/GRAPH as SimaticML .xml. Prints one line per file
+                     from blocks": .scl, .awl, .db, .udt, .nvt; LAD/FBD/GRAPH as SimaticML .xml. Prints one line per file.
+                     --target=Vnn writes them for another TIA Portal version, V16 to V21.1 (default: the project's version)
           --screens=<folder> write every HMI screen and faceplate type as an SVG image into the folder
                      (<HMI>/<screen>.svg, faceplates/<type>.svg). Prints one line per file.
                      --lang=<culture> text language (for example en-US), --runtime-visibility leaves out hidden items
           --comm     communication data of every PLC: network interfaces, access settings, OPC UA server and
                      interfaces, symbols (PLC tags, data block members) (always JSON)
+          --hw       the compiled hardware configuration of every S7-1200/S7-1500 CPU as it is loaded into the CPU: modules,
+                     IO systems, addresses, parameters, subnets, topology, connections, routes, technology objects.
+                     --plc=<name> only this CPU, --noparameters without the parameters, --gsd=<folder> further device
+                     descriptions
           --state    also one line "state: {...}" on stderr: time of the save that was read, save id, whether XRef.db
                      belongs to it, records and bytes of a save in progress that were left out
 
@@ -110,6 +115,8 @@ public static class Program
                 Print(stdout, p.GetCommunication().ToJsonString());
                 return 0;
             }
+            if (argv.Contains("--hw"))
+                return Hardware(p, argv, stdout, stderr);
             if (argv.FirstOrDefault(a => a.StartsWith("--sources=", StringComparison.Ordinal)) is { } so)
             {
                 var dir = so["--sources=".Length..];
@@ -118,7 +125,18 @@ public static class Program
                     Print(stderr, Usage);
                     return 2;
                 }
-                var r = p.ExportSources(dir);
+                TiaVersion? target = null;
+                if (argv.FirstOrDefault(a => a.StartsWith("--target=", StringComparison.Ordinal)) is { } ta)
+                {
+                    var t = TiaProject.SourceTargetVersions.Where(v => string.Equals(v.ToString(), ta["--target=".Length..], StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (t.Count == 0)
+                    {
+                        Print(stderr, $"--target: one of {string.Join(", ", TiaProject.SourceTargetVersions)}");
+                        return 2;
+                    }
+                    target = t[0];
+                }
+                var r = p.ExportSources(dir, target);
                 for (var i = 0; i < r.Sources.Count; i++)
                 {
                     Print(stdout, r.Paths[i]);
@@ -156,6 +174,44 @@ public static class Program
                     Print(stderr, $"not readable: {e.Object}: {e.Message}");
             return 0;
         }
+    }
+
+    /// <summary>--hw (TIA Portal): the compiled hardware configuration of the CPUs; exit code 1 when no CPU has one.</summary>
+    static int Hardware(TiaProject p, string[] argv, Stream stdout, Stream stderr)
+    {
+        string? Option(string name) => argv.FirstOrDefault(a => a.StartsWith(name, StringComparison.Ordinal))?[name.Length..];
+        var gsd = Option("--gsd=");
+        if (gsd is not null && !Directory.Exists(gsd) && !File.Exists(gsd))
+        {
+            Print(stderr, "error: not found: " + gsd);
+            return 2;
+        }
+        var cpus = p.GetHardwareLoadData().Where(d => Option("--plc=") is not { } plc || d.Cpu == plc).ToList();
+        if (cpus.Count == 0)
+            Print(stderr, "error: the project has no such S7-1200 or S7-1500 CPU.");
+        var json = new System.Text.Json.Nodes.JsonArray();
+        var done = 0;
+        foreach (var cpu in cpus)
+        {
+            if (!cpu.IsCompiled)
+            {
+                Print(stderr, $"note: {cpu.Station}, {cpu.Cpu}: the hardware is not compiled in the project; compile it in TIA Portal and save the project.");
+                continue;
+            }
+            var configuration = OpenPEData.Online.S7CommPlus.HardwareConfiguration.FromLoadData(cpu, gsd);
+            if (argv.Contains("--json"))
+                json.Add(new System.Text.Json.Nodes.JsonObject { ["station"] = cpu.Station, ["cpu"] = cpu.Cpu, ["compiled"] = cpu.CompiledUtc?.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture), ["changedModules"] = new System.Text.Json.Nodes.JsonArray([.. cpu.ChangedModules.Select(n => (System.Text.Json.Nodes.JsonNode?)n)]), ["configuration"] = configuration.ToJson() });
+            else
+                Print(stdout, $"{(done > 0 ? "\n" : "")}{cpu.Cpu}, compiled {cpu.CompiledUtc:yyyy-MM-dd HH:mm:ss} UTC\n{configuration.ToText(!argv.Contains("--noparameters")).TrimEnd()}");
+            if (cpu.ChangedModules.Count > 0)
+                Print(stderr, $"note: {cpu.Cpu}: changed after the hardware was compiled: {string.Join(", ", cpu.ChangedModules)}");
+            foreach (var n in configuration.NotDelivered)
+                Print(stderr, $"note: {cpu.Cpu}: {n}");
+            done++;
+        }
+        if (argv.Contains("--json"))
+            Print(stdout, json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        return done > 0 ? 0 : 1;
     }
 
     /// <summary>A STEP 7 V5 project: text tree, JSON or the sources as files.</summary>

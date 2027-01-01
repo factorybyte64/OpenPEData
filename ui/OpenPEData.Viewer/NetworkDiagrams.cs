@@ -12,12 +12,30 @@ public sealed class NetworkDiagrams
 {
     private readonly List<(OnlineNetwork Network, XElement? Xml)> _networks;
     private readonly IReadOnlyDictionary<string, NetworkOperand> _operands;
+    private readonly IReadOnlyDictionary<int, string>? _code;
+    private readonly bool _numbered, _monitored;
+    private readonly OnlineBlockNetworks _block;
     private readonly StackPanel _list = new() { Margin = new Thickness(12, 8, 12, 12) };
     private Dictionary<string, string> _previous = new();
     private readonly Dictionary<int, Size> _room = new();
+    private readonly StatusColumns _columns;
+    private readonly double _automatic;
+    private IReadOnlyList<MonitoredNetwork>? _status;
 
-    public NetworkDiagrams(OnlineBlockNetworks block)
+    /// <param name="code">Text of SCL and STL networks by their number, when it is known.</param>
+    /// <param name="numbered">False: the title alone names a network (the conditions of a GRAPH block).</param>
+    /// <param name="monitored">The view gets a program status: the diagrams keep the room for its values from the start, so
+    /// nothing moves when the monitoring is switched on.</param>
+    public NetworkDiagrams(OnlineBlockNetworks block, IReadOnlyDictionary<int, string>? code = null, bool numbered = true, bool monitored = false)
+        : this(block, code, numbered, monitored, StatusColumns.Tia) { }
+
+    internal NetworkDiagrams(OnlineBlockNetworks block, IReadOnlyDictionary<int, string>? code, bool numbered, bool monitored, StatusColumns columns)
     {
+        _columns = columns;
+        _block = block;
+        _monitored = monitored;
+        _numbered = numbered;
+        _code = code;
         _operands = block.Operands;
         _networks = [.. block.Networks.Select(n => (n, Parse(n.Xml)))];
         Scroller = new ZoomScrollViewer
@@ -25,25 +43,48 @@ public sealed class NetworkDiagrams
             Content = _list, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Background = Brushes.White,
         };
-        var zoom = ZoomScrollViewer.CreateBox();
-        zoom.Margin = new Thickness(0, 6, 12, 2);
-        zoom.HorizontalAlignment = HorizontalAlignment.Right;
-        DockPanel.SetDock(zoom, Dock.Top);
-        View = new DockPanel { Background = Brushes.White, Children = { zoom, Scroller } };
+        _automatic = StatementGrid.Automatic(_networks.SelectMany(n => n.Network.Lines ?? []));
+        _columns.Attach(Scroller, () => { if (_status != null) Show(_status); });
+        ObjectLinks.WithPlaces(Scroller, ShowPlace);
         Show(null);
     }
 
-    /// <summary>The networks with a zoom box above them.</summary>
-    public DockPanel View { get; }
+    /// <summary>Brings a network into sight, with its line when it is a text.</summary>
+    private bool ShowPlace(Location at)
+    {
+        var index = _networks.FindIndex(n => n.Network.Number == at.Network);
+        if (index < 0 || _list.Children.OfType<FrameworkElement>().Where(c => c.Tag is int number && number == at.Network).ToList() is not { Count: > 0 } parts) return false;
+        Scroller.ScrollToEnd();   // so that the network comes to the top
+        Scroller.UpdateLayout();
+        parts[0].BringIntoView();
+        if (at.Line > 0 && parts[^1] is TextBox text) ObjectLinks.ShowLine(text, at.Line);
+        return true;
+    }
 
-    /// <summary>The scrolling area alone (the program status has a zoom box of its own).</summary>
+    /// <summary>The networks with a zoom box above them.</summary>
+    public DockPanel View
+    {
+        get
+        {
+            if (_view is not null) return _view;
+            var zoom = ZoomScrollViewer.CreateBox();
+            zoom.Margin = new Thickness(0, 6, 12, 2);
+            zoom.HorizontalAlignment = HorizontalAlignment.Right;
+            DockPanel.SetDock(zoom, Dock.Top);
+            return _view = new DockPanel { Background = Brushes.White, Children = { zoom, Scroller } };
+        }
+    }
+
+    private DockPanel? _view;
+
+    /// <summary>The networks alone (the program status has the zoom box in its bar).</summary>
     public ZoomScrollViewer Scroller { get; }
 
     /// <summary>Header and body of every network.</summary>
     public StackPanel List => _list;
 
     /// <summary>At least one network is drawn as a diagram.</summary>
-    public bool HasDiagrams => _networks.Any(n => Drawable(n.Xml));
+    public bool HasDiagrams => _block.Steps.Count > 0 || _networks.Any(n => Drawable(n.Xml) || n.Network.Lines != null);
 
     private static XElement? Parse(string xml)
     {
@@ -57,15 +98,29 @@ public sealed class NetworkDiagrams
     /// structure. Values that changed since the previous sample are highlighted.</summary>
     public void Show(IReadOnlyList<MonitoredNetwork>? status)
     {
+        if (_block.Steps.Count > 0)
+        {
+            Scroller.Content = WithInstructions(new StatusRows(_previous, []).Graph(_block.Steps, _block.Transitions, monitoring: false));
+            _previous = [];
+            return;
+        }
         var current = new Dictionary<string, string>();
+        _status = status;
         if (status == null) _room.Clear();
         if (!ReferenceEquals(Scroller.Content, _list)) Scroller.Content = _list;
         _list.Children.Clear();
         foreach (var (network, xml) in _networks)
         {
             var state = status?.FirstOrDefault(s => s.Number == network.Number);
-            _list.Children.Add(Header(network, state));
+            // an SCL block has no networks in the block editor
+            if (_networks.Count > 1 || network.Lines == null || Language(network) != "SCL" || network.Title != null)
+            {
+                var header = Header(network, state);
+                header.Tag = network.Number;
+                _list.Children.Add(header);
+            }
             var body = Body(network, xml, state, current, status != null);
+            body.Tag = network.Number;
             if (status != null)
             {
                 // a network keeps the largest size it had while monitoring: nothing below it moves from sample to sample
@@ -85,16 +140,29 @@ public sealed class NetworkDiagrams
     public void ShowGraph(IReadOnlyList<MonitoredStep> steps, IReadOnlyList<MonitoredTransition> transitions)
     {
         var current = new Dictionary<string, string>();
-        Scroller.Content = new StatusRows(_previous, current).Graph(steps, transitions);
+        Scroller.Content = WithInstructions(new StatusRows(_previous, current).Graph(steps, transitions));
         _previous = current;
     }
 
-    private static UIElement Header(OnlineNetwork network, MonitoredNetwork? state)
+    /// <summary>Adds the permanent instructions of a GRAPH block below its sequence; they get no status.</summary>
+    private StackPanel WithInstructions(StackPanel sequence)
+    {
+        foreach (var (network, xml) in _networks)
+        {
+            if ((string?)xml?.Attribute("ProgrammingContext") is not ("PreOperation" or "PostOperation") || !Drawable(xml) && network.Lines is not { Count: > 0 }) continue;
+            string title = (string?)xml!.Attribute("ProgrammingContext") == "PreOperation" ? "Permanent pre-instructions" : "Permanent post-instructions";
+            sequence.Children.Add(Header(network with { Title = network.Title is { } own ? $"{title}: {own}" : title }, null));
+            sequence.Children.Add(Body(network, xml, null, [], false));
+        }
+        return sequence;
+    }
+
+    private FrameworkElement Header(OnlineNetwork network, MonitoredNetwork? state)
     {
         var text = new TextBlock
         {
             FontSize = 12, FontWeight = FontWeights.SemiBold,
-            Text = $"Network {network.Number}:" + (network.Title is { } title ? " " + title : ""),
+            Text = !_numbered ? network.Title : $"Network {network.Number}:" + (network.Title is { } title ? " " + title : ""),
         };
         var language = new TextBlock
         {
@@ -124,12 +192,12 @@ public sealed class NetworkDiagrams
                 Dictionary<string, string> values;
                 if (LadDiagram.CanDraw(xml!))
                 {
-                    var lad = new LadDiagram(xml!, elements, _operands, state?.Executed, _previous, key, monitoring);
+                    var lad = new LadDiagram(xml!, elements, _operands, state?.Executed, _previous, key, monitoring || _monitored);
                     (diagram, values) = (lad, lad.Values);
                 }
                 else
                 {
-                    var fbd = new FbdDiagram(xml!, elements, _operands, state?.Executed, _previous, key, monitoring);
+                    var fbd = new FbdDiagram(xml!, elements, _operands, state?.Executed, _previous, key, monitoring || _monitored);
                     (diagram, values) = (fbd, fbd.Values);
                 }
                 foreach (var value in values) current[value.Key] = value.Value;
@@ -142,17 +210,24 @@ public sealed class NetworkDiagrams
                 return Note("The network cannot be drawn: " + ex.Message);
             }
         }
-        if (state is { Elements.Count: > 0 } or { Statements.Count: > 0 })
+        if (network.Lines is { } text)
+            return text.Count == 0 ? Note("The network is empty.") : new StatusRows(_previous, current).Lines(network, state, monitoring, $"N{network.Number}", _columns, _automatic);
+        if (state is { Elements.Count: > 0 })
         {
             var rows = new StatusRows(_previous, current);
             var lines = new StackPanel { Margin = new Thickness(14, 6, 0, 4) };
             int i = 0;
-            foreach (var element in state.Elements) lines.Children.Add(rows.Element(element, $"N{network.Number}.E{i++}", Language(network) == "STL"));
-            i = 0;
-            foreach (var statement in state.Statements) lines.Children.Add(rows.Statement(statement, $"N{network.Number}.S{i++}"));
+            foreach (var element in state.Elements) lines.Children.Add(rows.Element(element, $"N{network.Number}.E{i++}"));
             return lines;
         }
-        return Note(Language(network) is "LAD" or "FBD" ? "The network cannot be drawn." : $"{Language(network)} network: see the tab Source.");
+        if (_code?.GetValueOrDefault(network.Number) is { } source)
+            return ObjectLinks.WithCode(new TextBox
+            {
+                Text = source, IsReadOnly = true, BorderThickness = new Thickness(0), Margin = new Thickness(14, 6, 0, 4), Background = Brushes.Transparent,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, HorizontalAlignment = HorizontalAlignment.Left,
+            }, new CodeLanguage(Statements: Language(network) == "STL"));
+        if (_code != null) return Note("The network is empty.");
+        return Note("The network cannot be drawn.");
     }
 
     /// <summary>Language as the block editor names it (the CPU says e.g. LAD_CLASSIC).</summary>

@@ -16,26 +16,75 @@ public partial class MainWindow
     private TreeNode? _onlineNode;
     /// <summary>Canceled when the connection is closed: ends running requests and the program status.</summary>
     private CancellationTokenSource? _onlineCts;
-    /// <summary>The running program status; one at a time.</summary>
-    private CancellationTokenSource? _monitorCts;
-    /// <summary>The running monitoring; it removes its measuring points and ends its session when it is cancelled.</summary>
-    private Task? _monitorPump;
+    /// <summary>The running program status of blocks; each removes its measuring points and ends its session when it is cancelled.</summary>
+    private readonly HashSet<Task> _monitorPumps = [];
 
-    internal static bool IsOnline(NodeKind kind) => kind is NodeKind.Online or NodeKind.OnlineStatus or NodeKind.OnlineStation or NodeKind.OnlineBlocks
-        or NodeKind.OnlineBlock or NodeKind.OnlineTags or NodeKind.OnlineDiagnostics;
+    internal static bool IsOnline(NodeKind kind) => kind is NodeKind.Online or NodeKind.OnlineStation or NodeKind.OnlineBlocks
+        or NodeKind.OnlineBlock or NodeKind.OnlineTags or NodeKind.OnlineTagGroup or NodeKind.OnlineDiagnostics
+        or NodeKind.OnlineConfiguration or NodeKind.OnlineIoSystem or NodeKind.OnlineDevice or NodeKind.OnlineModule;
 
-    /// <summary>The nodes of a connected CPU, in the order of the "Online" part of the tree.</summary>
-    internal static TreeNode BuildOnlineNode(string host, IReadOnlyList<OnlineBlock> blocks)
+    /// <summary>The nodes of a connected CPU. The root has the address as its name and shows the status of the CPU; the
+    /// name of the station follows when it is read.</summary>
+    internal static TreeNode BuildOnlineNode(string host, IReadOnlyList<OnlineBlock> blocks, TagInfo? tags = null)
     {
-        var online = new TreeNode("Online", NodeKind.Online, null, host) { IsExpanded = true };
-        online.Add(new TreeNode("Status", NodeKind.OnlineStatus));
+        var online = new TreeNode(host, NodeKind.Online) { IsExpanded = true };
+        online.Add(new TreeNode("Device configuration", NodeKind.OnlineConfiguration));
+        online.Add(new TreeNode("Online & diagnostics", NodeKind.OnlineDiagnostics));
         var folder = online.Add(new TreeNode("Program blocks", NodeKind.OnlineBlocks, null,
             blocks.Count.ToString(CultureInfo.InvariantCulture)) { Tag = blocks });
         foreach (var b in blocks)
             folder.Add(new TreeNode(b.Name, NodeKind.OnlineBlock, null, b.Type + b.Number.ToString(CultureInfo.InvariantCulture)) { Tag = b });
-        online.Add(new TreeNode("PLC tags", NodeKind.OnlineTags));
-        online.Add(new TreeNode("Diagnostic buffer", NodeKind.OnlineDiagnostics));
+        // every tag at the node itself, below it the tag tables in their groups
+        var all = online.Add(new TreeNode("PLC tags", NodeKind.OnlineTags));
+        foreach (var table in (tags?.Tables ?? []).OrderBy(t => t.Groups.Count == 0))
+        {
+            var parent = all;
+            foreach (string group in table.Groups)
+                parent = parent.Children.FirstOrDefault(n => n.Kind == NodeKind.OnlineTagGroup && n.Name == group) ?? parent.Add(new TreeNode(group, NodeKind.OnlineTagGroup));
+            parent.Add(new TreeNode(table.Name, NodeKind.OnlineTags, null, table.Tags.Count.ToString(CultureInfo.InvariantCulture)) { Tag = table });
+        }
         return online;
+    }
+
+    /// <summary>The tag tables of a CPU and the comments of its tags.</summary>
+    internal sealed record TagInfo(IReadOnlyList<Online.S7CommPlus.Blocks.CpuTagTable> Tables, IReadOnlyDictionary<string, string> Comments)
+    {
+        /// <summary>The tags of a table, or every tag with the name of its table.</summary>
+        public IReadOnlyList<OnlineVariable> Of(Online.S7CommPlus.Blocks.CpuTagTable? table, IReadOnlyList<OnlineVariable> tags) =>
+            [.. tags.Where(t => table is null || t.Key is { } key && table.Tags.Contains(key)).Select(t => t with
+            {
+                Table = table is null && t.Key is { } key ? Tables.FirstOrDefault(x => x.Tags.Contains(key))?.Name : null,
+                Comment = t.Key is { } own ? Comments.GetValueOrDefault(own) : null,
+            })];
+    }
+
+    private static async Task<IReadOnlyList<string>> ReadLanguagesAsync(S7CommPlusConnection plc, CancellationToken cancel = default)
+    {
+        try { return await plc.ReadTextLanguagesAsync(cancel); }
+        catch (PlcConnectionException) { return []; }   // the texts in the order of the library
+    }
+
+    /// <summary>The language of the texts of a CPU: the one chosen last, that of the system, English, else the first one the
+    /// CPU has; null when it has none.</summary>
+    internal static string? Language(IReadOnlyList<string> languages, params string?[] wanted) =>
+        wanted.Append("en-US").FirstOrDefault(w => w is not null && languages.Contains(w)) ?? languages.FirstOrDefault();
+
+    /// <summary>Shows the texts of the CPU in another language: the other tabs of the CPU are read again when they are shown.</summary>
+    private void SetLanguage(S7CommPlusConnection plc, TreeNode status, string language)
+    {
+        plc.TextLanguage = ViewerSettings.Current.OnlineLanguage = language;
+        ViewerSettings.Current.Save();
+        foreach (var editor in _editors.Where(e => IsOnline(e.Node.Kind) && e.Node != status).ToList()) Refresh(editor.Node);
+    }
+
+    private static async Task<TagInfo> ReadTagInfoAsync(S7CommPlusConnection plc, CancellationToken cancel = default)
+    {
+        try
+        {
+            var (tables, comments) = await plc.ReadTagTablesAsync(cancel);
+            return new(tables, comments);
+        }
+        catch (PlcConnectionException) { return new([], new Dictionary<string, string>()); }   // the tags without tables
     }
 
     private async void OnConnectCpu(object sender, RoutedEventArgs e)
@@ -45,9 +94,9 @@ public partial class MainWindow
             Disconnect("Disconnected.");
             return;
         }
-        var dialog = new ConnectDialog(ViewerSettings.Current.LastOnlineHost, ViewerSettings.Current.LastOnlineProtocol) { Owner = this };
+        var dialog = new ConnectDialog(ViewerSettings.Current.LastOnlineHost) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        await ConnectAsync(dialog.Host, dialog.Password.Length == 0 ? null : dialog.Password, dialog.Protocol, dialog.Rack, dialog.Slot);
+        await ConnectAsync(dialog.Host, dialog.Password.Length == 0 ? null : dialog.Password);
     }
 
 
@@ -102,16 +151,43 @@ public partial class MainWindow
         finally { _onlineRequests--; }
     }
 
-    /// <summary>The dot of a block: green when its program status can be shown, else the colour of the verdict.</summary>
+    /// <summary>A red dot at a block whose program status cannot be shown, with the reason as its tip.</summary>
     internal static void MarkBlock(TreeNode node, BlockMonitorAssessment a)
     {
-        node.Badge = OnlineViews.VerdictBrush(a.Verdict);
-        node.BadgeTip = (a.CanMonitor ? "Program status: " : "No program status: ") + OnlineViews.VerdictWord(a.Verdict) + "\n" + a.Reason;
+        node.Badge = a.CanMonitor ? null : OnlineViews.VerdictBrush(a.Verdict);
+        node.BadgeTip = a.CanMonitor ? null : "No program status: " + a.Reason;
+    }
+
+    /// <summary>Why nothing answers at the address; null if the port accepts a connection. Asked once before the CPU is
+    /// identified, so that a wrong address does not run into the time limit of every attempt.</summary>
+    internal static async Task<string?> UnreachableAsync(string host, int port, TimeSpan timeout)
+    {
+        using var client = new System.Net.Sockets.TcpClient();
+        using var stop = new CancellationTokenSource(timeout);
+        try
+        {
+            await client.ConnectAsync(host, port, stop.Token);
+            return null;
+        }
+        catch (OperationCanceledException) { return "no answer within the time limit."; }
+        catch (System.Net.Sockets.SocketException ex) { return ex.Message; }
+    }
+
+    /// <summary>The family of the CPU and, if it is not slot 2 or 3, its slot. An S7-400 with a wide power supply has the
+    /// CPU in slot 4 or 5. No family: the CPU does not answer over S7comm.</summary>
+    private static async Task<(S7CommFamily? Family, int? Slot)> IdentifyAsync(string host, S7CommOptions options)
+    {
+        if (await S7CommConnection.DetectFamilyAsync(host, options) is { } family) return (family, null);
+        var quick = TimeSpan.FromSeconds(Math.Min(2, options.Timeout.TotalSeconds));
+        foreach (var slot in new[] { 4, 5 })
+            if (await S7CommConnection.DetectFamilyAsync(host, options with { Slot = slot, Timeout = quick }) is { } other)
+                return (other, slot);
+        return (null, null);
     }
 
     /// <param name="address">Host name or IP address, with :port if the port is not 102.</param>
-    /// <param name="protocol">auto, s7commplus or s7comm.</param>
-    private async Task ConnectAsync(string address, string? password, string protocol = "s7commplus", int rack = 0, int? slot = null)
+    /// <param name="protocol">auto (from the identification of the CPU), s7commplus or s7comm.</param>
+    private async Task ConnectAsync(string address, string? password, string protocol = "auto")
     {
         if (_plc != null || _s7 != null) Disconnect("Disconnected.");
         var settings = ViewerSettings.Current;
@@ -121,7 +197,7 @@ public partial class MainWindow
         {
             var s7Options = new S7CommOptions
             {
-                Port = port, Rack = rack, Slot = slot, Password = password, Timeout = timeout,
+                Port = port, Password = password, Timeout = timeout,
                 AllowWrite = settings.S7AllowWrite,
                 AllowInputAndPeripheryWrite = settings.S7AllowWrite && settings.S7AllowInputAndPeripheryWrite,
                 AllowStateChange = settings.S7AllowStateChange,
@@ -130,16 +206,23 @@ public partial class MainWindow
             };
             if (protocol == "s7comm")
             {
-                await ConnectS7CommAsync(address, host, s7Options, protocol);
+                await ConnectS7CommAsync(address, host, s7Options);
                 return;
             }
             ConnectButton.IsEnabled = false;
             SetBusy(true, $"Identifying the CPU at {address} …");
-            var family = await S7CommConnection.DetectFamilyAsync(host, s7Options);
+            if (await UnreachableAsync(host, port, timeout) is { } unreachable)
+            {
+                ConnectButton.IsEnabled = true;
+                SetBusy(false, "Not connected.");
+                ShowError($"No connection to {address}: {unreachable}", "");
+                return;
+            }
+            var (family, slot) = await IdentifyAsync(host, s7Options);
             ConnectButton.IsEnabled = true;
             if (family is not null and not S7CommFamily.S7_1200 and not S7CommFamily.S7_1500)
             {
-                await ConnectS7CommAsync(address, host, s7Options, protocol);
+                await ConnectS7CommAsync(address, host, s7Options with { Slot = slot });
                 return;
             }
         }
@@ -155,20 +238,24 @@ public partial class MainWindow
         try
         {
             plc = await S7CommPlusConnection.ConnectAsync(host, options);
+            var languages = await ReadLanguagesAsync(plc);
+            plc.TextLanguage = Language(languages, ViewerSettings.Current.OnlineLanguage, CultureInfo.CurrentUICulture.Name);
             var blocks = await plc.GetBlocksAsync();
+            var tags = await ReadTagInfoAsync(plc);
             _plc = plc;
             _onlineCts = new CancellationTokenSource();
-            _onlineNode = BuildOnlineNode(address, blocks);
+            _onlineNode = BuildOnlineNode(address, blocks, tags);
             _top.Add(_onlineNode);
             _assessments.Clear();
             _onlineLog.Clear();
             _onlineSimulation = false;
             OnlineLog($"Connected to {address}, {(plc.IsEncrypted ? "encrypted" : "not encrypted")}, {blocks.Count} blocks");
-            _ = AssessBlocksAsync(plc, _onlineNode, _onlineCts.Token);
-            ConnectText.Text = "Disconnect";
-            SaveConnection(address, protocol);
+            ShowOnline(address);
+            SaveConnection(address);
             SetBusy(false, $"Connected to {address}  ·  {(plc.IsEncrypted ? "encrypted" : "not encrypted")}  ·  read-only");
-            _onlineNode.Children[0].IsSelected = true;
+            _onlineNode.IsSelected = true;
+            _ = ReadStationNameAsync(plc, _onlineNode, _onlineCts.Token);
+            _ = AssessBlocksAsync(plc, _onlineNode, _onlineCts.Token);
         }
         catch (Exception ex)
         {
@@ -182,10 +269,14 @@ public partial class MainWindow
         }
     }
 
+    private void StopAllMonitoring()
+    {
+        foreach (var running in _monitorings.Keys.ToList()) running.Cancel();
+    }
+
     private void Disconnect(string status)
     {
-        _monitorCts?.Cancel();
-        _monitorCts = null;
+        StopAllMonitoring();
         _onlineCts?.Cancel();
         _onlineCts = null;
         var plc = _plc;
@@ -195,19 +286,13 @@ public partial class MainWindow
         _s7Options = null;
         if (_onlineNode != null)
         {
-            var shown = Tree.SelectedItem as TreeNode;
-            while (shown?.Parent != null) shown = shown.Parent;
             _top.Remove(_onlineNode);
-            if (ReferenceEquals(shown, _onlineNode))
-            {
-                DetailTabs.Items.Clear();
-                DetailPath.Text = "";
-                DetailTitle.Text = "";
-                if (_root != null) _root.IsSelected = true;
-            }
+            CloseLostEditors();
+            if (_editor == null && _root != null) _root.IsSelected = true;
             _onlineNode = null;
         }
-        ConnectText.Text = "Connect to CPU";
+        ForgetOnlineReferences();
+        ShowOnline(null);
         // closing ends the session; it waits for a request in progress, so not on the UI thread
         if (plc != null) Task.Run(plc.Dispose);
         if (s7 != null) Task.Run(s7.Dispose);
@@ -217,9 +302,9 @@ public partial class MainWindow
     /// <summary>Closing the window ends the session with the CPU.</summary>
     protected override void OnClosed(EventArgs e)
     {
-        _monitorCts?.Cancel();
+        StopAllMonitoring();
         // a monitoring in progress removes its measuring points and ends its session before the process ends
-        try { _monitorPump?.Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
+        try { Task.WaitAll([.. _monitorPumps], TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
         _onlineCts?.Cancel();
         _plc?.Dispose();
         _plc = null;
@@ -235,8 +320,19 @@ public partial class MainWindow
 
     /// <summary>Time without a sample after which the program status says that the block is not executed.</summary>
     private static readonly TimeSpan NoStatusAfter = TimeSpan.FromSeconds(3);
-    private static readonly Brush ActivityLive = new SolidColorBrush(Color.FromRgb(0x2E, 0xA0, 0x43));
-    private static readonly Brush ActivityIdle = new SolidColorBrush(Color.FromRgb(0xB8, 0xBE, 0xC6));
+
+    private MonitorActivity? _activity;
+    private MonitorActivity Activity
+    {
+        get
+        {
+            if (_activity is not null) return _activity;
+            _activity = new(ActivityFrame, ActivityMark);
+            _activity.Started += OnMonitoringStarted;
+            _activity.Ended += OnMonitoringEnded;
+            return _activity;
+        }
+    }
 
     /// <summary>The nodes of a folder with block files: the blocks by type and number.</summary>
     internal static TreeNode BuildBlockFilesNode(string folder, IReadOnlyList<BlockFile> blocks)
@@ -246,18 +342,10 @@ public partial class MainWindow
         foreach (var b in blocks.OrderBy(b => Array.IndexOf(order, b.Networks.Block.Type)).ThenBy(b => b.Networks.Block.Number))
         {
             var block = b.Networks.Block;
-            var node = root.Add(new TreeNode(block.Name.Length > 0 ? block.Name : block.Type + block.Number, NodeKind.BlockFile, null,
+            root.Add(new TreeNode(block.Name.Length > 0 ? block.Name : block.Type + block.Number, NodeKind.BlockFile, null,
                 block.Type + block.Number.ToString(CultureInfo.InvariantCulture)) { Tag = b });
-            // files without code points only show the structure: no dot
-            if (b.Assessment.Verdict != BlockMonitorVerdict.Refused) MarkBlock(node, b.Assessment);
         }
         return root;
-    }
-
-    private void OnOpenBlockFiles(object sender, RoutedEventArgs e)
-    {
-        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Folder with block files" };
-        if (dialog.ShowDialog(this) == true) OpenBlockFiles(dialog.FolderName);
     }
 
     /// <summary>Shows the code blocks of a folder next to the project. No connection is made.</summary>
@@ -278,6 +366,7 @@ public partial class MainWindow
         if (_blockFilesNode != null) _top.Remove(_blockFilesNode);
         _blockFilesNode = BuildBlockFilesNode(folder, blocks);
         _top.Add(_blockFilesNode);
+        CloseLostEditors();
         _blockFilesNode.Children[0].IsSelected = true;
         SetBusy(false, $"{blocks.Count} blocks from {folder}");
     }
@@ -287,7 +376,7 @@ public partial class MainWindow
         switch (node.Tag)
         {
             case IReadOnlyList<BlockFile> blocks:
-                yield return ("Blocks", () => OnlineViews.Blocks([.. blocks.Select(b => b.Networks.Block)]));
+                yield return ("Blocks", () => OnlineViews.Opening(OnlineViews.Blocks([.. blocks.Select(b => b.Networks.Block)]), node));
                 break;
             case BlockFile file:
                 yield return ("Networks", () => new NetworkDiagrams(file.Networks).View);
@@ -307,43 +396,40 @@ public partial class MainWindow
         var stop = cts.Token;
         switch (node.Kind)
         {
-            case NodeKind.Online or NodeKind.OnlineStatus:
+            case NodeKind.Online:
                 yield return ("CPU", () => FromCpu(async () =>
                 {
                     var s = await plc.GetStatusAsync(stop);
-                    return OnlineViews.Status(s, plc, () => Refresh(node), () => Disconnect("Disconnected."));
+                    return OnlineViews.Status(s, plc, await ReadLanguagesAsync(plc, stop), language => SetLanguage(plc, node, language), () => Refresh(node), () => Disconnect("Disconnected."));
                 }));
-                yield return ("Monitoring rules", () => FromCpu(async () => OnlineViews.MonitoringRules(await plc.ReadMonitorSafetyAsync(stop))));
                 yield return ("Log", () => OnlineViews.Log(_onlineLog));
                 break;
             case NodeKind.OnlineBlocks when node.Tag is IReadOnlyList<OnlineBlock> blocks:
-                yield return ("Blocks", () => OnlineViews.Blocks(blocks));
+                yield return ("Blocks", () => OnlineViews.Opening(OnlineViews.Blocks(blocks, plc.CommentOf), node));
                 break;
             case NodeKind.OnlineBlock when node.Tag is OnlineBlock block:
                 if (block.Type == "DB")
-                    yield return ("Values", () => FromCpu(async () => OnlineViews.DbValues(await plc.ReadDbValuesAsync(block.Number, stop), () => Refresh(node))));
+                    yield return ("Values", () => FromCpu(async () => OnlineViews.DbValues(await plc.ReadDbValuesAsync(block.Number, stop),
+                        async token => (await plc.ReadDbValuesAsync(block.Number, token)).Variables, () => Refresh(node), on => MonitorCaption(on, "Monitor all"), Activity)));
                 if (block.Type is "OB" or "FB" or "FC")
-                    yield return ("Networks", () => FromCpu(async () =>
-                    {
-                        var diagrams = new NetworkDiagrams(await plc.ReadBlockNetworksAsync(block.Type, block.Number, stop));
-                        // a block without LAD or FBD networks: its source text
-                        return diagrams.HasDiagrams ? diagrams.View : OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop));
-                    }));
-                yield return ("Source", () => FromCpu(async () => OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop))));
-                if (block.Type is "OB" or "FB" or "FC")
-                {
-                    yield return ("Program status", () => ProgramStatus(plc, block));
-                    yield return ("Assessment", () => FromCpu(async () =>
-                        {
-                            var a = await plc.AssessBlockMonitoringAsync(block.Type, block.Number, stop);
-                            _assessments[block.Type + block.Number] = a;
-                            MarkBlock(node, a);
-                            return OnlineViews.Assessment(a);
-                        }));
-                }
+                    yield return ("Program", () => ProgramStatus(plc, block));   // one view, the source text where nothing can be drawn
+                else yield return ("Source", () => FromCpu(async () => OnlineViews.Source(await plc.ReadBlockSourceAsync(block.Type, block.Number, stop))));
                 break;
             case NodeKind.OnlineTags:
-                yield return ("Tags", () => FromCpu(async () => OnlineViews.Tags(await plc.ReadTagsAsync(true, stop), () => Refresh(node))));
+                yield return ("Tags", () => FromCpu(async () =>
+                {
+                    var info = await ReadTagInfoAsync(plc, stop);
+                    // the table as it is now; it can have changed since the connection was made
+                    var table = node.Tag is Online.S7CommPlus.Blocks.CpuTagTable shown ? info.Tables.FirstOrDefault(t => t.Name == shown.Name) ?? shown : null;
+                    return OnlineViews.Tags(info.Of(table, await plc.ReadTagsAsync(false, stop)), async token => info.Of(table, await plc.ReadTagsAsync(true, token)),
+                        () => Refresh(node), on => MonitorCaption(on, "Monitor all"), Activity);
+                }));
+                break;
+            case NodeKind.OnlineTagGroup:
+                yield return ("Tag tables", () => OnlineViews.TagTables(node));
+                break;
+            case NodeKind.OnlineConfiguration or NodeKind.OnlineIoSystem or NodeKind.OnlineDevice or NodeKind.OnlineModule:
+                foreach (var tab in ConfigurationTabs(plc, node, stop)) yield return tab;
                 break;
             case NodeKind.OnlineDiagnostics:
                 yield return ("Diagnostic buffer", () => FromCpu(async () => OnlineViews.Diagnostics(await plc.GetDiagnosticsAsync(stop), () => Refresh(node))));
@@ -382,11 +468,32 @@ public partial class MainWindow
         return host;
     }
 
-    /// <summary>Program status of a code block: started by the user after a confirmation, stopped with the button, by
-    /// leaving the tab or by disconnecting.</summary>
+    /// <summary>Glasses, as on the button of the block editor.</summary>
+    private static UIElement Glasses() => new Viewbox
+    {
+        Child = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M1,8 A3.5,3.5 0 1 0 8,8 A3.5,3.5 0 1 0 1,8 M11,8 A3.5,3.5 0 1 0 18,8 A3.5,3.5 0 1 0 11,8 M8,7.5 Q9.5,6 11,7.5 M1,7.5 L3,1.5 L5,1.5 M18,7.5 L16,1.5 L14,1.5"),
+            Stroke = new SolidColorBrush(Color.FromRgb(0x1D, 0x27, 0x33)), StrokeThickness = 1.4, Width = 19, Height = 13,
+        },
+    };
+
+    /// <summary>The switch for the program status, with the glasses as in the block editor.</summary>
+    private static StackPanel MonitorCaption(bool on, string start = "Monitoring on") => new()
+    {
+        Orientation = Orientation.Horizontal,
+        Children =
+        {
+            new Border { Child = Glasses(), Width = 19, Height = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
+            new TextBlock { Text = on ? "Monitoring off" : start },
+        },
+    };
+
+    /// <summary>The networks of a code block with the switch for its program status: started by the user, stopped with the button, by
+    /// closing the editor or by disconnecting. Several blocks can be monitored at once.</summary>
     private UIElement ProgramStatus(S7CommPlusConnection plc, OnlineBlock block)
     {
-        var start = new Button { Content = "Start monitoring", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left };
+        var start = new Button { Content = MonitorCaption(false), Padding = new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Left };
         _monitorStart = start;
         var note = new TextBlock
         {
@@ -394,13 +501,13 @@ public partial class MainWindow
             Foreground = (Brush)FindResource("Muted"),
             Text = "Sets measuring points in the running program. S7-1500 with firmware V2.5 or later.",
         };
-        var text = new TextBox
+        var text = ObjectLinks.WithCode(new TextBox
         {
             IsReadOnly = true, BorderThickness = new Thickness(0), Padding = new Thickness(8), FontFamily = new FontFamily("Cascadia Mono, Consolas"),
             FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, AcceptsReturn = true,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
-        var bar = new DockPanel { Margin = new Thickness(10, 8, 10, 8) };
+        }, new CodeLanguage());
+        var bar = new DockPanel { Margin = new Thickness(10, 8, 10, 8), MinHeight = 36 };   // room for a note of two lines: the program below does not move
         DockPanel.SetDock(start, Dock.Left);
         bar.Children.Add(start);
         bar.Children.Add(note);
@@ -443,6 +550,7 @@ public partial class MainWindow
         DockPanel.SetDock(environment, Dock.Left);
         bar.Children.Insert(1, environment);
         var content = new ContentControl { Content = text };
+        bar.Children.Insert(0, ZoomScrollViewer.CreateBox(content));
         var panel = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
         panel.Children.Add(bar);
@@ -466,45 +574,71 @@ public partial class MainWindow
             ended.BorderBrush = info ? (Brush)FindResource("Line") : warnLine;
             ended.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
         }
-        panel.Children.Add(content);
+        // the interface above the program, as soon as it is read
+        var body = new ContentControl { Content = content };
+        panel.Children.Add(body);
         NetworkDiagrams? diagrams = null;
         // the networks as in the block editor whenever they can be read, the text otherwise
-        void ShowContent() => content.Content = diagrams != null ? diagrams.View : text;
+        void ShowContent() => content.Content = diagrams != null ? diagrams.Scroller : text;
 
+        // the program without status, shown again when the monitoring ends
+        var hint = note.Text;
+        (object Content, string Text)? plain = null;
         CancellationTokenSource? own = null;
-        void Stop()
+
+        // the program before monitoring, drawn as while monitoring; its source text where nothing can be drawn
+        async Task Load()
         {
-            own?.Cancel();
+            text.Text = "Reading from the CPU …";
+            _onlineRequests++;
+            try
+            {
+                var token = _onlineCts?.Token ?? CancellationToken.None;
+                try { diagrams = new NetworkDiagrams(await plc.ReadBlockNetworksAsync(block.Type, block.Number, token), monitored: true); }
+                catch (PlcConnectionException) { /* text only */ }
+                if (diagrams is not { HasDiagrams: true })
+                {
+                    var source = await plc.ReadBlockSourceAsync(block.Type, block.Number, token);
+                    text.Text = source.Source ?? (source.IsKnowHowProtected ? "The block is know-how protected." : source.Error ?? "The CPU delivered no source for this block.");
+                }
+                else ShowContent();
+                try
+                {
+                    var sections = BlockView.Sections(await plc.ReadBlockInterfaceAsync(block.Type, block.Number, token), block.Name);
+                    body.Content = null;
+                    body.Content = BlockView.WithInterface(sections, content, block.Type, block.Name, language: plc.TextLanguage);
+                }
+                catch (PlcConnectionException) { /* the program only */ }
+            }
+            catch (OperationCanceledException) { /* disconnected */ }
+            catch (Exception ex) { text.Text = ex.Message; }
+            finally { _onlineRequests--; }
         }
-        panel.Unloaded += (_, _) => Stop();
+        var loading = Load();
         start.Click += async (_, _) =>
         {
             if (own != null)
             {
-                Stop();
+                own.Cancel();
                 return;
             }
-            _monitorCts?.Cancel();
-            own = _monitorCts = CancellationTokenSource.CreateLinkedTokenSource(_onlineCts?.Token ?? CancellationToken.None);
+            own = CancellationTokenSource.CreateLinkedTokenSource(_onlineCts?.Token ?? CancellationToken.None);
             var mine = own;
-            start.Content = "Stop monitoring";
+            Activity.Start(mine);
+            start.Content = MonitorCaption(true);
             note.Text = "Preparing …";
             Ended(null);
             text.TextWrapping = TextWrapping.NoWrap;
-            text.Text = "";
             try
             {
-                if (diagrams == null)
-                {
-                    try { diagrams = new NetworkDiagrams(await plc.ReadBlockNetworksAsync(block.Type, block.Number, mine.Token)); }
-                    catch (PlcConnectionException) { /* text only */ }
-                }
+                await loading;
+                plain = (content.Content, text.Text);
                 ShowContent();
                 string chosen = environment.Text.Trim();
                 var active = System.Diagnostics.Stopwatch.StartNew();   // time since the last sign of life
                 var options = new BlockMonitorOptions
                 {
-                    Progress = new Progress<string>(line => { note.Text = line; OnlineLog("  " + line.Trim()); active.Restart(); }),
+                    Progress = new Progress<string>(line => { if (ReferenceEquals(own, mine)) note.Text = line; OnlineLog("  " + line.Trim()); active.Restart(); }),
                     KeepWaiting = true,   // a block that is not called is waited for, as in the block editor
                     Instance = chosen.Length == 0 ? null : paths.GetValueOrDefault(chosen, chosen),
                 };
@@ -521,12 +655,11 @@ public partial class MainWindow
                         Interlocked.Increment(ref samples);
                     }
                 });
-                _monitorPump = pump;
+                _monitorPumps.RemoveWhere(p => p.IsCompleted);
+                _monitorPumps.Add(pump);
                 var pause = TimeSpan.FromMilliseconds(250);
                 int counted = 0;
                 bool idle = false;
-                MonitorActivityMark.Fill = ActivityLive;
-                MonitorActivity.Visibility = Visibility.Visible;
                 while (true)
                 {
                     bool ended = pump.IsCompleted;
@@ -536,13 +669,11 @@ public partial class MainWindow
                     {
                         counted = arrived;
                         active.Restart();
-                        double next = Canvas.GetLeft(MonitorActivityMark) is var left && !double.IsNaN(left) ? left + 8 : 0;
-                        Canvas.SetLeft(MonitorActivityMark, next > 56 ? -8 : next);
+                        Activity.Step(mine);
                         if (idle)
                         {
                             idle = false;
                             text.Opacity = 1;
-                            MonitorActivityMark.Fill = ActivityLive;
                             Ended(null);
                         }
                     }
@@ -555,10 +686,11 @@ public partial class MainWindow
                         // no values while nothing is executed: the networks keep their size, the text is dimmed
                         if (shown is { Networks.Count: > 0 }) diagrams?.Show([]);
                         text.Opacity = 0.45;
-                        MonitorActivityMark.Fill = ActivityIdle;
+                        Activity.Idle(mine);
                         shown = null;
                     }
-                    if (!idle && Volatile.Read(ref latest) is { } sample && !ReferenceEquals(sample, shown))
+                    // behind another editor nothing is drawn; the latest sample is, when the block is in front again
+                    if (!idle && panel.IsLoaded && Volatile.Read(ref latest) is { } sample && !ReferenceEquals(sample, shown))
                     {
                         var drawn = System.Diagnostics.Stopwatch.StartNew();
                         shown = sample;
@@ -575,7 +707,7 @@ public partial class MainWindow
                 }
                 await pump;   // an error of the monitoring surfaces here
                 double waited = options.SampleTimeout.TotalSeconds;
-                if (mine.IsCancellationRequested) note.Text = "Stopped.";
+                if (mine.IsCancellationRequested) note.Text = hint;
                 else if (samples == 0)
                 {
                     note.Text = "Ended.";
@@ -584,16 +716,17 @@ public partial class MainWindow
                 else
                 {
                     note.Text = "Ended.";
-                    Ended($"Monitoring ended: no further sample for {waited:0} seconds, the block is no longer executed. The values below are the last ones read. The measuring points are removed.");
+                    Ended($"Monitoring ended: no further sample for {waited:0} seconds, the block is no longer executed. The measuring points are removed.");
                 }
             }
             catch (OperationCanceledException)
             {
-                note.Text = "Stopped.";
+                note.Text = hint;
             }
             catch (PlcOperationNotAllowedException ex)
             {
                 note.Text = "Not started.";
+                plain = null;   // the reason stays in place of the program
                 text.TextWrapping = TextWrapping.Wrap;
                 text.Text = "Monitoring was refused:\n\n" + ex.Message;
                 content.Content = text;
@@ -605,13 +738,18 @@ public partial class MainWindow
             }
             finally
             {
-                MonitorActivity.Visibility = Visibility.Collapsed;
+                Activity.Stop(mine);
                 text.Opacity = 1;
+                if (plain is { } before)
+                {
+                    diagrams?.Show(null);
+                    text.Text = before.Text;
+                    content.Content = before.Content;
+                }
                 OnlineLog($"Monitoring {block.Type}{block.Number} ended: {(ended.Visibility == Visibility.Visible ? endedText.Text : note.Text)}");
-                if (ReferenceEquals(_monitorCts, mine)) _monitorCts = null;
                 mine.Dispose();
                 own = null;
-                start.Content = "Start monitoring";
+                start.Content = MonitorCaption(false);
             }
         };
         return panel;

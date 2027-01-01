@@ -17,8 +17,7 @@ public partial class MainWindow : Window
     /// <summary>The loaded project, opened once; verify, cross references and program information read from it.</summary>
     private TiaProject? _project;
     private TreeNode? _root;
-    /// <summary>Top level of the tree: the project node, then the OpenPEData views (overview, lists, cross-references,
-    /// integrity check, export).</summary>
+    /// <summary>Top level of the tree: the project node, libraries, plant objects and the connected CPU.</summary>
     private readonly System.Collections.ObjectModel.ObservableCollection<TreeNode> _top = [];
     /// <summary>Data of the analysis views for the loaded project.</summary>
     private AnalysisContext? _analysis;
@@ -57,17 +56,22 @@ public partial class MainWindow : Window
         }
         Tree.ItemsSource = _top;
         InitUpdates();
-        InitSourceExport();
-        DetailViews.CrossRefsPending = CrossRefsState;
+        InitWindowSize();
+        Tree.ContextMenu = new ContextMenu();
+        DetailViews.Open = OpenNode;
+        InitObjectLinks();
         _filterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _filterTimer.Tick += (_, _) =>
         {
             _filterTimer.Stop();
-            foreach (var n in _top) n.ApplyFilter(FilterBox.Text.Trim());
+            ShowHits();
         };
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnOpenFile(this, new RoutedEventArgs())), Key.O, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommand(() => { if (_path != null) _ = LoadAsync(_path); }), Key.F5, ModifierKeys.None));
         InputBindings.Add(new KeyBinding(new RelayCommand(() => FilterBox.Focus()), Key.F, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => { if (_editor != null) CloseEditor(_editor); }), Key.F4, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => ShowInInspector("Cross-references")), Key.F11, ModifierKeys.None));
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => ShowInInspector("Properties")), Key.Enter, ModifierKeys.Alt));
         Loaded += async (_, _) =>
         {
             var args = Environment.GetCommandLineArgs().Skip(1).ToList();
@@ -90,11 +94,11 @@ public partial class MainWindow : Window
             var connect = Opt("--connect");            // address of a CPU to connect to at start (no password)
             var protocol = Opt("--protocol") ?? "s7commplus";  // with --connect: auto, s7commplus or s7comm
             var blockFiles = Opt("--blocks");          // folder with block files to open at start
-            ScreenRenderer.Language = Opt("--lang");
+            ScreenRenderer.Language = _startLanguage = Opt("--lang");
             ScreenRenderer.RuntimeVisibility = args.Remove("--runtime-visibility") || ViewerSettings.Current.RuntimeVisibility;
             ScreenRenderer.InScreenWindows = ViewerSettings.Current.ScreensInWindows;
-            // the switch "Like runtime" sits on the screen preview: draw the current screen again
-            ScreenPreview.RuntimeVisibilityChanged = () => { if (Tree.SelectedItem is TreeNode n) ShowNode(n); };
+            // a switch or the language on the screen preview: draw the current screen again
+            ScreenPreview.ViewChanged = () => RefreshProjectEditors(n => n.Kind is NodeKind.Screen or NodeKind.LibVersion);
             var monitor = args.Remove("--monitor");    // start the program status of the block selected with --select
             var verify = args.Remove("--verify");
             var xref = args.Remove("--xref");
@@ -122,18 +126,30 @@ public partial class MainWindow : Window
             {
                 SelectByPath(select);
                 await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                if (_onlineRequests > 0)
+                {
+                    // the nodes below the device configuration of a CPU exist once it is read
+                    await OnlineIdleAsync();
+                    SelectByPath(select);
+                    await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                }
             }
             if (tab != null)
-                foreach (var t in DetailTabs.Items.OfType<TabItem>())
+                foreach (var t in DetailTabs.Items.OfType<TabItem>().Concat(InspectorTabs.Items.OfType<TabItem>()))
                     if ((t.Header as string ?? "").StartsWith(tab, StringComparison.OrdinalIgnoreCase)) { t.IsSelected = true; break; }
             if (tab != null) await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            if (_compiled?.Task is { } compiled)
+            {
+                try { await compiled; } catch { /* shown in the detail pane */ }
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            }
             if (monitor)
             {
                 foreach (var t in DetailTabs.Items.OfType<TabItem>())
-                    if (t.Header as string == "Program status") t.IsSelected = true;
+                    if (t.Header as string is "Program status" or "Program") t.IsSelected = true;
                 await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 if (_monitorStart == null) await OnlineIdleAsync();
-                // the program status of a block, else the Watch button of the tab shown (values of a data block)
+                // the program status of a block, else the button of the tab shown (tags, values of a data block)
                 var start = _monitorStart ?? (DetailTabs.SelectedContent as DependencyObject is { } shown ? WatchButton(shown) : null);
                 start?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 if (start != null) await Task.Delay(2500);   // the first values
@@ -188,7 +204,7 @@ public partial class MainWindow : Window
     /// <summary>The first button "Watch" in a view.</summary>
     private static Button? WatchButton(DependencyObject view)
     {
-        if (view is Button { Content: "Watch" } button) return button;
+        if (view is Button { Tag: LiveValues.StartTag } button) return button;
         if (view is ContentControl { Content: DependencyObject content } && !(view is Button) && WatchButton(content) is { } inContent) return inContent;
         for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(view); i++)
             if (WatchButton(System.Windows.Media.VisualTreeHelper.GetChild(view, i)) is { } found) return found;
@@ -202,7 +218,7 @@ public partial class MainWindow : Window
     /// comparison image (file_cmp.png) and the share of differing pixels (file.txt).</summary>
     private void SaveScreen(string file, string? reference)
     {
-        if (Tree.SelectedItem is not TreeNode { Kind: NodeKind.Screen, Data: JsonObject screen })
+        if (Shown is not { Kind: NodeKind.Screen, Data: JsonObject screen })
         {
             File.WriteAllText(file + ".txt", "no screen selected\n");
             App.BatchFail("no screen selected (--select <HMI>/Screens/<screen>)");
@@ -224,12 +240,13 @@ public partial class MainWindow : Window
         sb.AppendLine("TREE:");
         void Walk(TreeNode n, int d)
         {
-            if (!n.IsVisible) return;
             sb.AppendLine($"{new string(' ', d * 2)}{(n.IsSelected ? "*" : "-")} {n.Display}  ({n.Kind})");
             if (n.IsExpanded) foreach (var c in n.Children) Walk(c, d + 1);
         }
         foreach (var n in _top) Walk(n, 1);
         sb.AppendLine("DETAIL: " + DetailPath.Text + "  |  " + DetailTitle.Text);
+        sb.AppendLine("EDITORS: " + string.Join(" | ", _editors.Select(e => (e == _editor ? "*" : "") + e.Node.Name)));
+        sb.AppendLine("INSPECTOR: " + string.Join(" | ", InspectorTabs.Items.OfType<TabItem>().Select(t => (t.IsSelected ? "*" : "") + t.Header)));
         sb.AppendLine("TABS: " + string.Join(" | ", DetailTabs.Items.OfType<TabItem>().Select(t => (t.IsSelected ? "*" : "") + t.Header)));
         switch ((DetailTabs.SelectedItem as TabItem)?.Content)
         {
@@ -241,6 +258,13 @@ public partial class MainWindow : Window
                 if (g.ItemsSource is System.Data.DataView v)
                     foreach (var r in v.Cast<System.Data.DataRowView>().Take(60))
                         sb.AppendLine(string.Join(" | ", r.Row.ItemArray.Select(x => x is DBNull ? "" : x?.ToString())));
+                break;
+            case DockPanel { Children: [TextBlock note, DataGrid { ItemsSource: System.Data.DataView rows }] }:
+                sb.AppendLine(note.Text);
+                foreach (var r in rows.Cast<System.Data.DataRowView>().Take(60)) sb.AppendLine(string.Join(" | ", r.Row.ItemArray));
+                break;
+            case TextBlock message:
+                sb.AppendLine(message.Text);
                 break;
             case DockPanel dp when dp.Children.OfType<Viewbox>().FirstOrDefault() is { } vb:
                 sb.AppendLine("Buttons: " + string.Join(", ", dp.Children.OfType<Button>().Select(b => b.Content)));
@@ -256,6 +280,11 @@ public partial class MainWindow : Window
     /// <summary>Selects a node by display-name path segments separated by "/" (each segment: prefix match).</summary>
     private void SelectByPath(string path)
     {
+        if (path == "Export" && _exportNode != null)
+        {
+            OpenNode(_exportNode);
+            return;
+        }
         var node = _root;
         var segs = path.Split('/', StringSplitOptions.RemoveEmptyEntries).ToList();
         // the first segment may name a top-level node (the project or a view); otherwise the path starts in the project
@@ -286,11 +315,12 @@ public partial class MainWindow : Window
 
     // ---------- opening ----------
 
-    /// <summary>"Open TIA file": every file the parser reads, for every supported TIA Portal version (projects .apNN,
-    /// sessions of multiuser projects .amcNN and .alsNN, project archives .zapNN, global libraries .alNN, library archives .zalNN).</summary>
+    /// <summary>"Open project": every file the parser reads, for every supported TIA Portal version (projects .apNN,
+    /// sessions of multiuser projects .amcNN and .alsNN, project archives .zapNN, global libraries .alNN, library archives .zalNN;
+    /// V21.1: .ap21_1 and so on).</summary>
     public static string TiaFileFilter()
     {
-        var nums = TiaVersion.Supported.Select(v => v.Major.ToString(CultureInfo.InvariantCulture)).Distinct().ToList();
+        var nums = TiaVersion.Supported.Select(v => v.ToString()[1..].Replace('.', '_')).ToList();
         var label = string.Join(", ", TiaVersion.Supported.Select(v => v.ToString()));
         string Pat(params string[] kinds) => string.Join(";", kinds.SelectMany(k => nums.Select(n => $"*.{k}{n}")));
         return $"All TIA files – {label} ({Pat("ap", "zap", "al", "zal")})|{Pat("ap", "amc", "als", "zap", "al", "zal")}|" +
@@ -331,7 +361,6 @@ public partial class MainWindow : Window
             await LoadStep7Async(path, cts);
             return;
         }
-        var sw = Stopwatch.StartNew();
         try
         {
             var (project, res) = await ParserRunner.OpenAsync(path, cts.Token);
@@ -343,7 +372,7 @@ public partial class MainWindow : Window
             if (project == null || res.Json == null)
             {
                 SetBusy(false, "Error while reading.");
-                ShowError("The parser returned no JSON.", res.StdErr);
+                ShowError(res.Reason ?? "The project could not be read.", res.Reason is null ? res.StdErr : "");
                 return;
             }
             _path = path;
@@ -353,27 +382,30 @@ public partial class MainWindow : Window
             _analysis = new AnalysisContext(res.Json, path, _root.Name)
             {
                 ParserMessages = string.IsNullOrWhiteSpace(res.StdErr) ? null : res.StdErr.Trim(),
+                TiaVersion = project.Version.ToString(),
                 Navigate = kind => { if (RootNode(kind) is { } n) n.IsSelected = true; },
                 Status = text => SetBusy(false, text),
                 Root = _root,
+                ExportSources = ExportProjectSourcesAsync,
             };
             _top.Clear();
             _top.Add(_root);
             // TIA shows these next to the project tree (task card "Libraries", tab "Plant objects")
             if (TreeBuilder.LibraryNode(res.Json) is { } libs) _top.Add(libs);
             if (TreeBuilder.PlantObjectsNode(res.Json) is { } plant) _top.Add(plant);
-            foreach (var v in AnalysisViews.ViewNodes(_analysis)) _top.Add(v);
-            _top.Add(AnalysisViews.ExportNode());
+            _exportNode = AnalysisViews.ExportNode();
+            ExportButton.IsEnabled = true;
             if (_onlineNode != null) _top.Add(_onlineNode);
             RememberProject(path);
             Title = AppVersion.Title(_root.Name);
             ReloadButton.IsEnabled = true;
-            if (FilterBox.Text.Length > 0) foreach (var n in _top) n.ApplyFilter(FilterBox.Text.Trim());
+            CloseLostEditors();
             _root.IsSelected = true;
             FillLanguages(res.Json);
-            var st = res.Json["statistics"];
-            SetBusy(false, $"{path}  ·  {st?["objects"]} objects, {st?["records"]} records, " +
-                           $"hash errors {st?["hashErrors"]}  ·  read in {sw.Elapsed.TotalSeconds:0.0} s" +
+            // the figures of the file are in the overview; here only what needs attention
+            var errors = res.Json["statistics"]?["hashErrors"]?.ToString();
+            SetBusy(false, $"{path}  ·  TIA Portal {project.Version}" +
+                           (errors is null or "0" ? "" : $"  ·  {errors} hash errors") +
                            (string.IsNullOrWhiteSpace(res.StdErr) ? "" : "  ·  parser messages: see Overview"));
         }
         catch (OperationCanceledException)
@@ -395,11 +427,15 @@ public partial class MainWindow : Window
         _step7 = null;
         _step7Content = null;
         _analysis = null;
-        DetailViews.CrossRefs = null;
+        _exportNode = null;
+        ExportButton.IsEnabled = false;
+        _references = null;
         _progInfo?.Cts.Cancel();
+        _compiled?.Cts.Cancel();
         _verify?.Cts.Cancel();
         _xref?.Cts.Cancel();
         _progInfo = null;
+        _compiled = null;
         _verify = null;
         _xref = null;
     }
@@ -410,6 +446,7 @@ public partial class MainWindow : Window
         if (Environment.GetCommandLineArgs().Any(a => a is "--dump" or "--snapshot" or "--screen-png")) return;
         var settings = ViewerSettings.Current.Clone();
         settings.LastProject = Path.GetFullPath(path);
+        settings.RecentProjects = WithRecent(settings.RecentProjects, settings.LastProject);
         settings.Save();
     }
 
@@ -458,7 +495,7 @@ public partial class MainWindow : Window
 
     private Task<JsonObject?> EnsureXref() => Ensure(ref _xref, RunXref);
 
-    /// <summary>Reads XRef.db (parser --xref) for the node "Cross-references" and the per-object tabs "Used by"/"Uses".</summary>
+    /// <summary>Reads XRef.db (parser --xref) for the overview; the cross-references of an object use it for blocks without a readable program.</summary>
     private async Task<JsonObject?> RunXref(ParserRun<JsonObject?> run)
     {
         SetBusy(true, "Reading cross-references from XRef.db …");
@@ -478,7 +515,6 @@ public partial class MainWindow : Window
             }
             if (_xref == run)
             {
-                DetailViews.CrossRefs = x;
                 var refs = x["references"] is JsonArray r ? r.Count : 0;
                 if (RootNode(NodeKind.CrossRefs) is { } node)
                 {
@@ -510,7 +546,7 @@ public partial class MainWindow : Window
         if (data == null) return StatePanel(NoXrefText, false, null);
         var inner = new TabControl();
         foreach (var (header, create) in DetailViews.Tabs(new TreeNode(kind == NodeKind.Verify ? "Integrity check" : "Cross-references", kind, data)))
-            inner.Items.Add(new TabItem { Header = header, Tag = create });
+            inner.Items.Add(new TabItem { Header = header, Tag = kind == NodeKind.CrossRefs && BaseHeader(header) == "Usages" ? () => StoredUsages(create(), data) : create });
         inner.SelectionChanged += (_, e) =>
         {
             if (e.OriginalSource == inner && inner.SelectedItem is TabItem { Content: null, Tag: Func<UIElement> make } t) t.Content = make();
@@ -521,15 +557,6 @@ public partial class MainWindow : Window
 
     private const string NoXrefText = "The project contains no XRef.db, so there are no cross-references. " +
         "TIA Portal creates it in the project folder under XRef.";
-
-    /// <summary>Content of the node "Cross-references" and of the cross reference tabs before the data is there: starts the
-    /// run, then shows loading, the error with "Try again", or that the project has no XRef.db.</summary>
-    private UIElement CrossRefsState(TreeNode node)
-    {
-        var task = EnsureXref();
-        return task.IsCompletedSuccessfully ? StatePanel(NoXrefText, false, null)
-            : RunState(node, task, "Reading cross-references from XRef.db …", () => _xref = null);
-    }
 
     private IEnumerable<TreeNode> FindProgInfoNodes()
     {
@@ -560,24 +587,19 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Detail pane of a node "Program info": its tabs once the run is done, otherwise a loading or error
-    /// panel. When the run ends, the pane is rebuilt only if the node is still selected.</summary>
-    private void ShowProgInfo(TreeNode node)
+    /// <summary>Views of a node "Program info" once the run is done, otherwise a loading or error panel.</summary>
+    private IEnumerable<TabItem> ProgInfoViews(TreeNode node)
     {
         var task = EnsureProgInfo();
-        if (task.IsCompletedSuccessfully)
+        if (!task.IsCompletedSuccessfully)
         {
-            var plc = TreeBuilder.Str(node.Data?["plc"]);
-            if (task.Result.OfType<JsonObject>().FirstOrDefault(p => TreeBuilder.Str(p["name"]) == plc) is { } pi)
-                foreach (var (header, create) in ProgramInfoViews.Tabs(pi))
-                    DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
-            else
-                DetailTabs.Items.Add(new TabItem { Header = "Info", Padding = new Thickness(10, 4, 10, 4),
-                    Content = StatePanel($"The parser returns no program info for the PLC \"{plc}\".", false, null) });
-            return;
+            var state = RunState(node, task, "Loading program info …", () => _progInfo = null);
+            return [View("Program info", () => state)];
         }
-        DetailTabs.Items.Add(new TabItem { Header = "Program info", Padding = new Thickness(10, 4, 10, 4),
-            Content = RunState(node, task, "Loading program info …", () => _progInfo = null) });
+        var plc = TreeBuilder.Str(node.Data?["plc"]);
+        return task.Result.OfType<JsonObject>().FirstOrDefault(p => TreeBuilder.Str(p["name"]) == plc) is { } pi
+            ? ProgramInfoViews.Tabs(pi).Select(t => View(t.Item1, t.Item2))
+            : [View("Info", () => StatePanel($"The parser returns no program info for the PLC \"{plc}\".", false, null))];
     }
 
     /// <summary>Panel for a run that has not succeeded yet: loading (the node is shown again when the run ends) or the
@@ -594,15 +616,6 @@ public partial class MainWindow : Window
             task.ContinueWith(_ => Refresh(node), CancellationToken.None, TaskContinuationOptions.None,
                 TaskScheduler.FromCurrentSynchronizationContext());
         return StatePanel(loading, true, null);
-    }
-
-    /// <summary>Shows the node again if it is still selected and still in the tree (after the run, or "Try again").</summary>
-    private void Refresh(TreeNode node)
-    {
-        var top = node;
-        while (top.Parent != null) top = top.Parent;
-        if (!ReferenceEquals(Tree.SelectedItem, node) || !_top.Contains(top)) return;
-        ShowNode(node);
     }
 
     private static FrameworkElement StatePanel(string text, bool busy, Action? retry)
@@ -622,7 +635,7 @@ public partial class MainWindow : Window
         {
             var b = new Button
             {
-                Content = "Try again", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 12, 0, 0),
+                Content = "Try again", Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 12, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Left,
             };
             b.Click += (_, _) => retry();
@@ -630,8 +643,6 @@ public partial class MainWindow : Window
         }
         return panel;
     }
-
-    private void OnAbout(object sender, RoutedEventArgs e) => ShowSettings("About");
 
     private void SetBusy(bool busy, string text)
     {
@@ -670,12 +681,12 @@ public partial class MainWindow : Window
     {
         NodeKind.TagTable or NodeKind.AllTags => ["Tags"],
         NodeKind.Screen or NodeKind.LibVersion => ["Preview"],
-        NodeKind.Block => ["Interface", "Elements"],
-        NodeKind.PlcType => ["Elements"],
+        NodeKind.Block => ["Program", "Interface", "Elements"],
+        NodeKind.PlcType => ["Elements", "Values"],
         NodeKind.Verify => ["Properties"],
         NodeKind.CrossRefs => ["Usages"],
         NodeKind.ProgramInfo => ["Resources"],
-        NodeKind.OnlineBlock => ["Values", "Networks", "Source", "Statements"],
+        NodeKind.OnlineBlock => ["Values", "Program", "Networks", "Source", "Statements"],
         NodeKind.BlockFile => ["Networks"],
         NodeKind.Step7Block => ["Sequencer", "SCL", "Networks", "Values", "Interface"],
         _ => [],
@@ -683,9 +694,10 @@ public partial class MainWindow : Window
 
     private NodeKind? _shownKind;
 
-    private bool _fillingLanguages;
+    /// <summary>Language of the option --lang.</summary>
+    private string? _startLanguage;
 
-    /// <summary>Language box: the runtime languages of all HMI devices (parser runtimeLanguages, in their order);
+    /// <summary>Languages of the screen preview: the runtime languages of all HMI devices (parser runtimeLanguages, in their order);
     /// the start value is --lang, else the first one. Empty without HMI.</summary>
     private void FillLanguages(JsonNode json)
     {
@@ -695,19 +707,11 @@ public partial class MainWindow : Window
             .Where(l => l["enable"] is not JsonValue en || !en.TryGetValue<bool>(out var b) || b)
             .OrderBy(l => l["order"] is JsonValue o && o.TryGetValue<int>(out var i) ? i : int.MaxValue)
             .Select(l => TreeBuilder.Str(l["language"])).Where(s => !string.IsNullOrEmpty(s)).Distinct().ToList();
-        if (ScreenRenderer.Language is { } cur && !langs.Contains(cur)) langs.Insert(0, cur);
-        _fillingLanguages = true;
-        LangBox.ItemsSource = langs;
-        LangBox.SelectedItem = ScreenRenderer.Language ?? langs.FirstOrDefault();
-        ScreenRenderer.Language = LangBox.SelectedItem as string;
-        _fillingLanguages = false;
-    }
-
-    private void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_fillingLanguages || LangBox.SelectedItem is not string lang || lang == ScreenRenderer.Language) return;
-        ScreenRenderer.Language = lang;
-        if (Tree.SelectedItem is TreeNode node) ShowNode(node);  // draws the current screen again
+        // --lang also when no device has the language; a choice from another project only when this one has it
+        if (_startLanguage is { } start && !langs.Contains(start)) langs.Insert(0, start);
+        if (!langs.Contains(ScreenRenderer.Language)) ScreenRenderer.Language = null;
+        ScreenRenderer.Language ??= langs.FirstOrDefault();
+        ScreenPreview.Languages = langs!;
     }
 
     private void OnSelectionChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -715,69 +719,23 @@ public partial class MainWindow : Window
         if (e.NewValue is TreeNode node) ShowNode(node);
     }
 
-    private void ShowNode(TreeNode node)
-    {
-        DetailPath.Text = node.Parent?.PathText ?? "";
-        DetailTitle.Text = node.Name;
-        _shownKind = null;
-        var wanted = new List<string>();
-        if (_lastTab.TryGetValue(node.Kind, out var last)) wanted.Add(last);
-        wanted.AddRange(DefaultTabs(node.Kind));
-        DetailTabs.Items.Clear();
-        TabItem? select = null;
-        if (node.Kind is NodeKind.BlockFiles or NodeKind.BlockFile)
-            foreach (var (header, create) in BlockFileTabs(node))
-                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
-        else if (Step7Views.IsStep7(node.Kind))
-            foreach (var (header, create) in Step7Views.Tabs(node))
-                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
-        else if (IsOnline(node.Kind))
-            foreach (var (header, create) in OnlineTabs(node))
-                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
-        else if (node.Kind == NodeKind.ProgramInfo) ShowProgInfo(node);
-        else if (AnalysisViews.IsView(node.Kind))
-        {
-            foreach (var (header, create) in AnalysisViews.Tabs(node, _analysis))
-                DetailTabs.Items.Add(new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) });
-            // the overview also holds the integrity check and the cross-references (parser runs started when opened)
-            if (node.Kind == NodeKind.Overview && _analysis != null)
-            {
-                DetailTabs.Items.Add(new TabItem { Header = "Integrity check", Padding = new Thickness(10, 4, 10, 4),
-                    Tag = (Func<UIElement>)(() => RunTab(node, NodeKind.Verify)) });
-                DetailTabs.Items.Add(new TabItem { Header = "Cross-references", Padding = new Thickness(10, 4, 10, 4),
-                    Tag = (Func<UIElement>)(() => RunTab(node, NodeKind.CrossRefs)) });
-            }
-        }
-        else if (node.Kind == NodeKind.Verify && node.Data == null)
-            DetailTabs.Items.Add(new TabItem { Header = "Integrity check", Padding = new Thickness(10, 4, 10, 4),
-                Content = RunState(node, EnsureVerify(), "Checking integrity …", () => _verify = null) });
-        else if (node.Kind == NodeKind.CrossRefs && node.Data == null)
-            DetailTabs.Items.Add(new TabItem { Header = "Cross-references", Padding = new Thickness(10, 4, 10, 4), Content = CrossRefsState(node) });
-        else foreach (var (header, create) in DetailViews.Tabs(node))
-        {
-            var tab = new TabItem { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) };
-            DetailTabs.Items.Add(tab);
-        }
-        foreach (var w in wanted)
-        {
-            select ??= DetailTabs.Items.OfType<TabItem>().FirstOrDefault(t => BaseHeader(t.Header as string ?? "") == w);
-        }
-        // prefer the same kind of tab as before, otherwise the most specific one (first list) for containers
-        select ??= DetailTabs.Items.OfType<TabItem>().FirstOrDefault();
-        _shownKind = node.Kind;
-        if (select != null) select.IsSelected = true;
-    }
+    private static TabItem View(string header, Func<UIElement> create) => new() { Header = header, Tag = create, Padding = new Thickness(10, 4, 10, 4) };
 
-    private void OnTabChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>The views of a node.</summary>
+    private IEnumerable<TabItem> Views(TreeNode node)
     {
-        if (e.OriginalSource != DetailTabs) return;
-        if (DetailTabs.SelectedItem is not TabItem tab) return;
-        if (tab.Content == null && tab.Tag is Func<UIElement> create)
-        {
-            try { tab.Content = create(); }
-            catch (Exception ex) { tab.Content = new TextBox { Text = ex.ToString(), IsReadOnly = true }; }
-        }
-        if (_shownKind is { } kind) _lastTab[kind] = BaseHeader(tab.Header as string ?? "");
+        static IEnumerable<TabItem> All(IEnumerable<(string Header, Func<UIElement> Create)> tabs) => tabs.Select(t => View(t.Header, t.Create));
+        if (node.Kind is NodeKind.BlockFiles or NodeKind.BlockFile) return All(BlockFileTabs(node));
+        if (Step7Views.IsStep7(node.Kind)) return All(Step7Views.Tabs(node));
+        if (IsOnline(node.Kind)) return All(OnlineTabs(node));
+        if (node.Kind == NodeKind.ProgramInfo) return ProgInfoViews(node);
+        if (AnalysisViews.IsView(node.Kind)) return All(AnalysisViews.Tabs(node, _analysis));
+        // the project: the overview first, with the integrity check and the cross references (parser runs started when opened)
+        if (node == _root && _analysis != null)
+            return [.. All(AnalysisViews.Tabs(new TreeNode("Overview", NodeKind.Overview), _analysis)),
+                View("Integrity check", () => RunTab(node, NodeKind.Verify)), View("Cross-references", () => RunTab(node, NodeKind.CrossRefs)),
+                .. All(DetailViews.Tabs(node)).Where(t => BaseHeader((string)t.Header) != "Content")];
+        return [.. All(DetailViews.Tabs(node)), .. All(CompiledTabs(node))];
     }
 
     private static string BaseHeader(string h)

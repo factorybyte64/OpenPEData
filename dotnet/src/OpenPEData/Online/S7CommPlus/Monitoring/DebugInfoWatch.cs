@@ -30,7 +30,7 @@ internal sealed record ElementValue(int Network, string ElementId, string Key, s
 /// </summary>
 internal sealed class DebugInfoWatch
 {
-    private sealed record Dv(string Id, int BitSize, string Type, uint? Sac, XElement? Location, string? CalcId);
+    private sealed record Dv(string Id, int BitSize, string Type, uint? Sac, XElement? Location, string? CalcId, string Output = "");
     private sealed record Elem(int Network, string ElementId, string Key, string TypeName, string DvRef);
 
     private readonly Dictionary<string, Dv> _values = new();
@@ -104,7 +104,7 @@ internal sealed class DebugInfoWatch
             int bits = int.TryParse(A(dv, "bitSize"), out int bs) ? bs : 0;
             if (dv.Elements().FirstOrDefault(e => e.Name.LocalName == "CalculatorRef") is { } cr)
             {
-                w._values[id] = new Dv(id, bits, A(dv, "type"), null, null, A(cr, "id"));
+                w._values[id] = new Dv(id, bits, A(dv, "type"), null, null, A(cr, "id"), A(cr, "name"));
                 continue;
             }
             var addr = dv.Elements().FirstOrDefault(e => e.Name.LocalName == "Addr");
@@ -153,6 +153,9 @@ internal sealed class DebugInfoWatch
         return w;
     }
 
+    /// <summary>The status word (OS, OV, CC 0, CC 1) an instruction leaves, not its result.</summary>
+    static bool IsStatusWord(Dv dv, XElement calculator) => dv.Output == "STW" && A(calculator, "name") != "IGetStw";
+
     static bool IsRlo(XElement loc) =>
         loc.Name.LocalName == "Native" && A(loc, "scope") == "NativeGlobal" && A(loc, "location") == "SlotBit";
 
@@ -163,6 +166,9 @@ internal sealed class DebugInfoWatch
         var m = Regex.Match(type, "([A-Za-z_][A-Za-z0-9_]*)(?:\\[\\d+\\])?\\}*$");
         return m.Success ? m.Groups[1].Value : type;
     }
+
+    /// <summary>Operands a CPU records at one code point; it rejects a job with more (0x…800B).</summary>
+    private const int MaxOperandsPerTrigger = 50;
 
     /// <summary>
     /// The watch jobs for <paramref name="plan"/> (default: <see cref="Plan"/>), TIA layout, at most
@@ -187,9 +193,11 @@ internal sealed class DebugInfoWatch
             jobs.Add(b.Build());
             cur = new();
         }
-        foreach (var p in plan ?? Plan)
+        // a code point with more values (a call with many parameters) is watched by several jobs
+        foreach (var p in (plan ?? Plan).SelectMany(p => p.Values.Count <= MaxOperandsPerTrigger ? [p]
+                     : p.Values.Chunk(MaxOperandsPerTrigger).Select(c => (p.Sac, Values: c.ToList()))))
         {
-            if (cur.Count >= maxTriggers || cur.Sum(c => c.Values.Count) + p.Values.Count > maxOperands) Flush();
+            if (cur.Exists(c => c.Sac == p.Sac) || cur.Count >= maxTriggers || cur.Sum(c => c.Values.Count) + p.Values.Count > maxOperands) Flush();
             cur.Add(p);
         }
         Flush();
@@ -223,6 +231,7 @@ internal sealed class DebugInfoWatch
             else if (dv.CalcId is { } cid)
             {
                 if (!_calcs.TryGetValue(cid, out var c)) r = "no calculator";
+                else if (IsStatusWord(dv, c)) r = "status word of " + A(c, "name");
                 else if (!ModelledCalculators.Contains(A(c, "name"))) r = "calculator " + A(c, "name");
                 else r = c.Attributes().Where(a => a.Name.LocalName is "src1" or "src2" or "value" or "cur" or "save" or "rloBeforeCall" or "callRlo" or "src" or "min" or "in" or "max" or "br" or "age")
                           .Where(a => A(c, "name") != "IConstant")
@@ -282,10 +291,34 @@ internal sealed class DebugInfoWatch
                 }
                 continue;
             }
-            result.Add(new ElementValue(e.Network, e.ElementId, e.Key, e.TypeName, v.Valid, v.Valid ? Bool(v) : null,
-                                        Format(v, e.TypeName), v.Source));
+            // the status word itself is not recorded; for the basic math instructions it follows from their operands
+            if (e.Key.StartsWith("EXTRA_INFO:STW", StringComparison.Ordinal) && StatusBits(e.DvRef, stamps, reads, cache) is { } bits)
+                result.Add(new ElementValue(e.Network, e.ElementId, e.Key, e.TypeName, true, null, bits, A(_calcs[_values[e.DvRef].CalcId!], "name")));
+            else
+                result.Add(new ElementValue(e.Network, e.ElementId, e.Key, e.TypeName, v.Valid, v.Valid ? Bool(v) : null, Format(v, e.TypeName), v.Source));
         }
         return result;
+    }
+
+    /// <summary>The status bits of a math instruction, from its result: OV, CC 0 and CC 1, and OS when the instruction sets
+    /// it (otherwise OS keeps the state it had, which is not recorded). Null when the value is no math instruction.</summary>
+    private string? StatusBits(string id, Dictionary<uint, TriggerState> stamps, Dictionary<string, OperandValue> reads, Dictionary<string, V> cache)
+    {
+        if (!_values.TryGetValue(id, out var dv) || dv.CalcId is not { } cid || !_calcs.TryGetValue(cid, out var calc) || A(calc, "name") is not ("IAdd" or "ISub" or "IMul")) return null;
+        string type = A(calc, "type");
+        V a = Value(A(calc, "src1"), type, stamps, reads, cache, []), b = Value(A(calc, "src2"), type, stamps, reads, cache, []);
+        return a.Valid && b.Valid && a.I is { } x && b.I is { } y ? StatusBits(A(calc, "name"), type, x, y) : null;
+    }
+
+    internal static string? StatusBits(string name, string type, long a, long b)
+    {
+        if (type is not ("Int" or "DInt")) return null;
+        long exact = name switch { "IAdd" => a + b, "ISub" => a - b, _ => a * b };
+        long wrapped = type == "Int" ? (short)exact : (int)exact;
+        bool overflow = wrapped != exact;
+        // a sum or difference out of range gives the sign of the result that is left, a product its own sign
+        int sign = Math.Sign(name == "IMul" ? exact : wrapped);
+        return (overflow ? "OS=1 OV=1" : "OV=0") + (sign < 0 ? " CC0=1 CC1=0" : sign > 0 ? " CC0=0 CC1=1" : " CC0=0 CC1=0");
     }
 
     static string ReadKey(uint sac, OperandAddress a, OperandSize s) => $"{sac}/{Convert.ToHexString(a.Bytes)}/{s.Bytes}";
@@ -296,7 +329,7 @@ internal sealed class DebugInfoWatch
         if (cache.TryGetValue(id, out var c)) return c;
         if (!seen.Add(id) || !_values.TryGetValue(id, out var dv)) return V.None;
         V r;
-        if (dv.CalcId is { } cid) r = _calcs.TryGetValue(cid, out var calc) ? Calc(calc, typeName, stamps, reads, cache, seen) : V.None;
+        if (dv.CalcId is { } cid) r = _calcs.TryGetValue(cid, out var calc) && !IsStatusWord(dv, calc) ? Calc(calc, typeName, stamps, reads, cache, seen) : V.None;
         else
         {
             var loc = dv.Location!;
@@ -362,7 +395,12 @@ internal sealed class DebugInfoWatch
             }
             case "IAnd" or "IOr" or "IXor":
             {
-                V a = In("src1"), b = In("src2");
+                // AN, ON, XN: the second operand is negated
+                string negated = A(c, "negated");
+                if (negated is not ("" or "NegateSrc1" or "NegateSrc2")) return V.None;
+                V Operand(string attr, string negate) => In(attr) is var v && negated != negate ? v
+                    : v with { B = !v.B, I = type == "Bool" ? v.B is { } bit ? bit ? 0 : 1 : null : ~v.I };
+                V a = Operand("src1", "NegateSrc1"), b = Operand("src2", "NegateSrc2");
                 if (type == "Bool")
                 {
                     if (name == "IAnd" && (a is { Valid: true, B: false } || b is { Valid: true, B: false })) return Out(new V(true, B: false, I: 0));

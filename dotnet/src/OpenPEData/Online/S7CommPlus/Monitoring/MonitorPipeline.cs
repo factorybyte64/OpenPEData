@@ -79,8 +79,8 @@ internal static class MonitorPipeline
     }
 
     /// <summary>The monitoring state of a CPU (no side effects).</summary>
-    /// <param name="sim">Simulator markers (<see cref="SimulatorEvidence.ForCheckAsync"/>); a fail-safe CPU without
-    /// them is refused.</param>
+    /// <param name="sim">Simulator markers (<see cref="SimulatorEvidence.ForCheckAsync"/>), see
+    /// <see cref="MonitorSafety.CheckCpu"/>.</param>
     public static CpuSafety AssessCpu(string host, CpuStatus cpu, SimulatorEvidence? sim = null)
     {
         string? refusal = null;
@@ -89,9 +89,11 @@ internal static class MonitorPipeline
         try { if (!s71200) MonitorSafety.CheckCpu(cpu.OrderNumber, cpu.Firmware, sim); }
         catch (MonitorSafetyException e) { refusal = e.Message; }
         var key = MonitorSafety.FirmwareKey(cpu.Firmware);
-        return new CpuSafety(cpu.OrderNumber, cpu.Firmware, s71200 || MonitorSafety.IsVerifiedCpuFamily(cpu.OrderNumber),
+        var qualified = MonitorSafety.QualifiedEvidence(cpu.OrderNumber, cpu.Firmware);
+        return new CpuSafety(cpu.OrderNumber, cpu.Firmware,
+            s71200 || qualified is not null || MonitorSafety.IsVerifiedCpuFamily(cpu.OrderNumber),
             MonitorSafety.IsSupportedFirmware(cpu.Firmware), MonitorSafety.IsSimulatorHost(host), refusal,
-            key is not null && MonitorSafety.VerifiedFirmware.TryGetValue(key, out var ev) ? ev : null);
+            qualified ?? (!MonitorSafety.IsFailSafeCpu(cpu.OrderNumber) && key is not null && MonitorSafety.VerifiedFirmware.TryGetValue(key, out var ev) ? ev : null));
     }
 
     /// <summary>Assess a block without any watch job. Reads the block over <paramref name="client"/>.</summary>
@@ -169,13 +171,13 @@ internal static class MonitorPipeline
         else if (instance is not null && CallEnvironments.IsPathSpec(instance))
         {
             var frames = (await CallEnvironments.ParsePathAsync(client, allBlocks, instance, ct).ConfigureAwait(false))!;
-            cond = CallCondition.CallPath(frames);
+            cond = await CallEnvironments.ConditionAsync(client, decomp, allBlocks, blk, frames, ct).ConfigureAwait(false);
             notes.Add("Call path: " + instance);
         }
         else if (instance is not null && instance.Contains('.'))
         {
             var frames = await new DebugInfoPathResolver(client, decomp, allBlocks).ResolveAsync(blk, instance, ct).ConfigureAwait(false);
-            cond = CallCondition.CallPath(frames);
+            cond = await CallEnvironments.ConditionAsync(client, decomp, allBlocks, blk, frames, ct).ConfigureAwait(false);
             notes.Add("Call path: " + instance);
         }
 

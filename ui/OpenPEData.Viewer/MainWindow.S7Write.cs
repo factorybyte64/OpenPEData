@@ -90,7 +90,7 @@ public partial class MainWindow
         if (!ok) return;
         await RunS7Async("Changing the operating state …", ct => plc.SetOperatingStateAsync(request, null, ct),
             state => $"{action.Split(':')[0]}: operating state now {state}");
-        if (_onlineNode?.Children.FirstOrDefault() is { } status) Refresh(status);
+        if (_onlineNode is { } cpu) Refresh(cpu);
     }
 
     private async Task SetClock()
@@ -201,7 +201,7 @@ public partial class MainWindow
         try
         {
             var blocks = await plc.GetBlocksAsync(false, cts.Token);
-            var rebuilt = BuildS7CommNode(_onlineNode.Suffix ?? plc.Host, blocks);
+            var rebuilt = BuildS7CommNode(_onlineNode.Name, blocks);
             var fresh = rebuilt.Children.First(n => n.Kind == NodeKind.OnlineBlocks);
             int at = _onlineNode.Children.IndexOf(folder);
             if (at < 0) return;

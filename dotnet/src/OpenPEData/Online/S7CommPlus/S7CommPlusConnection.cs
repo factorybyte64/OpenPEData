@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using OpenPEData.Online.S7CommPlus.Blocks;
 using OpenPEData.Online.S7CommPlus.Monitoring;
@@ -111,7 +112,7 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
             var blk = Find(all, type, number);
             if (_dictionaries.DictionaryCount == 0)
                 return new OnlineBlockSource(ToPublic(blk), null, NoDictionaries, false);
-            var src = await BlockSourceReader.ReadAsync(_client, blk, all, _dictionaries, ct).ConfigureAwait(false);
+            var src = await BlockSourceReader.ReadAsync(_client, blk, all, _dictionaries, ct, TextLanguage).ConfigureAwait(false);
             string? error = src.SourceError;
             if (src.Source is null && src.Attributes.FirstOrDefault(a => a.Error is not null) is { } failed)
                 error = failed.Error;
@@ -129,16 +130,20 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
                 res.Variables.Select(v => new OnlineVariable(v.Name, v.TypeName, null, v.Value)).ToList(), res.Problems);
         }, cancellationToken);
 
-    /// <summary>Reads the PLC tags (inputs, outputs, bit memory) with their addresses.</summary>
+    /// <summary>Reads the PLC tags (inputs, outputs, bit memory, timers, counters) with their addresses.</summary>
     /// <param name="withValues">Also read the current values.</param>
     public Task<IReadOnlyList<OnlineVariable>> ReadTagsAsync(bool withValues = true, CancellationToken cancellationToken = default) =>
         RunAsync("read the tags", async ct =>
         {
             var tags = await TagReader.ReadAsync(_client, withValues, ct).ConfigureAwait(false);
-            return (IReadOnlyList<OnlineVariable>)tags.OrderBy(t => "IQM".IndexOf(t.Area[0])).ThenBy(t => t.SortKey)
+            return (IReadOnlyList<OnlineVariable>)tags.OrderBy(t => "IQMTC".IndexOf(t.Area[0])).ThenBy(t => t.SortKey)
                 .ThenBy(t => t.Name, StringComparer.Ordinal)
-                .Select(t => new OnlineVariable(t.Name, t.TypeName, t.Address, t.Value)).ToList();
+                .Select(t => new OnlineVariable(t.Name, t.TypeName, t.Address, t.Value) { Key = TagTableReader.Key(t.Area, t.Lid) }).ToList();
         }, cancellationToken);
+
+    /// <summary>Reads the tag tables and the comments of the tags; both are empty when the CPU does not hold them.</summary>
+    internal Task<(List<CpuTagTable> Tables, Dictionary<string, string> Comments)> ReadTagTablesAsync(CancellationToken cancellationToken = default) =>
+        RunAsync("read the tag tables", ct => TagTableReader.ReadAsync(_client, _dictionaries, TextLanguage, ct), cancellationToken);
 
     /// <summary>
     /// Reads the diagnostic buffer, newest entry first. The event texts come from the text lists of the CPU (English,
@@ -148,9 +153,11 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
         RunAsync("read the diagnostic buffer", async ct =>
         {
             var (entries, _, _) = await _client.ReadDiagnosticBufferAsync(ct).ConfigureAwait(false);
-            if (!_diagTextsRead)
+            string? chosen = TextLanguage;
+            if (!_diagTextsRead || chosen != _diagTextLanguage)
             {
-                foreach (uint language in DiagTextLanguages)
+                _diagTexts = null;
+                foreach (uint language in Lcid(chosen) is { } own ? DiagTextLanguages.Prepend((uint)own) : DiagTextLanguages)
                 {
                     try
                     {
@@ -163,6 +170,7 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
                     catch (Exception ex) when (ex is not OperationCanceledException and not IOException) { /* no text lists in this language */ }
                 }
                 _diagTextsRead = true;
+                _diagTextLanguage = chosen;
             }
             return (IReadOnlyList<DiagnosticEntry>)entries.Select(e => ToPublic(e, _diagTexts)).ToList();
         }, cancellationToken);
@@ -172,6 +180,26 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
 
     private Diagnostics.DiagTextFormatter? _diagTexts;
     private bool _diagTextsRead;
+    private string? _diagTextLanguage;
+
+    /// <summary>Language of the texts of the CPU as a culture name, e.g. "de-DE": comments, titles, alarms and events. Where the
+    /// CPU has no text in it, another language is taken. Null: the language is chosen for each kind of text.</summary>
+    internal string? TextLanguage { get; set; }
+
+    /// <summary>Reads the culture names of the project languages whose texts are in the CPU.</summary>
+    internal Task<IReadOnlyList<string>> ReadTextLanguagesAsync(CancellationToken cancellationToken = default) =>
+        RunAsync("read the languages of the texts", async ct =>
+        {
+            var (_, texts) = await _client.ExploreAsync(Hardware.TextLanguages.Root, [Hardware.TextLanguages.Language], true, ct).ConfigureAwait(false);
+            return Hardware.TextLanguages.Cultures(texts);
+        }, cancellationToken);
+
+    private static int? Lcid(string? culture)
+    {
+        if (culture is null) return null;
+        try { return System.Globalization.CultureInfo.GetCultureInfo(culture).LCID; }
+        catch (System.Globalization.CultureNotFoundException) { return null; }
+    }
 
     /// <summary>The first line of the event text is the text, further lines precede the decoded parameters.</summary>
     internal static DiagnosticEntry ToPublic(Diagnostics.DiagBufferEntry e, Diagnostics.DiagTextFormatter? texts)
@@ -390,7 +418,14 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
                ?? throw new PlcConnectionException($"{t}{number} was not found in the CPU.", Host);
     }
 
-    private static OnlineBlock ToPublic(BlockInfo b) => new(b.Type, b.Number, b.Name, string.IsNullOrEmpty(b.Comment) ? null : b.Comment);
+    /// <summary>The comment of a block read before, in the current language.</summary>
+    internal string? CommentOf(OnlineBlock block) =>
+        _blocks?.Find(b => b.Type == block.Type && b.Number == block.Number) is { } read ? ToPublic(read).Comment : block.Comment;
+
+    private OnlineBlock ToPublic(BlockInfo b) => ToPublic(b, TextLanguage);
+
+    internal static OnlineBlock ToPublic(BlockInfo b, string? language) => new(b.Type, b.Number, b.Name,
+        (language is null ? null : CommentLanguage.Pick(b.Comments, language)) ?? (string.IsNullOrEmpty(b.Comment) ? null : b.Comment));
 
     private async Task<T> RunAsync<T>(string what, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
     {
@@ -422,11 +457,24 @@ public sealed partial class S7CommPlusConnection : IAsyncDisposable, IDisposable
         catch (Exception e) { throw Wrap(e, Host, what); }
     }
 
-    private static PlcConnectionException Wrap(Exception e, string host, string what) => e switch
+    internal static PlcConnectionException Wrap(Exception e, string host, string what) => e switch
     {
+        SocketException s when NotReachable((int)s.SocketErrorCode) is { } reason => new PlcConnectionException($"Could not {what}: {reason.Replace("{host}", host, StringComparison.Ordinal)}", host, e),
         OperationCanceledException => new PlcConnectionException($"Could not {what}: the CPU {host} did not answer in time.", host, e),
+        S7ReturnCodeException { ReturnValue: S7ReturnCodeException.BlockAlreadyMonitored } => new PlcConnectionException(
+            "The block is already monitored over another connection, for example in another window or by the engineering software. End the monitoring there and start it again.", host, e),
         MonitorSafetyException => new PlcOperationNotAllowedException(e.Message, host, e),
         _ => new PlcConnectionException($"Could not {what} ({host}): {e.Message}", host, e),
+    };
+
+    /// <summary>Why no connection to the address was possible; null for other errors of the network.</summary>
+    internal static string? NotReachable(int socketError) => socketError switch
+    {
+        10061 => "{host} is reachable, but refuses the connection.",
+        10060 => "the CPU {host} did not answer in time.",
+        10051 or 10065 => "there is no route to {host}.",
+        11001 or 11004 => "the name {host} is not known.",
+        _ => null,
     };
 
     /// <summary>Ends the session and closes the connection.</summary>

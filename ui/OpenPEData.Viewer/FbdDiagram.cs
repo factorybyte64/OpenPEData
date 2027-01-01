@@ -12,7 +12,7 @@ namespace OpenPEData.Viewer;
 /// input pins, negated inputs with a small circle. In "Monitoring on" every connection shows its signal state (green
 /// solid = 1, blue dashed = 0) and non-Bool operands show their values.
 /// </summary>
-public sealed class FbdDiagram : FrameworkElement
+public sealed class FbdDiagram : FrameworkElement, IObjectLinks
 {
     private const double RowH = 42, PinY = 32, LabelW = 150, Gap = 26, LogicW = 80, HeadH = 18, TopPad = 30;
 
@@ -41,9 +41,17 @@ public sealed class FbdDiagram : FrameworkElement
         return new Size(double.IsInfinity(available.Width) ? w : Math.Max(w, available.Width), h);
     }
 
+    private readonly DiagramLinks _links = new();
+
+    // the whole area takes the mouse, also between the lines
+    protected override HitTestResult HitTestCore(PointHitTestParameters p) => new PointHitTestResult(this, p.HitPoint);
+
+    ObjectLink? IObjectLinks.LinkAt(Point point) => _links.At(point);
+
     protected override void OnRender(DrawingContext dc)
     {
-        var c = new DrawCtx(dc, _executed, 1.0);
+        _links.Clear();
+        var c = new DrawCtx(dc, _executed, 1.0, _links);
         try
         {
             double y = 4;
@@ -129,7 +137,7 @@ public sealed class FbdDiagram : FrameworkElement
 
         private static string Quote(string name, NetworkOperand? o)
         {
-            if (name.Length == 0 || name[0] is '#' or '"' or '\'' || char.IsDigit(name[0]) || name[0] == '-' || name.Contains('#') ||
+            if (name.Length == 0 || name[0] is '#' or '"' or '\'' or '%' || char.IsDigit(name[0]) || name[0] == '-' || name.Contains('#') ||
                 name is "TRUE" or "FALSE" || o?.Constant is not null) return name;
             int dot = name.IndexOf('.');
             return dot > 0 ? "\"" + name[..dot] + "\"" + name[dot..] : "\"" + name + "\"";
@@ -286,6 +294,7 @@ public sealed class FbdDiagram : FrameworkElement
             // frame: the result of a logic box / assignment, the EN state of an instruction (TIA)
             bool? frame = Logic || Gate is "Eq" or "Ne" or "Gt" or "Ge" or "Lt" or "Le" ? pOut : status?.PowerIn ?? pOut;
             Pen fp = !c.Executed || frame is null ? new Pen(Fill("#B4B8C2"), 1) : frame == true ? new Pen(OnBrush, 2) : OffPen;
+            if (Gate == "CRef") c.Link(Title, rect, new Rect(bx, rect.Y, _boxW, _head), call: true);
             c.Dc.DrawRectangle(null, fp, rect);
             var tt = c.Text(Title, 11.5, Ink, UiBold, _boxW - 6);
             c.Dc.DrawText(tt, new Point(bx + (_boxW - Math.Min(tt.Width, _boxW - 6)) / 2, rect.Y + 2));

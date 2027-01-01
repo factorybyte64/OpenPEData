@@ -33,6 +33,10 @@ internal sealed class BlockModel
     public bool? StandardRetain { get; init; }
     /// <summary>Instance DB: name of the FB (or system FB type) it is an instance of.</summary>
     public string? InstanceOf { get; init; }
+    /// <summary>Array data block: type of the array, "Array[0..9] of Int". The interface holds a header and the array THIS.</summary>
+    public string? ArrayOf { get; init; }
+    /// <summary>A code block or data type has start values below array elements or named types, which a declaration cannot hold.</summary>
+    public bool HasOtherValues { get; init; }
     public string? FcReturnType { get; init; }
     public List<ExportSection> Sections { get; init; } = new();
     /// <summary>Data block start values (block-level Values part), in the CPU's order.</summary>
@@ -46,6 +50,8 @@ internal sealed class BlockModel
 
     /// <summary>Settings of a GRAPH block (attribute 2545, language GRAPH_PLUS).</summary>
     public Dictionary<string, string> GraphSettings { get; init; } = new();
+    /// <summary>STL block without parameters: the registers of the caller are passed on (S7_Pass_Registers).</summary>
+    public bool PassRegisters { get; init; }
     /// <summary>Maximum and warning time of the steps of a GRAPH block.</summary>
     public Dictionary<string, (string? max, string? warn)> StepTimes { get; init; } = new();
 
@@ -77,6 +83,7 @@ internal sealed class BlockModel
         int lang = attrs.FirstOrDefault(a => a.Id == 2523)?.Value.Scalar is { } l ? Convert.ToInt32(l, CultureInfo.InvariantCulture) : 0;
 
         var intRef = TryParse(Xml(2583));
+        var settings = TryParse(Xml(2545)?.TrimStart('\uFEFF'));
         var intf = TryParse(attrs.FirstOrDefault(a => a.Id == 2544 && a.Suffix == "")?.Xml);
         var comments = BlockInterface.ParseComments(attrs.Where(a => a.Id == 2546 && a.Xml is not null).Select(a => a.Xml!).FirstOrDefault());
 
@@ -98,16 +105,20 @@ internal sealed class BlockModel
             KnowHowProtected = src.IsKnowHowProtected,
             StandardRetain = attrs.FirstOrDefault(a => a.Id == 3606)?.Value.Scalar is bool sr ? sr : null,
             InstanceOf = parsed.InstanceOf,
+            ArrayOf = parsed.ArrayOf,
+            HasOtherValues = b.Type != "DB" && parsed.OtherValues.Count > 0,
             FcReturnType = parsed.FcReturnType,
             Sections = parsed.Sections,
             DbValues = b.Type == "DB" ? parsed.OtherValues : new(),
             Networks = BlockNetworks.Parse(bodies),
-            RefNames = ParseRefNames(intRef),
+            RefNames = ReferenceNames.Parse(intRef),
             ParamSections = FlgNetRenderer.ParseParamSections(intRef),
             IntRefRoot = intRef,
             NetworkTitles = ParseNetworkTexts(Join(2585)),
             NetworkComments = ParseNetworkTexts(Join(2584)),
-            GraphSettings = Settings(TryParse(Xml(2545)?.TrimStart('\uFEFF')), "GRAPH_PLUS"),
+            GraphSettings = Settings(settings, "GRAPH_PLUS"),
+            PassRegisters = settings?.Descendants("Attribut").Any(a => (string?)a.Attribute("Key") == "ImplicitRegisterPassing"
+                && string.Equals((string?)a.Attribute("Value"), "True", StringComparison.OrdinalIgnoreCase)) == true,
             StepTimes = BlockInterface.StepTimes(intf),
         };
     }
@@ -154,7 +165,7 @@ internal sealed class BlockModel
     }
 
     /// <summary>Multilingual WString attribute (4287 title, 4288 comment): sparse array keyed by language id.</summary>
-    private static Dictionary<string, string> Texts(Protocol.PValue? v)
+    internal static Dictionary<string, string> Texts(Protocol.PValue? v)
     {
         var d = new Dictionary<string, string>();
         if (v?.Items is not { } items) return d;
@@ -172,20 +183,5 @@ internal sealed class BlockModel
     {
         if (key == 0) return "";
         try { return CultureInfo.GetCultureInfo((int)key - 1).Name; } catch { return key.ToString(CultureInfo.InvariantCulture); }
-    }
-
-    private static Dictionary<string, string> ParseRefNames(XElement? root)
-    {
-        var d = new Dictionary<string, string>();
-        if (root is null) return d;
-        foreach (var id in root.Elements().Where(e => e.Name.LocalName == "Ident"))
-            if ((string?)id.Attribute("RefId") is { } r && (string?)id.Attribute("Name") is { } nm)
-            {
-                string name = System.Xml.XmlConvert.DecodeName(nm);
-                if ((string?)id.Attribute("Scope") == "Global" && !name.Contains('"') && !name.StartsWith('%'))
-                    name = "\"" + name + "\"";
-                d.TryAdd(r, name);
-            }
-        return d;
     }
 }

@@ -28,7 +28,7 @@ internal static class SclRenderer
         string? commentsXml, IEnumerable<string> bodyXmls, Func<uint, string?>? typeNameOf = null,
         string? intRefDataXml = null, string? networkTitlesXml = null)
     {
-        var refNames = ParseRefNames(intRefDataXml);
+        var refNames = ReferenceNames.Parse(Export.BlockModel.TryParse(intRefDataXml));
         var titles = ParseNetworkTitles(networkTitlesXml);
         XElement? intRefRoot = null;
         try { if (!string.IsNullOrWhiteSpace(intRefDataXml)) intRefRoot = XDocument.Parse(intRefDataXml).Root; } catch { }
@@ -155,11 +155,39 @@ internal static class SclRenderer
     // ---------------------------------------------------------------- code (token tree)
 
     /// <summary>Render the token tree below RootStatements as SCL text.</summary>
-    public static string RenderStatements(XElement rootStatements)
+    public static string RenderStatements(XElement rootStatements) => RenderStatements(rootStatements, null);
+
+    /// <summary>The text; <paramref name="starts"/> receives the position at which each statement begins.</summary>
+    private static string RenderStatements(XElement rootStatements, Dictionary<XElement, int>? starts)
     {
         var sb = new StringBuilder();
-        foreach (var c in rootStatements.Elements()) Emit(sb, c);
+        foreach (var c in rootStatements.Elements()) Emit(sb, c, starts);
         return sb.ToString();
+    }
+
+    /// <summary>The lines of an SCL network as the block editor shows them, and the line of each of the statements.</summary>
+    public static (List<string> Lines, List<int> StatementLines) EditorLines(XElement rootStatements, IEnumerable<XElement> statements)
+    {
+        var starts = new Dictionary<XElement, int>();
+        string text = RenderStatements(rootStatements, starts);
+        int LineOf(XElement statement)
+        {
+            if (!starts.TryGetValue(statement, out int at)) return -1;
+            while (at < text.Length - 1 && char.IsWhiteSpace(text[at])) at++;   // blanks before the statement belong to it
+            return text.AsSpan(0, at).Count('\n');
+        }
+        var at = statements.Select(LineOf).ToList();
+        var lines = text.Replace("\r", "").Replace("\t", "    ").Split('\n').Select(l => l.TrimEnd()).ToList();
+        int first = lines.FindIndex(l => l.Length > 0);
+        if (first < 0) return ([], []);
+        lines = lines[first..(lines.FindLastIndex(l => l.Length > 0) + 1)];
+        // the first line can come without the indentation all the others have
+        static int Indent(string line) => line.Length - line.TrimStart().Length;
+        var others = lines.Skip(1).Where(l => l.Length > 0).ToList();
+        if (others.Count > 0 && Indent(lines[0]) == 0 && others.Min(Indent) is > 0 and var shift && Indent(others[^1]) == shift
+            && (others[^1].TrimStart().StartsWith("END_", StringComparison.Ordinal) || at.Contains(first + lines.Count - 1)))
+            for (int i = 1; i < lines.Count; i++) lines[i] = lines[i].Length > 0 ? lines[i][shift..] : "";
+        return (lines, [.. at.Select(l => l < 0 ? -1 : l - first)]);
     }
 
     private static readonly Dictionary<string, string> Tokens = new()
@@ -187,7 +215,7 @@ internal static class SclRenderer
         "Expression", "Fold", "FctCa", "Param", "Statements", "RootStatements", "CaseElem", "CaseRange", "CaseSRange", "InstCa",
     };
 
-    private static void Emit(StringBuilder sb, XElement e)
+    private static void Emit(StringBuilder sb, XElement e, Dictionary<XElement, int>? starts)
     {
         string tag = e.Name.LocalName;
         switch (tag)
@@ -204,7 +232,7 @@ internal static class SclRenderer
             case "BC":
                 // block comment: <BC><Fold><BCL TE=line/>[<NL/>]…<BCE/></Fold></BC>
                 sb.Append("(*").Append((string?)e.Attribute("TE"));
-                foreach (var c in e.Elements()) Emit(sb, c);
+                foreach (var c in e.Elements()) Emit(sb, c, starts);
                 sb.Append("*)");
                 return;
             case "BCL":
@@ -213,8 +241,9 @@ internal static class SclRenderer
             case "BCE":
                 return;
             case "Statement":
+                starts?.TryAdd(e, sb.Length);
                 if (e.Attribute("TE") is { } te) sb.Append(te.Value);
-                foreach (var c in e.Elements()) Emit(sb, c);
+                foreach (var c in e.Elements()) Emit(sb, c, starts);
                 return;
             case "SymPa":
                 // Formal parameter: ODN holds the written name (empty for V="0", implicit parameter);
@@ -224,7 +253,7 @@ internal static class SclRenderer
             case "SymVaP":
                 // symbol with an access modifier: <SymVaP ODN><AdMod SI="MoP"/></SymVaP> = "Tag":P (peripheral)
                 sb.Append((string?)e.Attribute("ODN"));
-                foreach (var c in e.Elements()) Emit(sb, c);
+                foreach (var c in e.Elements()) Emit(sb, c, starts);
                 return;
             case "AdMod":
                 sb.Append((string?)e.Attribute("SI") switch { "MoP" => ":P", var si => "/*?AdMod " + si + "*/" });
@@ -239,7 +268,7 @@ internal static class SclRenderer
         }
         if (Containers.Contains(tag))
         {
-            foreach (var c in e.Elements()) Emit(sb, c);
+            foreach (var c in e.Elements()) Emit(sb, c, starts);
             return;
         }
         if (Tokens.TryGetValue(tag, out var tok)) { sb.Append(tok); return; }
@@ -248,30 +277,10 @@ internal static class SclRenderer
         if (tag.StartsWith("Sym", StringComparison.Ordinal) && e.Attribute("ODN") is { } odn) { sb.Append(odn.Value); return; }
         // Unknown: keep it visible, still descend into children.
         sb.Append("/*?").Append(tag).Append("*/");
-        foreach (var c in e.Elements()) Emit(sb, c);
+        foreach (var c in e.Elements()) Emit(sb, c, starts);
     }
 
     // ---------------------------------------------------------------- graphic networks (LAD/FBD)
-
-    private static Dictionary<string, string> ParseRefNames(string? xml)
-    {
-        var d = new Dictionary<string, string>();
-        if (string.IsNullOrWhiteSpace(xml)) return d;
-        try
-        {
-            foreach (var id in XDocument.Parse(xml).Root!.Elements().Where(e => e.Name.LocalName == "Ident"))
-                if ((string?)id.Attribute("RefId") is { } r && (string?)id.Attribute("Name") is { } nm)
-                {
-                    string name = System.Xml.XmlConvert.DecodeName(nm);
-                    // plain global PLC tags are written quoted ("Tag"); DB accesses already carry quotes
-                    if ((string?)id.Attribute("Scope") == "Global" && !name.Contains('"') && !name.StartsWith('%'))
-                        name = "\"" + name + "\"";
-                    d.TryAdd(r, name);
-                }
-        }
-        catch { /* best effort */ }
-        return d;
-    }
 
     // ---------------------------------------------------------------- interface
 
@@ -335,6 +344,14 @@ internal static class SclRenderer
         48 => "LReal", 49 => "ULInt", 50 => "LInt", 51 => "LWord", 52 => "USInt", 53 => "UInt",
         54 => "UDInt", 55 => "SInt", 61 => "WChar", 62 => "WString", 63 => "Variant",
         64 => "LTime", 65 => "LTime_Of_Day", 66 => "LDT", 67 => "DTL",
+        30 => "IEC_COUNTER", 31 => "IEC_TIMER", 40 => "Bool", 96 => "Remote", 97 => "ErrorStruct",
+        128 => "AOM_IDENT", 129 => "EVENT_ANY", 130 => "EVENT_ATT", 134 => "EVENT_HWINT",
+        144 => "HW_ANY", 145 => "HW_IOSYSTEM", 146 => "HW_DPMASTER", 147 => "HW_DEVICE", 148 => "HW_DPSLAVE", 149 => "HW_IO",
+        150 => "HW_MODULE", 151 => "HW_SUBMODULE", 152 => "HW_HSC", 153 => "HW_PWM", 154 => "HW_PTO", 155 => "HW_INTERFACE",
+        156 => "HW_IEPORT", 160 => "OB_ANY", 161 => "OB_DELAY", 162 => "OB_TOD", 163 => "OB_CYCLIC", 164 => "OB_ATT",
+        168 => "CONN_ANY", 169 => "CONN_PRG", 170 => "CONN_OUC", 171 => "CONN_R_ID", 173 => "PORT", 174 => "RTM", 175 => "PIP",
+        192 => "OB_PCYCLE", 193 => "OB_HWINT", 195 => "OB_DIAG", 196 => "OB_TIMEERROR", 197 => "OB_STARTUP",
+        208 => "DB_ANY", 209 => "DB_WWW", 210 => "DB_DYN",
         _ => $"/*softdatatype {n}*/",
     };
 
